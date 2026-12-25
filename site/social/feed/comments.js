@@ -807,7 +807,7 @@ export function createComments({
 
   async function deleteComment(post, comment, button) {
     const epoch = session.epoch();
-    const confirmed = confirmAction(t('confirmDeleteComment'));
+    const confirmed = confirmAction(t('confirmDeleteComment'), null, { tone: 'danger' });
     if (confirmed && typeof confirmed.then === 'function' ? !(await confirmed) : !confirmed) {
       return;
     }

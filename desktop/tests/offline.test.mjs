@@ -34,8 +34,10 @@ function load(language, retryOnline, search = '') {
     },
     'offline-instruction': { textContent: '' },
     'retry-btn': createButton(),
+    'offline-web-link': { textContent: '' },
+    'offline-download-link': { textContent: '' },
   };
-  const document = { documentElement: {}, title: '', getElementById: (id) => nodes[id] };
+  const document = { documentElement: { dataset: {} }, title: '', getElementById: (id) => nodes[id] };
   const window = { location: { href: 'file:///offline.html', search }, nexachatDesktop: { retryOnline } };
   runInNewContext(pageScript, { document, navigator: { language }, window });
   return { nodes, document, window, focusCalls };
@@ -306,4 +308,33 @@ test('online auto-retry is debounced and cancelled by offline flapping, manual R
   const [settledTimer] = [...page.timers.values()];
   settledTimer.fn();
   assert.equal(retries, 2);
+});
+
+test('the offline screen localizes web and desktop-download fallback links under the page CSP', () => {
+  for (const [locale, search, expectedLang, web, download] of [
+    ['vi-VN', '', 'vi', 'Mở NexaChat trên web', 'Tải ứng dụng cho máy tính'],
+    ['en-US', '', 'en', 'Open NexaChat on the web', 'Download for desktop'],
+    ['vi-VN', '?lang=en&theme=dark&reason=offline&retryFailed=1', 'en', 'Open NexaChat on the web', 'Download for desktop'],
+    ['en-US', '?lang=vi&reason=crash', 'vi', 'Mở NexaChat trên web', 'Tải ứng dụng cho máy tính'],
+  ]) {
+    const { nodes, document } = load(locale, undefined, search);
+    assert.equal(document.documentElement.lang, expectedLang, `${locale} ${search}`);
+    assert.equal(nodes['offline-web-link'].textContent, web, `${locale} ${search}`);
+    assert.equal(nodes['offline-download-link'].textContent, download, `${locale} ${search}`);
+  }
+
+  const html = readFileSync(new URL('../offline.html', import.meta.url), 'utf8');
+  assert.match(html, /<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self'; script-src 'self'">/);
+  assert.match(
+    html,
+    /<nav class="alternatives"[^>]*>[\s\S]*?<a id="offline-web-link" href="https:\/\/nexachat\.io\.vn\/social\/">[^<]+<\/a>[\s\S]*?<a id="offline-download-link" href="https:\/\/nexachat\.io\.vn\/download\.html">[^<]+<\/a>[\s\S]*?<\/nav>/,
+  );
+
+  const css = readFileSync(new URL('../offline.css', import.meta.url), 'utf8');
+  assert.match(css, /\.alternatives a\s*\{[^}]*min-height:\s*44px;/);
+  assert.match(css, /\.alternatives a\s*\{[^}]*text-decoration:\s*underline;/);
+  assert.match(css, /\.alternatives a:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--link\);/);
+  // Theme query params override the media query and keep the link colours aligned.
+  assert.match(css, /:root\[data-theme="light"\]\s*\{\s*color-scheme:\s*light;\s*--link:\s*#733f68;/);
+  assert.match(css, /:root\[data-theme="dark"\]\s*\{\s*color-scheme:\s*dark;\s*--link:\s*#f4b2e2;/);
 });

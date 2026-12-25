@@ -412,6 +412,12 @@ html:has(#account-dialog[open]) {
 .report-details-counter { display: block; margin-top: 4px; font-size: 12px; text-align: right; }
 .dialog-actions { flex-wrap: wrap; justify-content: flex-end; margin-top: 16px; }
 .dialog-actions .button-primary, .dialog-actions .button-secondary { margin-top: 0; }
+.confirm-dialog .dialog-actions .button.is-danger {
+  background: var(--danger-fill, #ba1a1a);
+  color: var(--danger-on-fill, #fff);
+  border-color: transparent;
+}
+.confirm-dialog .dialog-actions .button.is-danger:hover:not(:disabled) { filter: brightness(0.92); }
 
 .author-dialog {
   width: min(680px, calc(100% - 24px));
@@ -1921,10 +1927,12 @@ html.profile-photo-viewer-locked {
   white-space: nowrap;
 }
 
+/* Filled danger uses its own fill/on-fill pair: in dark mode --danger is a
+   light text colour, so white-on-var(--danger) dropped to ~1.7:1. */
 .bots-btn-danger {
-  background: var(--danger, #ba1a1a);
+  background: var(--danger-fill, #ba1a1a);
   border: 1px solid transparent;
-  color: #fff;
+  color: var(--danger-on-fill, #fff);
   border-radius: 999px;
 }
 

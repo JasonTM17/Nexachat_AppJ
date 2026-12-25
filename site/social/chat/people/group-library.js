@@ -113,8 +113,9 @@ function localTime(timestamp) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
-export function showSchedules({ win, id, run, request, body, button, block, el, t, locale, makeId, segment, status }) {
+export function showSchedules({ win, confirm, id, run, request, body, button, block, el, t, locale, makeId, segment, status }) {
   const path = '/scheduled-messages';
+  const ask = typeof confirm === 'function' ? confirm : async (message) => Boolean(win?.confirm?.(message));
   const results = el('div', 'gi-results');
   const input = el('textarea', 'text-input');
   input.rows = 3;
@@ -160,8 +161,8 @@ export function showSchedules({ win, id, run, request, body, button, block, el, 
         const card = block(el('small', 'gi-help', t(item.status) + ' · ' + dateLabel(item.sendAt, locale)),
           el('p', 'gi-scheduled', item.body));
         if (item.status === 'PENDING') card.append(button(t('edit'), () => edit(item), 'gi-inline'),
-          button(t('cancel'), () => {
-            if (!win.confirm(t('cancelConfirm'))) return;
+          button(t('cancel'), async (trigger) => {
+            if (!(await ask(t('cancelConfirm'), trigger, { confirmLabel: t('cancel'), tone: 'danger' }))) return;
             void run(() => request(path + '/' + segment(item.id), 'DELETE'), () => {
               if (editing === item.id) edit(null);
               load();

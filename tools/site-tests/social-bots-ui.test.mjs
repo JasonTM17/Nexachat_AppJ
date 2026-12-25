@@ -588,3 +588,49 @@ test('aria-controls attributes on dialog openers point at existing dialogs', asy
     assert.ok(ids.has(target), `${opener} aria-controls="${target}" must reference an existing element`);
   }
 });
+
+test('bot list flags a newer failed delivery with a warning pill and accessible name', async () => {
+  const healthy = makeBot({
+    delivery: {
+      mode: 'WEBHOOK', secretConfigured: true, url: 'https://hooks.example.test/bot',
+      pendingUpdateCount: 0, inFlightCount: 0,
+      lastSuccessAt: '2026-12-24T10:10:00Z', lastErrorAt: '2026-12-24T10:00:00Z',
+    },
+  });
+  const view = mount({ client: makeClient(healthy).client });
+  view.api.openDialog(view.root, { initialView: 'list' });
+  await flush();
+  let pills = view.root.querySelectorAll('.bots-pill');
+  assert.equal(pills.some((pill) => pill.className.includes('is-warn')), false, 'healthy bot has no warning pill');
+  assert.equal(view.root.querySelector('.bots-item-card').getAttribute('aria-label'), 'Quản lý bot Helper Bot');
+
+  const failing = makeBot({
+    delivery: {
+      ...healthy.delivery, pendingUpdateCount: 3, lastErrorCode: 'HTTP_500',
+      lastSuccessAt: '2026-12-24T10:00:00Z', lastErrorAt: '2026-12-24T10:10:00Z',
+    },
+  });
+  const failingView = mount({ client: makeClient(failing).client });
+  failingView.api.openDialog(failingView.root, { initialView: 'list' });
+  await flush();
+  pills = failingView.root.querySelectorAll('.bots-pill');
+  const warn = pills.find((pill) => pill.className.includes('is-warn'));
+  assert.ok(warn, 'failing delivery surfaces a warning pill in the list');
+  assert.equal(warn.textContent, 'Lỗi gửi');
+  assert.match(failingView.root.querySelector('.bots-item-card').getAttribute('aria-label'), /Lỗi gửi$/);
+
+  // Never succeeded: a recorded error is still an issue. Admin-disabled bots stay quiet.
+  const neverOk = makeBot({
+    delivery: { ...healthy.delivery, lastSuccessAt: null, lastErrorAt: '2026-12-24T10:00:00Z' },
+  });
+  const neverView = mount({ client: makeClient(neverOk).client });
+  neverView.api.openDialog(neverView.root, { initialView: 'list' });
+  await flush();
+  assert.ok(neverView.root.querySelectorAll('.bots-pill').some((pill) => pill.className.includes('is-warn')));
+
+  const disabled = makeBot({ adminDisabled: true, delivery: { ...healthy.delivery, lastSuccessAt: null } });
+  const disabledView = mount({ client: makeClient(disabled).client });
+  disabledView.api.openDialog(disabledView.root, { initialView: 'list' });
+  await flush();
+  assert.equal(disabledView.root.querySelectorAll('.bots-pill').some((pill) => pill.className.includes('is-warn')), false);
+});

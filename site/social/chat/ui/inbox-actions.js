@@ -4,8 +4,10 @@ import { symbol } from '../people/group-info-copy.js';
 
 export function createInboxActions({
   doc, win, client, tr, el, getState, removeLocal, onReportConversation, notify, refreshInbox, handleChatError, onChange, presenter, avatarNodeFor,
+  confirm,
 }) {
   const dialog = doc.getElementById('chat-inbox-actions');
+  const ask = typeof confirm === 'function' ? confirm : async (message) => Boolean(win?.confirm?.(message));
   let generation = 0;
   let holdTimer;
   const cancelHold = () => { clearTimeout(holdTimer); holdTimer = null; };
@@ -92,8 +94,10 @@ export function createInboxActions({
       const block = action('block', 'checkingBlock', async () => {
         if (!active() || token !== generation || pending.has(id)) return;
         if (blocked === undefined) return check();
-        if (!win.confirm(tr(blocked ? 'confirmUnblock' : 'confirmBlock',
-          { name: peer.displayName || presenter.conversationTitle(conv) }))) return;
+        const confirmed = await ask(tr(blocked ? 'confirmUnblock' : 'confirmBlock',
+          { name: peer.displayName || presenter.conversationTitle(conv) }),
+        block, { confirmLabel: tr(blocked ? 'unblockPeer' : 'blockPeer'), tone: blocked ? undefined : 'danger' });
+        if (!confirmed || !active() || token !== generation || pending.has(id)) return;
         pending.add(id);
         buttons.forEach(button => { button.disabled = true; });
         try {
@@ -137,8 +141,10 @@ export function createInboxActions({
     });
     if (removeLocal) {
       const text = settingsCopy[state.lang] || settingsCopy.vi;
-      const button = action('trash', 'removeLocal', () => {
-        if (!active() || token !== generation || pending.has(id) || !win.confirm(text.confirm)) return;
+      const button = action('trash', 'removeLocal', async () => {
+        if (!active() || token !== generation || pending.has(id)) return;
+        const confirmed = await ask(text.confirm, button, { confirmLabel: text.remove, tone: 'danger' });
+        if (!confirmed || !active() || token !== generation || pending.has(id)) return;
         if (!removeLocal(conv)) { status.textContent = text.blocked; return; }
         close();
         onChange();

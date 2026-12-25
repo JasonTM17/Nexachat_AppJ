@@ -8,11 +8,12 @@ function fold(text) {
 export function createInboxView({
   client, win, onReportConversation, refreshInbox, handleChatError, changed, removeLocal,
   doc, els, tr, el, avatarNodeFor, clearStatus, showStatus, presenter, openConversation, getState, preferences,
+  confirm,
 }) {
   const { formatRelativeTime, conversationTitle, conversationAvatarTarget, snippetForConversation } = presenter;
   let rows = new Map();
   const menu = createInboxActions({
-    doc, win, client, tr, el, getState, onReportConversation, refreshInbox, removeLocal,
+    doc, win, client, tr, el, getState, onReportConversation, refreshInbox, removeLocal, confirm,
     notify: key => showStatus(els.inboxStatus, tr(key), true), handleChatError, presenter, avatarNodeFor,
     onChange: () => { renderInbox(); changed(); },
   });

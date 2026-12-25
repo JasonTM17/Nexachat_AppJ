@@ -206,7 +206,8 @@ public final class SharedContent {
     /**
      * Neutral preview text for previews that lack resource access: the label
      * or "Location" for a geo point, "Contact: name" for a contact card,
-     * "[Sticker]" for a sticker — never the raw wire token.
+     * "Sticker" for a sticker — never the raw wire token and never a bracketed
+     * placeholder.
      */
     @NonNull
     public static String previewText(@NonNull Shared shared) {
@@ -214,7 +215,7 @@ public final class SharedContent {
             return location.getLabel() != null ? location.getLabel() : "Location";
         }
         if (shared instanceof Sticker) {
-            return "[Sticker]";
+            return "Sticker";
         }
         return "Contact: " + ((Contact) shared).getDisplayName();
     }
@@ -229,7 +230,7 @@ public final class SharedContent {
                     : coords;
         }
         if (shared instanceof Sticker) {
-            return "[Sticker]";
+            return "Sticker";
         }
         Contact contact = (Contact) shared;
         return contact.getDisplayName() + ", " + contact.getPhone();

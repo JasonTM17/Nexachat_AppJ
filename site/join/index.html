@@ -45,8 +45,8 @@
         <p class="lead" lang="en">Checking this invite…</p>
       </div>
       <div id="invite-valid" class="state-container" hidden aria-live="polite">
-        <p class="lead" lang="vi">Lời mời nhóm.</p>
-        <p class="lead" lang="en">Group invite.</p>
+        <p class="lead" lang="vi">Bạn được mời tham gia một nhóm trên NexaChat.</p>
+        <p class="lead" lang="en">You're invited to join a group on NexaChat.</p>
         <a id="btn-open-app" class="btn btn-lg" href="#"><span lang="vi">Mở ứng dụng</span><span lang="en">Open app</span></a>
         <p id="app-fallback" class="install-hint" role="status" aria-live="polite" tabindex="-1" hidden>
           <span lang="vi">Ứng dụng chưa mở? Cài NexaChat rồi thử lại — </span>
@@ -60,7 +60,14 @@
       <div id="invite-invalid" class="state-container" hidden aria-live="polite">
         <p class="error-msg" lang="vi">Liên kết không hợp lệ.</p>
         <p class="error-msg" lang="en">Invalid invite link.</p>
-        <span class="page-actions"><a class="btn btn-secondary" href="/#lang-vi" lang="vi">Trang chủ</a><a class="btn btn-secondary" href="/#lang-en" lang="en">Home</a></span>
+        <p class="state-hint" lang="vi">Liên kết có thể đã hết hạn, bị thu hồi hoặc bị sao chép thiếu.</p>
+        <p class="state-hint" lang="en">The link may have expired, been revoked, or been copied incompletely.</p>
+        <span class="page-actions">
+          <a class="btn" href="/#lang-vi" lang="vi">Trang chủ</a>
+          <a class="btn" href="/#lang-en" lang="en">Home</a>
+          <a class="btn btn-secondary" href="/download.html#lang-vi" lang="vi">Tải ứng dụng</a>
+          <a class="btn btn-secondary" href="/download.html#lang-en" lang="en">Download</a>
+        </span>
       </div>
       <noscript>
         <p class="error-msg" lang="vi">Bật JavaScript để mở lời mời.</p>

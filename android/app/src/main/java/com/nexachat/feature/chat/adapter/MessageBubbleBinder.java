@@ -1769,7 +1769,7 @@ public final class MessageBubbleBinder {
      * and padding removed, so the meta row (timestamp, delivery) sits below the
      * image instead of overlapping it. Reply quote, reactions and seen receipts
      * live outside the bubble and keep working. A missing asset degrades to the
-     * "[Sticker]" text fallback via the load listener.
+     * localized "Sticker unavailable" card via the load listener.
      */
     private void bindSticker(
             @NonNull MessageRowViews views,
@@ -1842,8 +1842,9 @@ public final class MessageBubbleBinder {
     }
 
     /**
-     * Hides the sticker image and shows the localized "[Sticker]" text on a real bubble
-     * frame — borderless sticker padding/fill must not leave white outgoing text bare.
+     * Hides the sticker image and shows the localized "Sticker unavailable" card
+     * (neutral sticker glyph + label) on a real bubble frame - borderless sticker
+     * padding/fill must not leave white outgoing text bare.
      */
     private void showStickerFallback(
             @NonNull View root,
@@ -1868,6 +1869,12 @@ public final class MessageBubbleBinder {
                     pulsing, mentionedMe);
         }
         applyMessageTextColors(root, message, pulsing);
+        // Friendly unavailable-sticker card: a neutral sticker glyph tinted with the
+        // bubble's text color instead of raw bracketed placeholder copy.
+        body.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_sticker_24, 0, 0, 0);
+        TextViewCompat.setCompoundDrawableTintList(body, body.getTextColors());
+        body.setCompoundDrawablePadding(
+                root.getResources().getDimensionPixelSize(R.dimen.space_sm));
         restoreFallbackMetaColors(root, views, message, pulsing);
     }
 

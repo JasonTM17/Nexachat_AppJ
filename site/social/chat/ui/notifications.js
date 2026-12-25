@@ -2,8 +2,15 @@ import { isEncryptedMessage } from '../domain/messages.js';
 
 export function createNotifications({
   state, doc, win, els, tr, presenter, messagesByConv, direct, onUnreadChange, setActiveView, preferences,
+  isThreadVisible,
 }) {
   const { conversationTitle, humanizeSharedText, peerMemberFor } = presenter;
+
+  function threadIsHidden() {
+    if (typeof isThreadVisible === 'function') return !isThreadVisible();
+    // Callers without the navigation helper still hide a collapsed mobile inbox.
+    return state.mobileView === 'inbox';
+  }
 
   function openConversationFromNotification(convId, epoch = state.sessionEpoch) {
     if (state.sessionEpoch !== epoch || !state.account || !state.enabled
@@ -54,7 +61,8 @@ export function createNotifications({
     if (!NotificationImpl || NotificationImpl.permission !== 'granted') return;
     const conv = state.conversations.find((c) => c.id === convId);
     if (conv?.muted) return;
-    const hidden = doc?.hidden === true || !state.pageForeground || state.activeView !== 'chat' || convId !== state.activeConversationId;
+    const hidden = doc?.hidden === true || !state.pageForeground || state.activeView !== 'chat'
+      || convId !== state.activeConversationId || threadIsHidden();
     if (!hidden) return;
     try {
       const title = conversationTitle(conv);

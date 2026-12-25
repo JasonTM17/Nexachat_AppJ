@@ -45,6 +45,7 @@ const COPY = {
     modeWebhook: 'Webhook',
     commandCount: '{count} lệnh',
     commandCountZero: 'Chưa có lệnh',
+    deliveryIssueBadge: 'Lỗi gửi',
     manageAria: 'Quản lý bot {name}',
     fieldUsername: 'Tên người dùng',
     usernamePlaceholder: 'tro_ly_nhom_bot',
@@ -224,6 +225,7 @@ const COPY = {
     modeWebhook: 'Webhook',
     commandCount: '{count} commands',
     commandCountZero: 'No commands',
+    deliveryIssueBadge: 'Delivery issue',
     manageAria: 'Manage bot {name}',
     fieldUsername: 'Username',
     usernamePlaceholder: 'team_helper_bot',
@@ -1582,6 +1584,18 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     return h('span', `bots-pill is-${variant}`, text);
   }
 
+  // An owner with several bots should spot a failing webhook from the list
+  // instead of opening each bot's Delivery tab: the latest attempt failed when
+  // lastErrorAt is newer than lastSuccessAt (or nothing ever succeeded).
+  function deliveryHasIssue(bot) {
+    const delivery = bot?.delivery;
+    if (!delivery || bot.adminDisabled) return false;
+    const errorAt = Date.parse(delivery.lastErrorAt || '');
+    if (!Number.isFinite(errorAt)) return false;
+    const successAt = Date.parse(delivery.lastSuccessAt || '');
+    return !Number.isFinite(successAt) || errorAt > successAt;
+  }
+
   function renderListView() {
     const createCta = h('button', 'button button-primary bots-btn-sm');
     createCta.type = 'button';
@@ -1674,9 +1688,11 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
       }
       const list = h('div', 'bots-card-list');
       for (const bot of bots) {
+        const deliveryIssue = deliveryHasIssue(bot);
         const card = h('button', 'bots-item-card');
         card.type = 'button';
-        card.setAttribute('aria-label', t('manageAria', { name: bot.displayName || bot.username }));
+        card.setAttribute('aria-label', t('manageAria', { name: bot.displayName || bot.username })
+          + (deliveryIssue ? ' · ' + t('deliveryIssueBadge') : ''));
         if (bot.id) card.setAttribute('data-focus-key', `bot-${bot.id}`);
         const avatar = h('span', 'bots-item-avatar', botInitial(bot));
         avatar.setAttribute('aria-hidden', 'true');
@@ -1689,6 +1705,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
         badges.append(renderBotBadge(t(bot.credentialActive ? 'tokenActive' : 'tokenRevoked'), bot.credentialActive ? 'accent' : 'warn'));
         const mode = String(bot.delivery?.mode || 'POLLING').toUpperCase() === 'WEBHOOK' ? 'modeWebhook' : 'modePolling';
         badges.append(renderBotBadge(t(mode), 'neutral'));
+        if (deliveryIssue) badges.append(renderBotBadge(t('deliveryIssueBadge'), 'warn'));
         const cmdCount = Array.isArray(bot.commands) ? bot.commands.length : 0;
         badges.append(renderBotBadge(cmdCount > 0 ? t('commandCount', { count: cmdCount }) : t('commandCountZero'), 'neutral'));
         info.append(titleRow, badges);

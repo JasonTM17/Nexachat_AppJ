@@ -4,8 +4,8 @@
     <string name="emoji_tab_cd">Emoji</string>
     <string name="emoji_cell_cd">Emoji %1$s</string>
     <string name="sticker_panel_cd">Emoji and stickers panel</string>
-    <string name="sticker_fallback">[Sticker]</string>
-    <string name="sticker_preview">[Sticker]</string>
+    <string name="sticker_fallback">Sticker unavailable</string>
+    <string name="sticker_preview">Sticker</string>
     <string name="sticker_content_description">Sticker %1$s</string>
     <string name="sticker_grid_content_description">%1$s, sticker %2$d/%3$d</string>
     <string name="sticker_pack_tab_cd">Sticker pack %1$s</string>

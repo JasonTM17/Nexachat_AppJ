@@ -42,6 +42,7 @@ const labels = {
     commentPlaceholder: 'Viết bình luận…', commentSend: 'Gửi', commentSending: 'Đang gửi…',
     commentSendFailed: 'Không gửi được bình luận.',
     deleteComment: 'Xóa', commentDeleteFailed: 'Không xóa được bình luận.',
+    confirmDeleteComment: 'Xóa bình luận này?',
   },
   en: {
     title: 'Short videos', close: 'Close', next: 'Next video', previous: 'Previous video', retry: 'Try again',
@@ -69,6 +70,7 @@ const labels = {
     commentPlaceholder: 'Write a comment…', commentSend: 'Send', commentSending: 'Sending…',
     commentSendFailed: 'Could not send the comment.',
     deleteComment: 'Delete', commentDeleteFailed: 'Could not delete the comment.',
+    confirmDeleteComment: 'Delete this comment?',
   },
 };
 
@@ -110,7 +112,7 @@ export function clipIdFromPath(pathname) {
 export function initShortVideos({
   document, window, client, openOriginal, onError, beforeOpen, onReactionsChanged, onCommentsChanged,
   openAuthorProfile, openReport, createAvatarNode, viewerId, getAuthorFollowState, onFollowChanged,
-  reactionWrites = new Map(), autoBindTriggers = true,
+  reactionWrites = new Map(), autoBindTriggers = true, confirmAction,
 }) {
   const byId = (id) => document.getElementById(id);
   const entry = byId('shorts-button');
@@ -193,7 +195,7 @@ export function initShortVideos({
   let captionExpanded = false;
 
   const comments = createClipComments({
-    byId, document, window, dialog, client, renderAvatarInto, setButtonLabel, onError, onCommentsChanged,
+    byId, document, window, dialog, client, renderAvatarInto, setButtonLabel, onError, onCommentsChanged, confirmAction,
     language: () => language, copy: () => labels[language],
     currentClip: () => visibleClip, generation: () => clipGeneration,
     isActive: () => active, isPending: () => Boolean(pending), render,

@@ -337,7 +337,9 @@ export default function OverviewPage() {
             <>
               <div className="label">
                 {t(tile.key)}
-                {tile.link && <span aria-hidden="true"> →</span>}
+                {/* No-break space keeps the arrow glued to the last word so a
+                    narrow tile never strands "→" alone on its own line. */}
+                {tile.link && <span aria-hidden="true">{'\u00A0→'}</span>}
                 {tile.key === 'kpi.queue' && !k.queue.enabled && (
                   <Chip tone="medium">{t('kpi.queue.off')}</Chip>
                 )}
@@ -380,7 +382,7 @@ export default function OverviewPage() {
           style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 12, flexWrap: 'wrap' }}
         >
           <div>
-            <div className="label">{t('overview.e2ee.title')}<span aria-hidden="true"> →</span></div>
+            <div className="label">{t('overview.e2ee.title')}<span aria-hidden="true">{'\u00A0→'}</span></div>
             <div className="sub">
               {t('overview.e2ee.detail', {
                 devices: fmtNum(e2eeStats.overview.activeDevices),

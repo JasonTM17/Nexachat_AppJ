@@ -4,6 +4,13 @@ import androidx.annotation.Nullable;
 import com.nexachat.R;
 /** Role rules for the chat toolbar. Call stays on the bar; search, info, and summary stay in overflow. */
 public final class ChatToolbarPolicy {
+    /** Title width (dp) at 1.0x text that must stay free before a secondary action keeps its 48dp slot. */
+    public static final int READABLE_TITLE_DP = 168;
+    /** Font scale from which the header counts as large type for avatar and action budgeting. */
+    public static final float LARGE_TYPE_SCALE = 1.3f;
+    private static final int ACTION_SLOT_DP = 48;
+    private static final int TITLE_END_MARGIN_DP = 4;
+
     private ChatToolbarPolicy() {
     }
 
@@ -34,11 +41,22 @@ public final class ChatToolbarPolicy {
     }
 
     /**
-     * Ask stays visible on the toolbar for both direct and group chats whenever
-     * the conversation is not E2EE. E2EE chats never show Ask at all.
+     * Ask is a secondary shortcut that also lives in the overflow menu. It keeps
+     * a toolbar slot only on wide-enough layouts where overflow + call + video +
+     * Ask still leave the title its readable width; compact widths and large
+     * type demote it so the conversation name is not truncated beside four
+     * 48dp actions.
      */
     public static boolean askToolbarAvailable(boolean e2ee, int widthDp, float fontScale) {
-        return askAvailable(e2ee);
+        if (!askAvailable(e2ee) || widthDp <= 0) {
+            return false;
+        }
+        if (compactToolbarActions(widthDp) || largeTypeToolbar(widthDp, fontScale)) {
+            return false;
+        }
+        boolean videoOnBar = !videoCallInOverflow(widthDp, fontScale);
+        return viewportWithActionsDp(widthDp, fontScale, videoOnBar, true)
+                >= requiredTitleDp(fontScale);
     }
 
     /** Both direct and group chats surface voice/video call actions on the toolbar. */
@@ -46,9 +64,13 @@ public final class ChatToolbarPolicy {
         return askToolbarAvailable(e2ee, widthDp, fontScale);
     }
 
-    /** Hide the header avatar only when large type would collide with the title. */
+    /**
+     * Hide the header avatar once large type starts (1.3x): the 32dp avatar
+     * slot goes to the title/presence so names and the presence line stay
+     * readable instead of collapsing to a few characters.
+     */
     public static boolean hideHeaderAvatar(float fontScale) {
-        return fontScale >= 1.5f;
+        return fontScale >= LARGE_TYPE_SCALE;
     }
 
     /**
@@ -61,31 +83,44 @@ public final class ChatToolbarPolicy {
     }
 
     /**
-     * Narrow phones cannot fit the secondary Ask shortcut beside both call
-     * actions, so Ask moves into overflow while voice/video stay visible.
+     * Narrow phones cannot fit secondary shortcuts beside the call actions and
+     * a readable title, so Ask moves into overflow while the call stays visible.
      */
     public static boolean compactToolbarActions(int widthDp) {
         return widthDp < 400;
     }
 
     /**
-     * Large type on phone widths: the title area gives up secondary actions so the presence
-     * line can wrap and stay readable instead of truncating ("Ngoại tuyến"/"Offline").
+     * Large type on phone widths: the title area gives up secondary actions so the
+     * conversation name and presence line stay readable instead of truncating.
      */
     public static boolean largeTypeToolbar(int widthDp, float fontScale) {
-        return fontScale >= 1.5f && widthDp > 0 && widthDp < 480;
+        return fontScale >= LARGE_TYPE_SCALE && widthDp > 0 && widthDp < 480;
     }
 
-    /**
-     * Video call always stays beside the voice call button on the toolbar for both
-     * direct and group chats; it is never demoted into the overflow menu.
-     */
+    /** Video call stays on the bar while the title keeps its readable width beside it. */
     public static boolean videoCallToolbarAvailable(int widthDp, float fontScale) {
         return !videoCallInOverflow(widthDp, fontScale);
     }
 
+    /**
+     * Video call is the first toolbar action demoted after the title budget:
+     * it moves into overflow when overflow + call + video would squeeze the
+     * title below {@link #requiredTitleDp(float)}. The overflow always carries
+     * the VIDEO_CALL action so no functionality is lost.
+     */
     public static boolean videoCallInOverflow(int widthDp, float fontScale) {
-        return false;
+        if (widthDp <= 0) {
+            return false;
+        }
+        return viewportWithActionsDp(widthDp, fontScale, true, false)
+                < requiredTitleDp(fontScale);
+    }
+
+    /** Title width (dp) the toolbar tries to keep free for the conversation name at this text scale. */
+    public static int requiredTitleDp(float fontScale) {
+        float clamped = Math.max(1f, Math.min(fontScale, 2f));
+        return Math.round(READABLE_TITLE_DP * clamped);
     }
 
     /** Normal type keeps one ellipsized line; large type may wrap title and presence to two. */
@@ -127,28 +162,34 @@ public final class ChatToolbarPolicy {
 
     /**
      * Width left for the title/presence lines once the trailing actions rail is reserved.
-     * Each visible toolbar action is a 48dp touch target; the overflow, call, and video
-     * call buttons stay on the bar for both direct and group chats, and Ask only when its
-     * policy allows it.
+     * The overflow and voice-call buttons always stay on the bar; video and Ask only
+     * when their policies allow them beside a readable title.
      */
     public static int titleViewportDp(int widthDp, boolean group, boolean e2ee, float fontScale) {
         if (widthDp <= 0) {
             return 0;
         }
-        int actions = 1;
-        if (callAvailable(group)) {
+        boolean videoOnBar = callAvailable(group)
+                && videoCallToolbarAvailable(widthDp, fontScale);
+        boolean askOnBar = askToolbarAvailable(e2ee, widthDp, fontScale, group);
+        return viewportWithActionsDp(widthDp, fontScale, videoOnBar, askOnBar);
+    }
+
+    private static int viewportWithActionsDp(
+            int widthDp, float fontScale, boolean videoOnBar, boolean askOnBar) {
+        int actions = 1; // overflow menu
+        if (callAvailable(false)) {
             actions++;
-            if (videoCallToolbarAvailable(widthDp, fontScale)) {
-                actions++;
-            }
         }
-        if (askToolbarAvailable(e2ee, widthDp, fontScale, group)) {
+        if (videoOnBar) {
+            actions++;
+        }
+        if (askOnBar) {
             actions++;
         }
         // fragment_chat.xml keeps titleMarginEnd=4dp between the text and the rail.
-        int titleEndMarginDp = 4;
-        return Math.max(0,
-                widthDp - titleStartDp(fontScale) - titleEndMarginDp - actions * 48);
+        return Math.max(0, widthDp - titleStartDp(fontScale)
+                - TITLE_END_MARGIN_DP - actions * ACTION_SLOT_DP);
     }
 
     public static int titleMarginStartDp(boolean hideAvatar) {

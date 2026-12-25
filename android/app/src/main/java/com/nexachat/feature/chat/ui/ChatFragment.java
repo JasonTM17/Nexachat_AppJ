@@ -146,6 +146,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     @Nullable private Disposable e2eePolicySub;
     @Inject public com.nexachat.feature.chat.link.LinkPreviewRepository linkPreviewRepository;
     private static final String ARG_CONVERSATION_ID = "conversationId";
+    /** Optional identity seeds (from the tapped inbox row) for the first toolbar frame. */
+    public static final String ARG_SEED_TITLE = "seedTitle";
+    public static final String ARG_SEED_AVATAR = "seedAvatar";
+    public static final String ARG_SEED_GROUP = "seedGroup";
     private static final String ARG_BUBBLE_MODE = "bubbleMode";
     private static final String ARG_ASK_OPENER_ID = "askOpenerId";
     private static final String SAVED_CITATION_ID = "pendingCitationId";
@@ -231,6 +235,9 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     @Nullable private String lastHeaderAvatarKey;
     private String conversationId = "";
     private boolean bubbleMode;
+    @Nullable private String seedTitle;
+    @Nullable private String seedAvatar;
+    private boolean seedGroup;
     private static final String SAVED_UNREAD_DISMISSED_SEQ = "unreadBannerDismissedForSeq";
     @Nullable private Long dismissedUnreadForSeq;
     private com.nexachat.feature.bot.viewmodel.BotsViewModel botsViewModel;
@@ -336,6 +343,12 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         conversationId = getArguments() == null ? "" : getArguments().getString(ARG_CONVERSATION_ID, "");
+        Bundle startArgs = getArguments();
+        if (startArgs != null) {
+            seedTitle = nonBlank(startArgs.getString(ARG_SEED_TITLE));
+            seedAvatar = nonBlank(startArgs.getString(ARG_SEED_AVATAR));
+            seedGroup = startArgs.getBoolean(ARG_SEED_GROUP, false);
+        }
         getParentFragmentManager().setFragmentResultListener(
                 "groupPin:" + conversationId, getViewLifecycleOwner(), (key, result) -> {
                     String id = result.getString("messageId");
@@ -380,6 +393,9 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 recordAudioPermissionLauncher, () -> state.isE2eeEnabled(), composer::restoreShortcuts);
         configureList();
         configureToolbar();
+        // UX-05: paint the known conversation identity before the first state render so a
+        // slow load never flashes a generic "Chat" title with a "C" initials avatar.
+        applySeedIdentity();
         configureComposer();
         configureBots();
         viewModel.getClipLinkToCopy().observe(getViewLifecycleOwner(), link -> {
@@ -1013,6 +1029,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         });
         inboxViewModel.getUiState().observe(getViewLifecycleOwner(), next -> {
             if (next != null) {
+                seedHeaderFromInbox(next);
                 String nextUserId = next.getCurrentUserId();
                 boolean viewerChanged = !Objects.equals(currentUserId, nextUserId);
                 currentUserId = nextUserId;
@@ -1088,10 +1105,58 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     /** Owner-facing peer label: the saved alias wins over the profile name in direct chats. */
     @NonNull
     private String displayedPeerName() {
-        if (state == null) return "";
+        String fallback = seedTitle == null ? "" : seedTitle;
+        if (state == null) return fallback;
         String realName = state.getPeerName() == null ? "" : state.getPeerName();
-        if (state.isGroup()) return realName;
-        return contactDirectory.labelFor(state.getOtherUserId(), realName);
+        if (state.isGroup() || (state.getPeerName() == null && seedGroup)) {
+            return realName.isEmpty() ? fallback : realName;
+        }
+        String resolved = contactDirectory.labelFor(state.getOtherUserId(), realName);
+        return resolved.isEmpty() ? fallback : resolved;
+    }
+
+    @Nullable
+    private static String nonBlank(@Nullable String value) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    /** Paints the seeded conversation name/avatar on the toolbar while chat state loads. */
+    private void applySeedIdentity() {
+        if (binding == null || seedTitle == null) return;
+        if (!TextUtils.equals(binding.chatToolbar.getTitle(), seedTitle)) {
+            binding.chatToolbar.setTitle(seedTitle);
+        }
+        applyChatTitleWrapping();
+        binding.chatToolbar.setContentDescription(seedTitle);
+        binding.chatHeaderAvatar.setName(seedTitle);
+        binding.chatHeaderAvatar.setAvatarUrl(seedAvatar);
+        binding.chatHeaderAvatarHit.setContentDescription(seedTitle);
+    }
+
+    /**
+     * Entry points that only pass a conversation id (search, contacts, notifications) still
+     * get the real header identity as soon as the inbox row is available in memory.
+     */
+    private void seedHeaderFromInbox(@Nullable InboxUiState inbox) {
+        if (inbox == null || seedTitle != null || binding == null
+                || conversationId == null || conversationId.isBlank()) {
+            return;
+        }
+        for (ConversationSummary row : inbox.getConversations()) {
+            if (!conversationId.equals(row.getId())) continue;
+            String title = com.nexachat.feature.inbox.adapter.ConversationPreviewHelper
+                    .displayTitle(requireContext(), row, contactDirectory);
+            seedTitle = nonBlank(title);
+            seedAvatar = nonBlank(row.getDisplayAvatar());
+            seedGroup = row.isGroup();
+            if (seedTitle != null && (state == null || state.getPeerName() == null
+                    || state.getPeerName().trim().isEmpty())) {
+                applySeedIdentity();
+            }
+            return;
+        }
     }
 
     private void render() {
@@ -1122,6 +1187,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 binding.chatHeaderAvatar.setName(peerTitle);
             }
             String headerAvatarUrl = state.getPeerAvatar();
+            if (headerAvatarUrl == null && seedAvatar != null
+                    && (state.isLoading() || state.getPeerName() == null)) {
+                headerAvatarUrl = seedAvatar;
+            }
             String headerAvatarKey = (conversationId == null ? "" : conversationId) + "|"
                     + (headerAvatarUrl == null ? "" : headerAvatarUrl);
             if (!TextUtils.equals(lastHeaderAvatarKey, headerAvatarKey)) {

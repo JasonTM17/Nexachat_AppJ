@@ -52,10 +52,11 @@ function buildDeletionView(document, suffix, meta) {
     novalidate: '',
   });
 
+  const phoneHint = node('p', 'deletion-phone-hint', {});
   const phone = node('input', 'deletion-phone', {
     type: 'tel',
     name: 'phone',
-    'aria-describedby': `deletion-phone-error${suffix}`,
+    'aria-describedby': `deletion-phone-hint${suffix} deletion-phone-error${suffix}`,
   });
   const phoneError = node('p', 'deletion-phone-error', {
     role: 'alert',
@@ -113,7 +114,7 @@ function buildDeletionView(document, suffix, meta) {
     hidden: '',
   });
 
-  form.append(phone, phoneError, sendButton, sendError, feedback, postSend, rateError, formError);
+  form.append(phoneHint, phone, phoneError, sendButton, sendError, feedback, postSend, rateError, formError);
   formWrap.appendChild(form);
 
   const success = node('div', 'web-deletion-success', {
@@ -129,6 +130,7 @@ function buildDeletionView(document, suffix, meta) {
     unavailable,
     formWrap,
     form,
+    phoneHint,
     phone,
     phoneError,
     sendButton,

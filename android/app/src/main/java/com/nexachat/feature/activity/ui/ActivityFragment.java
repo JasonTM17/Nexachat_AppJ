@@ -85,6 +85,12 @@ public final class ActivityFragment extends Fragment {
                         this, R.id.activityFragment, R.id.peopleFragment));
         binding.activityError.setMessage(getString(R.string.activity_error));
         binding.activityError.setOnRetry(model::refresh);
+        binding.activityEmpty.setIcon(R.drawable.ic_notifications);
+        binding.activityEmpty.setTitle(getString(R.string.activity_empty));
+        binding.activityEmpty.setMessage(getString(R.string.activity_empty_hint));
+        binding.activityEmpty.setAction(R.string.people_find_friends,
+                () -> com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                        this, R.id.activityFragment, R.id.peopleFragment));
         model.state().observe(getViewLifecycleOwner(), this::render);
         model.feedback().observe(getViewLifecycleOwner(), this::showFeedback);
     }
@@ -104,6 +110,8 @@ public final class ActivityFragment extends Fragment {
         adapter.submitList(state.rows());
         binding.activityLoading.setVisibility(state.loading() && state.rows().isEmpty() ? View.VISIBLE : View.GONE);
         if (!state.loading()) binding.activityRefresh.setRefreshing(false);
+        // The empty state owns the Find friends action, so the top CTA only accompanies rows.
+        binding.activityFindFriends.setVisibility(state.rows().isEmpty() ? View.GONE : View.VISIBLE);
         binding.activityEmpty.setVisibility(state.showEmpty() ? View.VISIBLE : View.GONE);
         binding.activityError.setVisibility(state.showError() ? View.VISIBLE : View.GONE);
         binding.activityMarkAllRead.setVisibility(state.unreadCount() > 0 ? View.VISIBLE : View.GONE);

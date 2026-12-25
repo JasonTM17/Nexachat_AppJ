@@ -485,6 +485,11 @@
 .inbox-actions-dialog p { margin: 4px 16px; color: var(--danger); }
 .inbox-actions-dialog p:empty { display: none; }
 .chat-row-avatar-wrap .avatar-sm { flex-basis: 48px; width: 48px; height: 48px; font-size: min(1rem, 20px); line-height: 1; }
+/* Muted metadata on the tonal selected row fell to 4.29:1 in light mode;
+   keep it on the tonal text token, then let unread emphasis below win. */
+.chat-inbox-row.is-active .chat-row-snippet,
+.chat-inbox-row.is-active .chat-row-time,
+.chat-inbox-row.is-active .chat-pin-tag { color: var(--primary-tonal-text); }
 .chat-inbox-row.has-unread .chat-row-time { color: var(--primary); font-weight: 600; }
 .chat-row-avatar-wrap {
   display: inline-flex;

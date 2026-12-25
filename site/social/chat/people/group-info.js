@@ -17,11 +17,12 @@ const segment = value => {
 export function createGroupInfo({
   state, doc, win, client, el, els, presenter, avatarNodeFor, onError, callController, startGroupCall,
   renderInbox, renderThreadHeader, refreshInbox, notifyUnreadCount, wallpaper, media, pins, makeId, onLeave,
-  onCallChange, onCallEnded, isRealtimeConnected, onCallBusy,
+  onCallChange, onCallEnded, isRealtimeConnected, onCallBusy, confirm,
 }) {
   const dialog = doc?.getElementById('chat-group-info');
   const identity = doc?.getElementById('chat-thread-identity');
   const t = key => groupText(state.lang, key);
+  const ask = typeof confirm === 'function' ? confirm : async (message) => Boolean(win?.confirm?.(message));
   const group = () => state.conversations.find(c => c.id === state.activeConversationId && String(c.type || '').toUpperCase() === 'GROUP');
   const admin = () => group()?.members?.some(m => m.userId === state.account?.id && m.role === 'ADMIN');
   const icon = key => symbol(doc, key);
@@ -173,7 +174,7 @@ export function createGroupInfo({
     }
     return {
       id, body, actions, status, request, run, patchConv, alive, t, el, button, block,
-      win, segment, presenter, media, makeId, locale: state.lang === 'en' ? 'en-US' : 'vi-VN',
+      win, confirm: ask, segment, presenter, media, makeId, locale: state.lang === 'en' ? 'en-US' : 'vi-VN',
       jump(messageId) { if (alive()) { close(); void pins.jumpToPinnedMessage(id, { messageId }, 'resultUnavailable'); } },
     };
   }
@@ -603,8 +604,9 @@ export function createGroupInfo({
         el('span', 'gi-label', memberName));
       if (member.role === 'ADMIN') item.append(el('small', '', t('admin')));
       if (admin() && member.userId !== state.account.id) {
-        item.append(button(t('remove'), () => {
-          if (!win.confirm(t('removeConfirm')) || !admin()) return;
+        item.append(button(t('remove'), async (trigger) => {
+          if (!admin()) return;
+          if (!(await ask(t('removeConfirm'), trigger, { tone: 'danger' })) || !admin()) return;
           void run(() => request('/members/' + segment(member.userId), 'DELETE'), () => {
             patchConv({ members: group().members.filter(m => m.userId !== member.userId) });
             void refreshInbox();
@@ -656,16 +658,19 @@ export function createGroupInfo({
     input.focus();
   }
 
-  function leave() {
+  async function leave(trigger) {
     if (busy) return;
     const conv = group();
+    if (!conv) return;
     if (admin() && conv.members.length > 1 && conv.members.filter(m => m.role === 'ADMIN').length === 1) {
       status.textContent = t('onlyAdmin');
       return;
     }
-    if (!win.confirm(t('leaveConfirm'))) return;
     const id = current;
     const token = generation;
+    if (!(await ask(t('leaveConfirm'), trigger, { confirmLabel: t('leave'), tone: 'danger' }))) return;
+    // The dialog may have closed or switched conversations while the confirm was open.
+    if (busy || generation !== token || current !== id || !group()) return;
     busy = true;
     client.request('/chat/conversations/' + segment(id) + '/leave', { method: 'POST' }).then(() => {
       if (generation !== token) return;

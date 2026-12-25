@@ -110,7 +110,12 @@ public final class GroupCallActivityLoadingContractTest {
         assertTrue(source.contains("settings.setAllowContentAccess(false);"));
         assertTrue(source.contains("settings.setJavaScriptEnabled(false);"));
         assertTrue(source.contains("settings.setCacheMode(WebSettings.LOAD_NO_CACHE);"));
-        assertTrue(source.contains("webView.destroy();"));
+        assertFalse("OPS-01: warming must never destroy the last WebView; Chromium's "
+                        + "onLastWebViewDestroyed unregisters its network callback through a "
+                        + "main-thread binder call that can time out JobService and ANR",
+                source.contains(".destroy()"));
+        assertTrue("the warmed view must stay parked for the process lifetime",
+                source.contains("parkedView = webView;"));
         assertTrue("warmup failures must never crash the app", source.contains("catch (Throwable failure)"));
         assertFalse(source.contains("loadUrl("));
         assertFalse(source.contains("loadData("));
