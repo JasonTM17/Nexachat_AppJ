@@ -910,8 +910,11 @@ answers are `Cache-Control: no-store`):
   job predicate or deletes rows.
 - `GET /api/v1/meta/runtime` — anonymous minimal deployment metadata
   `{releaseSha, version, builtAt}` (sanitized; never hostnames, paths, env
-  values or secrets). Values come from `nexachat.build.*` /
-  `NEXACHAT_BUILD_SHA` / `SOURCE_COMMIT` / `GITHUB_SHA` /
+  values or secrets). CI's `publish-container` job bakes
+  `NEXACHAT_BUILD_SHA`, `NEXACHAT_BUILD_VERSION`, and `NEXACHAT_BUILD_BUILT_AT`
+  into the final container stage (after AppCDS, so layer caches stay warm);
+  runtime environment variables still override those defaults. Values come from
+  `nexachat.build.*` / `NEXACHAT_BUILD_SHA` / `SOURCE_COMMIT` / `GITHUB_SHA` /
   `RENDER_GIT_COMMIT` / `VERCEL_GIT_COMMIT_SHA` (fallback `"unknown"`), and
   `NEXACHAT_BUILD_BUILT_AT` / `BUILD_TIMESTAMP` / `SOURCE_DATE_EPOCH` for
   `builtAt`.

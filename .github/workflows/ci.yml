@@ -185,7 +185,7 @@ jobs:
         run: python -m unittest tools/checks/test_check_release_r8_mapping.py
       - name: Test offline tool unit tests
         run: |
-          python -m unittest tools/checks/test_check_android_a11y.py tools/checks/test_commit_identity.py tools/checks/test_before_migrate_callback.py tools/checks/test_check_dependency_cves.py
+          python -m unittest tools/checks/test_check_android_a11y.py tools/checks/test_commit_identity.py tools/checks/test_before_migrate_callback.py tools/checks/test_check_dependency_cves.py tools/checks/test_dockerfile_build_metadata.py
           python -m unittest tools.release.test_verify_release_assets tools.release.test_notify_app_update_webhook
           python -B tools/demo/test_seed_demo_chat.py
           python -B tools/demo/test_seed_demo_social.py
@@ -429,10 +429,18 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           IMAGE="ghcr.io/$(echo "$REPO" | tr '[:upper:]' '[:lower:]')/nexachat-server"
+          VERSION="$(sed -nE 's/^## \[([0-9]+\.[0-9]+\.[0-9]+)\].*/\1/p' CHANGELOG.md | head -n1)"
+          VERSION="${VERSION:-0.0.1-SNAPSHOT}"
+          BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GH_ACTOR" --password-stdin
           docker build -f server/Dockerfile \
+            --build-arg "NEXACHAT_BUILD_SHA=$SHA" \
+            --build-arg "NEXACHAT_BUILD_VERSION=$VERSION" \
+            --build-arg "NEXACHAT_BUILD_BUILT_AT=$BUILT_AT" \
             --label "org.opencontainers.image.source=https://github.com/$REPO" \
             --label "org.opencontainers.image.revision=$SHA" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.created=$BUILT_AT" \
             -t "$IMAGE:latest" -t "$IMAGE:sha-${SHA::7}" server
           docker push "$IMAGE:latest"
           docker push "$IMAGE:sha-${SHA::7}"
