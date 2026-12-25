@@ -19,6 +19,7 @@ import javax.inject.Singleton;
 public final class NotificationOccurrenceStore implements NotificationOccurrenceLedger {
     private static final String PREFS_NAME = "notification_occurrences";
     private static final String KEY_PREFIX = "occurrence.";
+    private static final String KEY_SEQ_PREFIX = "delivered_seq.";
     private static final long RETENTION_MS = 30L * 24L * 60L * 60L * 1_000L;
     private static final int MAX_ENTRIES = 1_000;
 
@@ -28,6 +29,54 @@ public final class NotificationOccurrenceStore implements NotificationOccurrence
     public NotificationOccurrenceStore(@ApplicationContext @NonNull Context context) {
         preferences = context.getApplicationContext().getSharedPreferences(
                 PREFS_NAME, Context.MODE_PRIVATE);
+    }
+
+    @Override
+    public synchronized boolean isDelivered(String occurrenceKey) {
+        if (occurrenceKey == null || occurrenceKey.isBlank()) return false;
+        long now = System.currentTimeMillis();
+        long previous = preferences.getLong(KEY_PREFIX + digest(occurrenceKey), 0L);
+        return previous > now - RETENTION_MS;
+    }
+
+    @Override
+    public synchronized boolean isMessageDelivered(
+            String recipientId, String conversationId, long sequence) {
+        if (recipientId == null || recipientId.isBlank()
+                || conversationId == null || conversationId.isBlank() || sequence <= 0L) {
+            return false;
+        }
+        return preferences.getLong(sequenceKey(recipientId, conversationId), 0L) >= sequence;
+    }
+
+    @Override
+    public synchronized boolean deliverMessageOnce(
+            String recipientId, String conversationId, long sequence,
+            String occurrenceKey, BooleanSupplier publish) {
+        if (recipientId == null || recipientId.isBlank()
+                || conversationId == null || conversationId.isBlank() || sequence <= 0L) {
+            return deliverOnce(occurrenceKey, publish);
+        }
+        String seqKey = sequenceKey(recipientId, conversationId);
+        long highest = preferences.getLong(seqKey, 0L);
+        if (highest >= sequence) {
+            // A newer message in this conversation was already notified; consume
+            // this stale occurrence without calling publish so it cannot overwrite
+            // the newer notification or re-alert.
+            return true;
+        }
+        boolean delivered = deliverOnce(occurrenceKey, publish);
+        if (delivered && sequence > highest) {
+            if (!preferences.edit().putLong(seqKey, sequence).commit()) {
+                throw new IllegalStateException("Could not persist notification sequence");
+            }
+        }
+        return delivered;
+    }
+
+    /** Watermarks are scoped per signed-in recipient and conversation, never global. */
+    private static String sequenceKey(String recipientId, String conversationId) {
+        return KEY_SEQ_PREFIX + digest(recipientId + "\n" + conversationId);
     }
 
     @Override

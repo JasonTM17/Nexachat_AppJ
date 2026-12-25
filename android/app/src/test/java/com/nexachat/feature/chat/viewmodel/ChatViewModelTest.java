@@ -813,6 +813,19 @@ public final class ChatViewModelTest {
     }
 
     @Test
+    public void incomingMessageWhileHostStoppedStaysUnreadUntilResumed() {
+        viewModel.onHostStopped();
+        Mockito.clearInvocations(messageRepository);
+
+        messagesFlow.onNext(List.of(message("m-bg", 11L, false)));
+        verify(messageRepository, never()).sendRead(CONVERSATION_ID, 11L);
+
+        viewModel.onHostResumed();
+        verify(messageRepository).resumeConversation(CONVERSATION_ID);
+        verify(messageRepository).sendRead(CONVERSATION_ID, 11L);
+    }
+
+    @Test
     public void observesMappedMessageHistoryOnlyOnceForUiAndReadMarking() {
         verify(messageRepository, times(1)).messagesFlow(CONVERSATION_ID);
     }
@@ -2358,5 +2371,21 @@ public final class ChatViewModelTest {
         order.verify(trustStore).state("me-1", CONVERSATION_ID);
         assertEquals(ChatViewModel.KeysetPause.CHANGED,
                 vm.getUiState().getValue().getKeysetPause());
+    }
+
+    @Test
+    public void backgroundedChatClosesConversationAndResumeReopensIt() {
+        Mockito.clearInvocations(messageRepository);
+
+        viewModel.onHostStopped();
+        verify(messageRepository).closeConversation(CONVERSATION_ID);
+
+        viewModel.onHostResumed();
+        verify(messageRepository).resumeConversation(CONVERSATION_ID);
+        verify(messageRepository, times(1)).openConversation(CONVERSATION_ID);
+
+        viewModel.onHostResumed();
+        verify(messageRepository, times(1)).resumeConversation(CONVERSATION_ID);
+        verify(messageRepository, times(1)).openConversation(CONVERSATION_ID);
     }
 }

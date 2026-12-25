@@ -63,21 +63,32 @@ public final class MessageNotificationWorker extends RxWorker {
         }
     }
 
+    /**
+     * Durable alerts are the only closed-app lane once an inline attempt times
+     * out or fails, so they keep the same 12-attempt budget as direct message
+     * work. Retry outcomes and synchronous/error returns share this cap.
+     */
+    private static final int MAX_RETRY_ATTEMPTS = 12;
+
     @NonNull
     @Override
     public Single<Result> createWork() {
         Data data = getInputData();
         NotificationWorkRequest request = NotificationWorkRequest.fromData(data);
         if (request == null) return Single.just(Result.failure());
-        if (executor == null) return Single.just(Result.retry());
+        if (executor == null) return Single.just(retryOrFail());
         return executor.execute(request)
                 .subscribeOn(Schedulers.io())
                 .map(outcome -> switch (outcome) {
                     case SUCCESS -> Result.success();
-                    case RETRY -> Result.retry();
+                    case RETRY -> retryOrFail();
                     case FAILURE -> Result.failure();
                 })
-                .onErrorReturn(ignored -> Result.retry());
+                .onErrorReturn(ignored -> retryOrFail());
+    }
+
+    private Result retryOrFail() {
+        return getRunAttemptCount() >= MAX_RETRY_ATTEMPTS ? Result.failure() : Result.retry();
     }
 
     @NonNull

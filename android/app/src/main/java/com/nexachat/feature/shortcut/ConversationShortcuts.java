@@ -42,6 +42,8 @@ public final class ConversationShortcuts {
     private static final String ID_PREFIX = "conv:";
     private static final int MAX_SHORTCUTS = 4;
     private static final int ICON_SIZE_PX = 108;
+    /** How long a notification-pushed shortcut is protected from inbox republish trimming. */
+    private static final long RECENT_NOTIFICATION_TTL_MS = 10L * 60L * 1000L;
 
     private final Context context;
     private final TokenRefresher tokenRefresher;
@@ -51,7 +53,11 @@ public final class ConversationShortcuts {
         thread.setDaemon(true);
         return thread;
     }));
+    /** Serializes launcher shortcut writes between inbox publishing and notification pushes. */
+    private final Object writeLock = new Object();
     @Nullable private String lastSignature;
+    @Nullable private RecentNotification recentNotification;
+    private boolean recentIncludedInLastPublish;
 
     @Inject
     public ConversationShortcuts(
@@ -89,6 +95,7 @@ public final class ConversationShortcuts {
     public void publish(
             @Nullable String recipientId,
             @NonNull List<ConversationSummary> conversations) {
+        long snapshotCapturedAtMs = System.currentTimeMillis();
         List<ConversationSummary> snapshot = List.copyOf(conversations);
         Completable.fromAction(() -> {
             long epoch = tokenRefresher.sessionEpoch();
@@ -101,40 +108,111 @@ public final class ConversationShortcuts {
                     ShortcutManagerCompat.getMaxShortcutCountPerActivity(context));
             List<ConversationSummary> targets = selectTargets(snapshot, max);
             String signature = signature(recipientId, epoch, targets);
-            synchronized (this) {
-                if (signature.equals(lastSignature)) {
+            synchronized (writeLock) {
+                RecentNotification recent = validRecentLocked(
+                        recipientId, epoch, snapshotCapturedAtMs, snapshot);
+                boolean addRecent = addsRecentExtra(recent, targets, max);
+                if (signature.equals(lastSignature)
+                        && (!recentIncludedInLastPublish || addRecent)) {
                     return;
                 }
             }
-            List<ShortcutInfoCompat> shortcuts = new ArrayList<>(targets.size());
-            for (int rank = 0; rank < targets.size(); rank++) {
-                ConversationSummary conversation = targets.get(rank);
-                String label = conversation.getDisplayName().isBlank()
+            // Resolve remote avatars outside the write lock so a notification
+            // push or quick-reply ack is never blocked behind slow icon loads.
+            List<String> labels = new ArrayList<>(targets.size());
+            List<IconCompat> icons = new ArrayList<>(targets.size());
+            for (ConversationSummary conversation : targets) {
+                labels.add(conversation.getDisplayName().isBlank()
                         ? context.getString(R.string.chat_title)
-                        : conversation.getDisplayName();
-                IconCompat icon = loadCircularIcon(
-                        conversation.getDisplayAvatar(), conversation.isGroup());
-                shortcuts.add(buildConversationShortcut(
-                        context,
-                        recipientId,
-                        epoch,
-                        conversation.getId(),
-                        label,
-                        icon,
-                        rank));
+                        : conversation.getDisplayName());
+                icons.add(loadCircularIcon(
+                        conversation.getDisplayAvatar(), conversation.isGroup()));
             }
-            try {
-                ShortcutManagerCompat.enableShortcuts(context, shortcuts);
-            } catch (IllegalArgumentException | IllegalStateException ignored) {
-            }
-            try {
-                ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts);
-                synchronized (this) {
-                    lastSignature = signature;
+            // The lock only spans the final check and launcher shortcut writes.
+            // A notification shortcut pushed while icons loaded is read here:
+            // freshness is compared with the snapshot capture time so a push for
+            // a brand-new conversation that the stale snapshot does not contain
+            // is preserved, while expired or removed recent shortcuts are pruned.
+            synchronized (writeLock) {
+                RecentNotification recent = validRecentLocked(
+                        recipientId, epoch, snapshotCapturedAtMs, snapshot);
+                boolean addRecent = addsRecentExtra(recent, targets, max);
+                if (signature.equals(lastSignature)
+                        && (!recentIncludedInLastPublish || addRecent)) {
+                    return;
                 }
-            } catch (IllegalArgumentException | IllegalStateException ignored) {
+                List<ShortcutInfoCompat> shortcuts = new ArrayList<>(targets.size() + 1);
+                for (int rank = 0; rank < targets.size(); rank++) {
+                    ConversationSummary conversation = targets.get(rank);
+                    shortcuts.add(buildConversationShortcut(
+                            context,
+                            recipientId,
+                            epoch,
+                            conversation.getId(),
+                            labels.get(rank),
+                            icons.get(rank),
+                            rank));
+                }
+                if (addRecent) {
+                    if (shortcuts.size() >= max) {
+                        shortcuts.remove(shortcuts.size() - 1);
+                    }
+                    shortcuts.add(buildConversationShortcut(
+                            context,
+                            recipientId,
+                            epoch,
+                            recent.conversationId(),
+                            recent.label(),
+                            recent.icon(),
+                            shortcuts.size()));
+                }
+                try {
+                    ShortcutManagerCompat.enableShortcuts(context, shortcuts);
+                } catch (IllegalArgumentException | IllegalStateException ignored) {
+                }
+                try {
+                    ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts);
+                    lastSignature = signature;
+                    recentIncludedInLastPublish = addRecent;
+                } catch (IllegalArgumentException | IllegalStateException ignored) {
+                }
             }
         }).subscribeOn(lane).subscribe(() -> { }, ignored -> { }, shortcutWrites);
+    }
+
+    /**
+     * Returns the still-relevant notification-pushed shortcut, clearing it once
+     * expired or absent from a snapshot captured after the push. Must hold writeLock.
+     */
+    @Nullable
+    private RecentNotification validRecentLocked(
+            String recipientId, long epoch, long snapshotCapturedAtMs,
+            List<ConversationSummary> snapshot) {
+        RecentNotification recent = recentNotification;
+        if (recent == null) return null;
+        boolean sameScope = recent.recipientId().equals(recipientId)
+                && recent.sessionEpoch() == epoch;
+        boolean expired = snapshotCapturedAtMs - recent.createdAtMs()
+                > RECENT_NOTIFICATION_TTL_MS;
+        boolean newerThanSnapshot = recent.createdAtMs() > snapshotCapturedAtMs;
+        boolean stillInInbox = snapshot.stream().anyMatch(conversation ->
+                !conversation.isArchived()
+                        && recent.conversationId().equals(conversation.getId()));
+        if (!sameScope || expired || (!stillInInbox && !newerThanSnapshot)) {
+            recentNotification = null;
+            return null;
+        }
+        return recent;
+    }
+
+    private static boolean addsRecentExtra(
+            @Nullable RecentNotification recent,
+            List<ConversationSummary> targets, int max) {
+        if (recent == null || max <= 0) return false;
+        for (ConversationSummary target : targets) {
+            if (recent.conversationId().equals(target.getId())) return false;
+        }
+        return true;
     }
 
     /**
@@ -153,9 +231,14 @@ public final class ConversationShortcuts {
         String label = displayName.isBlank() ? context.getString(R.string.chat_title) : displayName;
         ShortcutInfoCompat shortcut = buildConversationShortcut(
                 context, recipientId, sessionEpoch, conversationId, label, icon, 0);
-        try {
-            ShortcutManagerCompat.pushDynamicShortcut(context, shortcut);
-        } catch (IllegalArgumentException | IllegalStateException | SecurityException ignored) {
+        synchronized (writeLock) {
+            recentNotification = new RecentNotification(
+                    recipientId, sessionEpoch, conversationId, label, icon,
+                    System.currentTimeMillis());
+            try {
+                ShortcutManagerCompat.pushDynamicShortcut(context, shortcut);
+            } catch (IllegalArgumentException | IllegalStateException | SecurityException ignored) {
+            }
         }
         return icon;
     }
@@ -222,27 +305,34 @@ public final class ConversationShortcuts {
     }
 
     private void clearInternal() {
-        try {
-            ShortcutManagerCompat.removeAllDynamicShortcuts(context);
-        } catch (IllegalArgumentException | IllegalStateException ignored) {
-        }
-        try {
-            List<String> pinnedIds = new ArrayList<>();
-            for (ShortcutInfoCompat shortcut : ShortcutManagerCompat.getShortcuts(
-                    context, ShortcutManagerCompat.FLAG_MATCH_PINNED)) {
-                if (shortcut.getId().startsWith(ID_PREFIX)) {
-                    pinnedIds.add(shortcut.getId());
+        synchronized (writeLock) {
+            recentNotification = null;
+            recentIncludedInLastPublish = false;
+            try {
+                ShortcutManagerCompat.removeAllDynamicShortcuts(context);
+            } catch (IllegalArgumentException | IllegalStateException ignored) {
+            }
+            try {
+                List<String> pinnedIds = new ArrayList<>();
+                for (ShortcutInfoCompat shortcut : ShortcutManagerCompat.getShortcuts(
+                        context, ShortcutManagerCompat.FLAG_MATCH_PINNED)) {
+                    if (shortcut.getId().startsWith(ID_PREFIX)) {
+                        pinnedIds.add(shortcut.getId());
+                    }
                 }
+                if (!pinnedIds.isEmpty()) {
+                    ShortcutManagerCompat.disableShortcuts(context, pinnedIds,
+                            context.getString(R.string.shortcut_disabled_signed_out));
+                }
+            } catch (IllegalArgumentException | IllegalStateException | SecurityException ignored) {
             }
-            if (!pinnedIds.isEmpty()) {
-                ShortcutManagerCompat.disableShortcuts(context, pinnedIds,
-                        context.getString(R.string.shortcut_disabled_signed_out));
-            }
-        } catch (IllegalArgumentException | IllegalStateException | SecurityException ignored) {
-        }
-        synchronized (this) {
             lastSignature = null;
         }
+    }
+
+    private record RecentNotification(
+            String recipientId, long sessionEpoch, String conversationId,
+            String label, IconCompat icon, long createdAtMs) {
     }
 
     private static String signature(

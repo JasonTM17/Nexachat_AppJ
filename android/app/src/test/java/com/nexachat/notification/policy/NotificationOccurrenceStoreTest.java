@@ -37,6 +37,71 @@ public final class NotificationOccurrenceStoreTest {
         assertEquals(1, publishes.get());
     }
 
+    @Test
+    public void olderMessageSequenceForSameConversationIsConsumedWithoutPublishing() {
+        InMemoryPreferences backing = new InMemoryPreferences();
+        NotificationOccurrenceStore store = new NotificationOccurrenceStore(backing.context());
+        AtomicInteger publishes = new AtomicInteger();
+
+        assertTrue(store.deliverMessageOnce("account-a", "c-1", 10L, "msg:a:1:m10", () -> {
+            publishes.incrementAndGet();
+            return true;
+        }));
+        assertTrue("stale older seq is consumed silently", store.deliverMessageOnce(
+                "account-a", "c-1", 9L, "msg:a:1:m9", () -> {
+                    publishes.incrementAndGet();
+                    return true;
+                }));
+        assertEquals(1, publishes.get());
+        assertTrue(store.isMessageDelivered("account-a", "c-1", 10L));
+        assertFalse(store.isMessageDelivered("account-b", "c-1", 10L));
+        assertTrue(store.isDelivered("msg:a:1:m10"));
+        assertFalse(store.isDelivered("msg:a:1:not-delivered"));
+
+        assertTrue(store.deliverMessageOnce("account-a", "c-1", 11L, "msg:a:1:m11", () -> {
+            publishes.incrementAndGet();
+            return true;
+        }));
+        assertEquals(2, publishes.get());
+
+        assertTrue("another signed-in recipient keeps an independent watermark",
+                store.deliverMessageOnce("account-b", "c-1", 9L, "msg:b:1:m9", () -> {
+                    publishes.incrementAndGet();
+                    return true;
+                }));
+        assertEquals(3, publishes.get());
+        assertTrue(store.isMessageDelivered("account-b", "c-1", 9L));
+
+        NotificationOccurrenceStore recreated = new NotificationOccurrenceStore(backing.context());
+        assertTrue(recreated.deliverMessageOnce("account-a", "c-1", 10L, "msg:a:1:m10-again", () -> {
+            publishes.incrementAndGet();
+            return true;
+        }));
+        assertEquals("watermark survives store recreation", 3, publishes.get());
+    }
+
+    @Test
+    public void failedPublishDoesNotAdvanceConversationWatermark() {
+        InMemoryPreferences backing = new InMemoryPreferences();
+        NotificationOccurrenceStore store = new NotificationOccurrenceStore(backing.context());
+        AtomicInteger publishes = new AtomicInteger();
+
+        assertFalse(store.deliverMessageOnce("account-a", "c-1", 9L, "msg:a:1:m9", () -> false));
+        assertFalse(store.isMessageDelivered("account-a", "c-1", 9L));
+        assertTrue(store.deliverMessageOnce("account-a", "c-1", 9L, "msg:a:1:m9", () -> {
+            publishes.incrementAndGet();
+            return true;
+        }));
+        assertEquals(1, publishes.get());
+
+        assertTrue(store.deliverMessageOnce("account-a", "c-1", 8L, "msg:a:1:m8", () -> {
+            publishes.incrementAndGet();
+            return true;
+        }));
+        assertEquals("older seq stays suppressed after retry advanced watermark",
+                1, publishes.get());
+    }
+
     private static final class InMemoryPreferences {
         private final Map<String, Object> values = new HashMap<>();
         private final SharedPreferences preferences = mock(SharedPreferences.class);

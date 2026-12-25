@@ -2366,6 +2366,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         if (state != null) observeIncomingPhotos(state);
         if (!conversationId.isBlank()) {
             foregroundConversationTracker.onConversationResumed(conversationId);
+            viewModel.onHostResumed();
             com.nexachat.call.service.CallNotifications.clearMissed(requireContext(), conversationId);
         }
         if (streakRequested && streakViewModel != null) {
@@ -2412,6 +2413,11 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         if (streakViewModel != null) streakViewModel.onScreenHidden();
         if (groupPhotos != null) groupPhotos.onHidden();
         super.onPause();
+    }
+
+    @Override public void onStop() {
+        if (viewModel != null) viewModel.onHostStopped();
+        super.onStop();
     }
 
     @Override public void onDestroyView() {

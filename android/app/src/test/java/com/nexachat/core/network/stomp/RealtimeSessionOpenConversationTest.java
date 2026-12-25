@@ -49,6 +49,19 @@ public final class RealtimeSessionOpenConversationTest {
     }
 
     @Test
+    public void watchConversationTwiceSubscribesTopicOnlyOnce() {
+        PublishProcessor<StompClient.State> socket = PublishProcessor.create();
+        StompClient stomp = stompOn(socket);
+        RealtimeSession session = openSession(stomp);
+        socket.onNext(StompClient.State.Open.INSTANCE);
+
+        session.watchConversation("c-1");
+        session.watchConversation("c-1");
+
+        verify(stomp, times(1)).subscribe(RealtimeSession.TOPIC_PREFIX + "c-1");
+    }
+
+    @Test
     public void watchConversationBeforeOpenSubscribesOnOpen() {
         PublishProcessor<StompClient.State> socket = PublishProcessor.create();
         StompClient stomp = stompOn(socket);

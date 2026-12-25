@@ -188,6 +188,18 @@ public final class MessageRepository {
     private final CompositeDisposable subscriptions = new CompositeDisposable();
     /** Conversation currently visible; its incoming messages must not bump unread count. */
     private final AtomicReference<String> activeConversation = new AtomicReference<>();
+    /**
+     * Per-conversation generation bumped by {@link #closeConversation(String)}.
+     * A delayed {@link #openConversation(String)} activation started before the
+     * close (for example a slow cleanup while the user backgrounds the chat)
+     * must not re-activate or re-watch the conversation.
+     */
+    private final java.util.concurrent.ConcurrentHashMap<String, Long> conversationCloseVersions =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.atomic.AtomicLong conversationResetEpoch =
+            new java.util.concurrent.atomic.AtomicLong();
+    /** Serializes conversation activation/close so a read receipt cannot race a close. */
+    private final Object conversationLifecycleLock = new Object();
     /** Conversations the server proved the caller no longer belongs to. */
     private final java.util.Set<String> removedConversations = ConcurrentHashMap.newKeySet();
     /** Coalesces RATE_LIMITED responses into one delayed outbox flush. */
@@ -677,25 +689,73 @@ public final class MessageRepository {
      * can observe the returned {@code hasMore} value.
      */
     public Completable openConversation(String conversationId) {
-        Completable syncChain = resyncForward(conversationId)
-                .andThen(messageDao.maxSeq(conversationId).flatMapCompletable(seq -> sendRead(conversationId, seq)))
-                .andThen(flushOutbox());
-        Completable pinsRefresh = refreshPins(conversationId)
-                .ignoreElement()
-                .subscribeOn(Schedulers.io());
-        return operationTracker.track(history.cleanupJumpIslandFloor(conversationId)
-                .andThen(Completable.fromAction(() -> {
-                    activeConversation.set(conversationId);
-                    session.ensureConnected();
-                    session.watchConversation(conversationId);
-                }))
-                .andThen(Completable.mergeArrayDelayError(syncChain, pinsRefresh))
-                .subscribeOn(Schedulers.io()));
+        long closeVersion = conversationCloseVersions.getOrDefault(conversationId, 0L);
+        long resetEpoch = conversationResetEpoch.get();
+        return operationTracker.track(Completable.defer(() -> {
+            if (!isOpenAttemptCurrent(conversationId, closeVersion, resetEpoch)) {
+                return Completable.complete();
+            }
+            return history.cleanupJumpIslandFloor(conversationId)
+                    .andThen(Completable.defer(() -> {
+                        if (!activateConversationIfCurrent(
+                                conversationId, closeVersion, resetEpoch)) {
+                            return Completable.complete();
+                        }
+                        Completable syncChain = resyncForward(conversationId)
+                                .andThen(Completable.defer(() -> isOpenAttemptCurrent(
+                                        conversationId, closeVersion, resetEpoch)
+                                        ? messageDao.maxSeq(conversationId)
+                                                .flatMapCompletable(seq -> sendRead(conversationId, seq))
+                                        : Completable.complete()))
+                                .andThen(Completable.defer(() -> isOpenAttemptCurrent(
+                                        conversationId, closeVersion, resetEpoch)
+                                        ? flushOutbox() : Completable.complete()));
+                        Completable pinsRefresh = refreshPins(conversationId)
+                                .ignoreElement()
+                                .subscribeOn(Schedulers.io());
+                        return Completable.mergeArrayDelayError(syncChain, pinsRefresh);
+                    }));
+        })).subscribeOn(Schedulers.io());
+    }
+
+    private boolean isOpenAttemptCurrent(
+            String conversationId, long closeVersion, long resetEpoch) {
+        return conversationResetEpoch.get() == resetEpoch
+                && conversationCloseVersions.getOrDefault(conversationId, 0L) == closeVersion;
+    }
+
+    private boolean activateConversationIfCurrent(
+            String conversationId, long closeVersion, long resetEpoch) {
+        synchronized (conversationLifecycleLock) {
+            if (!isOpenAttemptCurrent(conversationId, closeVersion, resetEpoch)) return false;
+            activeConversation.set(conversationId);
+            session.ensureConnected();
+            session.watchConversation(conversationId);
+            return true;
+        }
     }
 
     public void closeConversation(String conversationId) {
-        if (Objects.equals(activeConversation.get(), conversationId)) activeConversation.set(null);
-        session.unwatchConversation(conversationId);
+        synchronized (conversationLifecycleLock) {
+            conversationCloseVersions.merge(conversationId, 1L, Long::sum);
+            if (Objects.equals(activeConversation.get(), conversationId)) {
+                activeConversation.set(null);
+            }
+            session.unwatchConversation(conversationId);
+        }
+    }
+
+    /**
+     * Restores the visible conversation synchronously when the chat screen
+     * resumes from background before the async reopen sync runs, so an early
+     * incoming message is treated as read in the open thread.
+     */
+    public void resumeConversation(@NonNull String conversationId) {
+        synchronized (conversationLifecycleLock) {
+            activeConversation.set(conversationId);
+            session.ensureConnected();
+            session.watchConversation(conversationId);
+        }
     }
 
     /** In-memory read watermark used before a chat marks messages read; for UI anchoring only. */
@@ -2002,7 +2062,10 @@ public final class MessageRepository {
     /** Resets process-local account state after logout or the next successful login. */
     private void resetSessionState() {
         receipts.clearForSessionBoundary();
-        activeConversation.set(null);
+        synchronized (conversationLifecycleLock) {
+            conversationResetEpoch.incrementAndGet();
+            activeConversation.set(null);
+        }
         removedConversations.clear();
         mutations.clearForSessionBoundary();
         keysetPauseNotified.clear();

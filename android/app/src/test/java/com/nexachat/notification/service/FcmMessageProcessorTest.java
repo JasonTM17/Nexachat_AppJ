@@ -382,7 +382,7 @@ public final class FcmMessageProcessorTest {
     }
 
     @Test
-    public void recipientBoundMessageSchedulesUniqueWorkForCurrentEpoch() {
+    public void recipientBoundMessageQueuesDeferredDurableWorkForClosedApp() {
         processor.processDataPayload(Map.of(
                 "type", FcmMessageProcessor.TYPE_NEW_MESSAGE,
                 "recipientId", RECIPIENT_ID,
@@ -393,10 +393,49 @@ public final class FcmMessageProcessorTest {
         org.mockito.ArgumentCaptor<NotificationWorkRequest> request =
                 org.mockito.ArgumentCaptor.forClass(NotificationWorkRequest.class);
         verify(notificationWorkScheduler).enqueue(request.capture());
+        org.junit.Assert.assertEquals(NotificationWorkRequest.TYPE_DEFERRED_MESSAGE,
+                request.getValue().getType());
         org.junit.Assert.assertEquals(
-                "msg:" + RECIPIENT_ID + ":" + SESSION_EPOCH + ":message-1",
-                request.getValue().uniqueWorkName());
+                "dmsg:" + RECIPIENT_ID + ":message-1", request.getValue().uniqueWorkName());
         verify(notificationAdmission).admitAudience(RECIPIENT_ID);
+    }
+
+    @Test
+    public void emptyAudienceStillQueuesDurableDeferredMessageWork() {
+        when(notificationAdmission.admitAudience(RECIPIENT_ID)).thenReturn(Maybe.empty());
+
+        processor.processDataPayload(message());
+
+        org.mockito.ArgumentCaptor<NotificationWorkRequest> request =
+                org.mockito.ArgumentCaptor.forClass(NotificationWorkRequest.class);
+        verify(notificationWorkScheduler).enqueue(request.capture());
+        org.junit.Assert.assertEquals(NotificationWorkRequest.TYPE_DEFERRED_MESSAGE,
+                request.getValue().getType());
+        org.junit.Assert.assertEquals("msg", request.getValue().getMessageId());
+    }
+
+    @Test
+    public void audienceAdmissionErrorStillQueuesDurableDeferredMessageWork() {
+        when(notificationAdmission.admitAudience(RECIPIENT_ID)).thenReturn(
+                Maybe.error(new java.io.IOException("keystore unavailable")));
+
+        processor.processDataPayload(message());
+
+        verify(notificationWorkScheduler).enqueue(any(NotificationWorkRequest.class));
+    }
+
+    @Test
+    public void durableEnqueueFailureDoesNotSkipInlineDelivery() {
+        org.mockito.Mockito.doThrow(new IllegalStateException("workmanager unavailable"))
+                .when(notificationWorkScheduler).enqueue(any());
+        NotificationWorkExecutor inlineExecutor = mock(NotificationWorkExecutor.class);
+        when(inlineExecutor.execute(any())).thenReturn(
+                Single.just(NotificationWorkExecutor.Outcome.SUCCESS));
+        FcmMessageProcessor inline = withInlineExecutor(inlineExecutor);
+
+        inline.processDataPayloadCompletable(message()).blockingAwait(5, TimeUnit.SECONDS);
+
+        verify(inlineExecutor).execute(any(NotificationWorkRequest.class));
     }
 
     @Test
@@ -519,7 +558,7 @@ public final class FcmMessageProcessorTest {
     }
 
     @Test
-    public void inlineMessageDeliveryPublishesWithoutEnqueuingWork() {
+    public void inlineMessageDeliveryStillQueuesDurableBackup() {
         NotificationWorkExecutor inlineExecutor = mock(NotificationWorkExecutor.class);
         when(inlineExecutor.execute(any())).thenReturn(
                 Single.just(NotificationWorkExecutor.Outcome.SUCCESS));
@@ -528,11 +567,11 @@ public final class FcmMessageProcessorTest {
         inline.processDataPayloadCompletable(message()).blockingAwait(5, TimeUnit.SECONDS);
 
         verify(inlineExecutor).execute(any(NotificationWorkRequest.class));
-        verify(notificationWorkScheduler, never()).enqueue(any());
+        verify(notificationWorkScheduler).enqueue(any(NotificationWorkRequest.class));
     }
 
     @Test
-    public void inlineMessageRetryFallsBackToDurableWorkManagerWork() {
+    public void inlineMessageRetryKeepsSingleDurableBackupQueued() {
         NotificationWorkExecutor inlineExecutor = mock(NotificationWorkExecutor.class);
         when(inlineExecutor.execute(any())).thenReturn(
                 Single.just(NotificationWorkExecutor.Outcome.RETRY));
@@ -541,7 +580,8 @@ public final class FcmMessageProcessorTest {
         inline.processDataPayloadCompletable(message()).blockingAwait(5, TimeUnit.SECONDS);
 
         verify(inlineExecutor).execute(any(NotificationWorkRequest.class));
-        verify(notificationWorkScheduler).enqueue(any(NotificationWorkRequest.class));
+        verify(notificationWorkScheduler, org.mockito.Mockito.times(1))
+                .enqueue(any(NotificationWorkRequest.class));
     }
 
     private FcmMessageProcessor withInlineExecutor(NotificationWorkExecutor executor) {
