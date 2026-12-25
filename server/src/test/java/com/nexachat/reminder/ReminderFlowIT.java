@@ -428,6 +428,30 @@ class ReminderFlowIT {
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
     }
 
+    @Test
+    void createReplaysAcrossUuidSpellingsOfTheSameIdempotencyKey() throws Exception {
+        UUID conversationId = createGroup(alice, "Idempotent spelling", bob);
+        UUID key = UUID.randomUUID();
+        Instant remindAt = Instant.now().plus(2, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS);
+
+        JsonNode first = createReminder(bob, conversationId, "Standup", remindAt, "DAILY",
+                key.toString().toUpperCase(java.util.Locale.ROOT))
+                .andExpect(status().isCreated())
+                .andReturnJson();
+        JsonNode replay = createReminder(bob, conversationId, "Standup", remindAt, "DAILY",
+                key.toString())
+                .andExpect(status().isOk())
+                .andReturnJson();
+
+        assertThat(replay.get("id").asText()).isEqualTo(first.get("id").asText());
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM conversation_reminders WHERE conversation_id = ?",
+                Integer.class, conversationId)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT key FROM request_idempotency WHERE user_id = ? AND key = ?",
+                String.class, bob.id(), key.toString())).isEqualTo(key.toString());
+    }
+
     // ----------------------------------------------------------------- helpers
 
     private TestUser minimumRosterFixture;

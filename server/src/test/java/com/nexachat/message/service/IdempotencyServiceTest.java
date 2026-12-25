@@ -135,6 +135,49 @@ public class IdempotencyServiceTest {
     }
 
     @Test
+    public void uppercaseKey_isStoredInCanonicalLowercaseForm() {
+        String canonical = key.toString();
+        String uppercase = canonical.toUpperCase(java.util.Locale.ROOT);
+        assertThat(uppercase).isNotEqualTo(canonical);
+        when(repository.findByUserIdAndKey(userId, canonical)).thenReturn(Optional.empty());
+        when(repository.insert(eq(userId), eq(canonical), eq("POST /x"), anyString(), anyString()))
+                .thenReturn(1);
+        AtomicInteger runs = new AtomicInteger();
+
+        service.execute(userId, uppercase, "POST /x", "p", runs::incrementAndGet);
+
+        assertThat(runs).hasValue(1);
+        verify(repository).findByUserIdAndKey(userId, canonical);
+        verify(repository).insert(eq(userId), eq(canonical), eq("POST /x"), eq(hash("p")), anyString());
+    }
+
+    @Test
+    public void nonCanonicalUuidSpellingAndCanonicalFormShareOneIdempotencyRow() {
+        String canonical = "00000001-0001-0001-0001-000000000001";
+        java.util.Map<String, RequestIdempotency> rows = new java.util.HashMap<>();
+        when(repository.findByUserIdAndKey(eq(userId), anyString()))
+                .thenAnswer(invocation -> Optional.ofNullable(rows.get(invocation.getArgument(1))));
+        when(repository.insert(eq(userId), anyString(), anyString(), anyString(), anyString()))
+                .thenAnswer(invocation -> {
+                    String storedKey = invocation.getArgument(1);
+                    if (rows.containsKey(storedKey)) {
+                        return 0;
+                    }
+                    rows.put(storedKey, row(invocation.getArgument(2), "p"));
+                    return 1;
+                });
+        AtomicInteger runs = new AtomicInteger();
+
+        // Lenient UUID.fromString accepts "1-1-1-1-1" as the same logical UUID.
+        service.execute(userId, "1-1-1-1-1", "POST /x", "p", runs::incrementAndGet);
+        service.execute(userId, canonical, "POST /x", "p", runs::incrementAndGet);
+
+        assertThat(rows).containsOnlyKeys(canonical);
+        assertThat(runs).as("the canonical replay must not re-run the toggle").hasValue(1);
+        verify(repository, never()).insert(eq(userId), eq("1-1-1-1-1"), anyString(), anyString(), anyString());
+    }
+
+    @Test
     public void oversizedKey_throwsValidation() {
         String oversized = UUID.randomUUID() + "-padding-padding-padding-padding-padding";
 

@@ -104,7 +104,7 @@ public class AdminRetentionService {
 
     @Transactional
     public RetentionPreview preview(UUID actorId, String rawPurpose, String ip) {
-        AdminLiveRole.requireActiveAdmin(jdbc, actorId);
+        AdminLiveRole.requireActiveAdminLocked(jdbc, actorId);
         String purpose = AdminAuditRequests.optionalPurpose(rawPurpose);
         RateLimitService.Consumption consumption = limits.tryConsume(
                 "admin-retention-preview:" + actorId, PREVIEW_PER_MINUTE, Duration.ofMinutes(1));
@@ -152,7 +152,7 @@ public class AdminRetentionService {
      */
     @Transactional
     public RetentionStatus status(UUID actorId, String rawPurpose, String ip) {
-        AdminLiveRole.requireActiveAdmin(jdbc, actorId);
+        AdminLiveRole.requireActiveAdminLocked(jdbc, actorId);
         String purpose = AdminAuditRequests.optionalPurpose(rawPurpose);
         RateLimitService.Consumption consumption = limits.tryConsume(
                 "admin-retention-status:" + actorId, STATUS_PER_MINUTE, Duration.ofMinutes(1));

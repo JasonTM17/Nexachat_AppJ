@@ -99,27 +99,47 @@ public class RetentionFeedCleaner {
             """.formatted(UNREFERENCED_IMAGE_PREDICATE);
 
     private final JdbcTemplate jdbcTemplate;
-    private final RetentionStorageDeleteQueue storageDeleteQueue;
+    private final StorageService storageService;
     private final RetentionProperties properties;
 
     public RetentionFeedCleaner(JdbcTemplate jdbcTemplate,
                          StorageService storageService,
                          RetentionProperties properties) {
         this.jdbcTemplate = jdbcTemplate;
-        this.storageDeleteQueue = new RetentionStorageDeleteQueue(jdbcTemplate, storageService);
+        this.storageService = storageService;
         this.properties = properties;
     }
 
     public RetentionJobRunner.JobRunResult run(boolean dryRun) {
-        return run(dryRun, null, 0L);
+        return run(dryRun, null, 0L, jdbcTemplate, queue(jdbcTemplate));
+    }
+
+    /** Dry-run/plain variant on the supplied template (advisory-lock-owning connection). */
+    public RetentionJobRunner.JobRunResult run(boolean dryRun, JdbcTemplate jdbc) {
+        return run(dryRun, null, 0L, jdbc, queue(jdbc));
     }
 
     public RetentionJobRunner.JobRunResult run(TransactionTemplate transactionTemplate, long statementTimeoutMs) {
-        return run(false, transactionTemplate, statementTimeoutMs);
+        return run(false, transactionTemplate, statementTimeoutMs, jdbcTemplate, queue(jdbcTemplate));
+    }
+
+    /**
+     * Runs on a transaction template and template that share the connection
+     * owning the retention sweep advisory lock, so no second pooled connection
+     * is needed while the lock is held.
+     */
+    public RetentionJobRunner.JobRunResult run(TransactionTemplate transactionTemplate, long statementTimeoutMs,
+                                               JdbcTemplate jdbc) {
+        return run(false, transactionTemplate, statementTimeoutMs, jdbc, queue(jdbc));
+    }
+
+    private RetentionStorageDeleteQueue queue(JdbcTemplate jdbc) {
+        return new RetentionStorageDeleteQueue(jdbc, storageService);
     }
 
     private RetentionJobRunner.JobRunResult run(
-            boolean dryRun, TransactionTemplate transactionTemplate, long statementTimeoutMs) {
+            boolean dryRun, TransactionTemplate transactionTemplate, long statementTimeoutMs,
+            JdbcTemplate jdbcTemplate, RetentionStorageDeleteQueue storageDeleteQueue) {
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         RetentionProperties.PublicFeed config = properties.getJobs().getPublicFeed();
         OffsetDateTime purgeCutoff = now.minusDays(config.getRetentionDays());
@@ -229,11 +249,11 @@ public class RetentionFeedCleaner {
                             jdbcTemplate.execute("SET LOCAL statement_timeout = " + statementTimeoutMs);
                             return purgeCommentsAndPostDirect(
                                     selectPostImagesSql, deleteChildCommentsSql, deletePostSql,
-                                    post.id(), purgeCutoff);
+                                    post.id(), purgeCutoff, jdbcTemplate);
                         })
                         : purgeCommentsAndPostDirect(
                                 selectPostImagesSql, deleteChildCommentsSql, deletePostSql,
-                                post.id(), purgeCutoff);
+                                post.id(), purgeCutoff, jdbcTemplate);
                 int deletedPostCount = outcome == null ? 0 : outcome.deletedPosts();
                 rows += deletedPostCount;
                 if (deletedPostCount > 0) {
@@ -251,10 +271,10 @@ public class RetentionFeedCleaner {
                         ImageSweep sweep = transactionTemplate != null
                                 ? transactionTemplate.execute(status -> {
                                     jdbcTemplate.execute("SET LOCAL statement_timeout = " + statementTimeoutMs);
-                                    return sweepUnreferencedImageInTransaction(imageId);
+                                    return sweepUnreferencedImageInTransaction(imageId, jdbcTemplate, storageDeleteQueue);
                                 })
-                                : sweepUnreferencedImageInTransaction(imageId);
-                        int[] imageCounts = finishImageSweep(sweep);
+                                : sweepUnreferencedImageInTransaction(imageId, jdbcTemplate, storageDeleteQueue);
+                        int[] imageCounts = finishImageSweep(sweep, storageDeleteQueue);
                         rows += imageCounts[0];
                         files += imageCounts[1];
                         errors += imageCounts[2];
@@ -295,10 +315,10 @@ public class RetentionFeedCleaner {
                 ImageSweep sweep = transactionTemplate != null
                         ? transactionTemplate.execute(status -> {
                             jdbcTemplate.execute("SET LOCAL statement_timeout = " + statementTimeoutMs);
-                            return sweepUnreferencedImageInTransaction(image.id());
+                            return sweepUnreferencedImageInTransaction(image.id(), jdbcTemplate, storageDeleteQueue);
                         })
-                        : sweepUnreferencedImageInTransaction(image.id());
-                int[] counts = finishImageSweep(sweep);
+                        : sweepUnreferencedImageInTransaction(image.id(), jdbcTemplate, storageDeleteQueue);
+                int[] counts = finishImageSweep(sweep, storageDeleteQueue);
                 rows += counts[0];
                 files += counts[1];
                 errors += counts[2];
@@ -316,7 +336,8 @@ public class RetentionFeedCleaner {
                                                     String deleteChildCommentsSql,
                                                     String deletePostSql,
                                                     UUID postId,
-                                                    OffsetDateTime purgeCutoff) {
+                                                    OffsetDateTime purgeCutoff,
+                                                    JdbcTemplate jdbcTemplate) {
         List<UUID> carouselImageIds = jdbcTemplate.query(
                 selectPostImagesSql, (rs, rowNum) -> rs.getObject(1, UUID.class), postId);
         jdbcTemplate.update(deleteChildCommentsSql, postId, purgeCutoff, purgeCutoff);
@@ -331,7 +352,8 @@ public class RetentionFeedCleaner {
         return new PostPurgeOutcome(deletedPosts, carouselImageIds);
     }
 
-    private ImageSweep sweepUnreferencedImageInTransaction(UUID imageId) {
+    private ImageSweep sweepUnreferencedImageInTransaction(UUID imageId, JdbcTemplate jdbcTemplate,
+                                                           RetentionStorageDeleteQueue storageDeleteQueue) {
         List<String> keys = jdbcTemplate.query("""
                 SELECT i.storage_key
                 FROM public_images i
@@ -351,7 +373,7 @@ public class RetentionFeedCleaner {
         return new ImageSweep(deleted, storageKey);
     }
 
-    private int[] finishImageSweep(ImageSweep sweep) {
+    private int[] finishImageSweep(ImageSweep sweep, RetentionStorageDeleteQueue storageDeleteQueue) {
         if (sweep == null || sweep.deletedRows() <= 0) {
             return new int[] {0, 0, 0};
         }

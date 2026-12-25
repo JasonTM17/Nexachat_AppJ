@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -54,6 +55,34 @@ class AdminMfaStepUpIT extends SecurityITBase {
     private String token(ResultActions actions) throws Exception {
         MvcResult result = actions.andExpect(status().isOk()).andReturn();
         return objectMapper.readTree(result.getResponse().getContentAsString()).path("token").asText();
+    }
+
+    @Test
+    void roleChangeAndStaffSuspendValidationRefusalsDoNotBurnTheStepUpToken() throws Exception {
+        Registered admin = registerAdmin(ADMIN_PHONE);
+        Registered target = register(ItPhoneRanges.nextPhone(getClass()));
+        String roleToken = adminStepUp(admin, "ROLE_CHANGE");
+
+        // Missing target (404) is pre-validated before the step-up token is redeemed.
+        patchWithAuthAndStepUp("/api/v1/admin/users/" + UUID.randomUUID() + "/role",
+                Map.of("role", "AUDITOR", "reason", "missing target"), admin.accessToken(), roleToken)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("USER_NOT_FOUND"));
+        // The unconsumed token still works for the real target.
+        patchWithAuthAndStepUp("/api/v1/admin/users/" + target.userId() + "/role",
+                Map.of("role", "AUDITOR", "reason", "real role change"), admin.accessToken(), roleToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.role").value("AUDITOR"));
+
+        // Blank reason for a staff suspend is a 400 before the token is redeemed.
+        String suspendToken = adminStepUp(admin, "USER_SUSPEND");
+        postJson("/api/v1/admin/users/" + target.userId() + "/suspend",
+                Map.of("reason", "   "), admin.accessToken(), withStepUp(suspendToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        postJson("/api/v1/admin/users/" + target.userId() + "/suspend",
+                Map.of("reason", "real staff suspend"), admin.accessToken(), withStepUp(suspendToken))
+                .andExpect(status().isNoContent());
     }
 
     private static String sha256(String value) throws Exception {

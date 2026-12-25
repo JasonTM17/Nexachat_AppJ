@@ -143,6 +143,40 @@ public class SocialSettingsService {
     }
 
     /**
+     * Non-locking pre-check for controllers that redeem a single-use
+     * {@code SOCIAL_SETTINGS} step-up token: a stale {@code expectedRevision}
+     * answers 409 before the token is spent. The mutation itself re-checks the
+     * revision atomically in its conditional {@code UPDATE}.
+     */
+    @Transactional(readOnly = true)
+    public void requireRevision(long expectedRevision) {
+        if (requireRow().revision() != expectedRevision) {
+            throw conflict();
+        }
+    }
+
+    /**
+     * Non-locking publish pre-check: stale revision (409), missing draft (400)
+     * and unsupported {@code emailCategory} (400) are refused before the
+     * step-up token is redeemed. {@link #publish} re-validates all three
+     * inside the mutation transaction.
+     */
+    @Transactional(readOnly = true)
+    public void requirePublishable(long expectedRevision, @Nullable String emailCategory) {
+        // Same order as publish(...): unsupported category, then revision, then draft.
+        if (emailCategory != null && !emailCategory.isBlank()) {
+            AnnouncementEmailCategory.parseOrDefault(emailCategory);
+        }
+        SettingsRow current = requireRow();
+        if (current.revision() != expectedRevision) {
+            throw conflict();
+        }
+        if (current.draft() == null) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "No draft to publish");
+        }
+    }
+
+    /**
      * Writes the runtime switches atomically. An older form without the clip
      * visibility field preserves the saved value.
      */

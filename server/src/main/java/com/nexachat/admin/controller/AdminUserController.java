@@ -146,14 +146,19 @@ public class AdminUserController {
                         HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireStaff();
         AdminText.rejectNul(body.reason(), "reason");
-        if (body.reason() != null && body.reason().trim().length() > 500) {
+        // Match AdminUserService.requireReason so a blank/over-long reason is a
+        // 400 before the single-use step-up token is redeemed.
+        if (body.reason() == null || body.reason().isBlank()
+                || body.reason().trim().length() > 500) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "A reason between 1 and 500 characters is required");
         }
         // Suspending any staff account is a dangerous action requiring fresh
         // step-up from the ADMIN actor; plain-account suspensions keep their
         // existing moderation flow. Self-suspension falls through to the
-        // service's explicit self-guard (403).
+        // service's explicit self-guard (403). requireIfTargetIsStaff skips
+        // missing/deleted targets, so those reach the service's 404 without
+        // spending the token.
         if (AdminGuard.role() == User.Role.ADMIN && !actor.userId().equals(userId)) {
             stepUpService.requireIfTargetIsStaff(request, actor, userId,
                     AdminStepUpService.PURPOSE_USER_SUSPEND);
@@ -195,8 +200,12 @@ public class AdminUserController {
         User.Role targetRole = parseRole(body.role());
         // Only an ADMIN can change roles; require step-up before the mutation.
         // Non-admin callers fall through to the service's NOT_ADMIN denial and
-        // self-changes fall through to its self-guard.
+        // self-changes fall through to its self-guard. A missing/deleted target
+        // (404) or last-admin demotion (409) is pre-validated before the
+        // single-use step-up token is redeemed; changeRole re-checks under lock.
         if (AdminGuard.role() == User.Role.ADMIN && !actor.userId().equals(userId)) {
+            service.precheckRoleChange(userId, targetRole, body.reason(),
+                    actor.userId(), AdminGuard.role(), clientIp(request));
             stepUpService.require(request, actor, AdminStepUpService.PURPOSE_ROLE_CHANGE);
         }
         service.changeRole(userId, targetRole, body.reason(),

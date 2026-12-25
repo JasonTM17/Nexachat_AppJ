@@ -186,6 +186,54 @@ class AdminRevealBudgetTest {
     }
 
     @Test
+    void messageMonitorRevealRejectsNulReasonBeforeRedeemingTheStepUpToken() {
+        UUID actorId = UUID.randomUUID();
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        AdminStepUpService stepUp = mock(AdminStepUpService.class);
+        Instant now = Instant.now();
+        JwtPrincipal principal = new JwtPrincipal(actorId, now.minusSeconds(2), now.plusSeconds(600), 0L);
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                principal, null, List.of(() -> "ROLE_ADMIN")));
+        MockHttpServletRequest request = new MockHttpServletRequest("POST",
+                "/api/v1/admin/users/" + UUID.randomUUID() + "/messages/" + UUID.randomUUID() + "/reveal");
+        AdminMessageMonitorController controller = new AdminMessageMonitorController(
+                jdbc, mock(AdminAuditService.class), mock(ClientIpResolver.class), mock(QuotaStore.class),
+                stepUp, props(3));
+
+        ApiException denied = catchThrowableOfType(ApiException.class,
+                () -> controller.reveal(UUID.randomUUID(), UUID.randomUUID(),
+                        new AdminMessageMonitorController.Reveal("FRAUD", "bad\0reason"), request));
+
+        assertThat(denied.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        verify(stepUp, never()).require(any(), any(), any());
+    }
+
+    @Test
+    void messageMonitorRevealRejectsNonLiveAdminBeforeRedeemingTheStepUpToken() {
+        UUID actorId = UUID.randomUUID();
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        AdminStepUpService stepUp = mock(AdminStepUpService.class);
+        Instant now = Instant.now();
+        JwtPrincipal principal = new JwtPrincipal(actorId, now.minusSeconds(2), now.plusSeconds(600), 0L);
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                principal, null, List.of(() -> "ROLE_ADMIN")));
+        when(jdbc.query(contains("SELECT tokens_valid_after"), any(RowMapper.class), eq(actorId)))
+                .thenReturn(List.of(false));
+        MockHttpServletRequest request = new MockHttpServletRequest("POST",
+                "/api/v1/admin/users/" + UUID.randomUUID() + "/messages/" + UUID.randomUUID() + "/reveal");
+        AdminMessageMonitorController controller = new AdminMessageMonitorController(
+                jdbc, mock(AdminAuditService.class), mock(ClientIpResolver.class), mock(QuotaStore.class),
+                stepUp, props(3));
+
+        ApiException denied = catchThrowableOfType(ApiException.class,
+                () -> controller.reveal(UUID.randomUUID(), UUID.randomUUID(),
+                        new AdminMessageMonitorController.Reveal("FRAUD", "Review case"), request));
+
+        assertThat(denied.getCode()).isEqualTo(ApiErrorCode.NOT_ADMIN);
+        verify(stepUp, never()).require(any(), any(), any());
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void durableQuotaStoreHonorsPersistedCounterAfterRestartWithinTheSameWindow() {
         HardeningP2Properties properties = new HardeningP2Properties();

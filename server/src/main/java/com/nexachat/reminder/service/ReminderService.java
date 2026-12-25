@@ -410,6 +410,12 @@ public class ReminderService {
         }
     }
 
+    /**
+     * Trims, bounds and canonicalizes the key to the lowercase UUID form used
+     * as the idempotency row identity. {@link UUID#fromString} also accepts
+     * non-canonical spellings (short groups, uppercase hex), so storing the raw
+     * string would let one logical UUID create two rows (and two reminders).
+     */
     private static String normalizeIdempotencyKey(String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
@@ -420,12 +426,11 @@ public class ReminderService {
                     "Idempotency-Key must not exceed " + MAX_KEY_LENGTH + " characters");
         }
         try {
-            UUID.fromString(key);
+            return UUID.fromString(key).toString();
         } catch (IllegalArgumentException ex) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "Idempotency-Key must be a UUID");
         }
-        return key;
     }
 
     private static void requireSameOperation(RequestIdempotency row, String endpoint,

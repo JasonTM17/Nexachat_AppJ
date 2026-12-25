@@ -75,6 +75,19 @@ public class RetentionPollCleaner {
     }
 
     public RetentionJobRunner.JobRunResult run(boolean dryRun) {
+        return run(dryRun, jdbcTemplate, namedJdbc);
+    }
+
+    /**
+     * Runs on the supplied template (the connection that owns the retention
+     * sweep advisory lock) so the job never checks out a second pooled connection.
+     */
+    public RetentionJobRunner.JobRunResult run(boolean dryRun, JdbcTemplate jdbcTemplate) {
+        return run(dryRun, jdbcTemplate, new NamedParameterJdbcTemplate(jdbcTemplate));
+    }
+
+    private RetentionJobRunner.JobRunResult run(boolean dryRun, JdbcTemplate jdbcTemplate,
+                                                NamedParameterJdbcTemplate namedJdbc) {
         OffsetDateTime cutoff = OffsetDateTime.now(ZoneOffset.UTC)
                 .minusDays(properties.getJobs().getPolls().getRetentionDays());
         int batchSize = properties.getBatchSize();

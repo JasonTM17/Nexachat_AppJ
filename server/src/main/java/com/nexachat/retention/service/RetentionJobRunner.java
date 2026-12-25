@@ -10,11 +10,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import java.sql.Connection;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -78,7 +81,34 @@ public class RetentionJobRunner {
 
     @Scheduled(fixedDelayString = "${nexachat.retention.interval-ms:3600000}")
     public void scheduledSweep() {
-        advisoryLock.withLock(ScheduledLockIds.RETENTION_SWEEP, this::runEnabledJobs);
+        // Hold the session advisory lock and run every job statement (including
+        // each job's transaction) on the same physical connection: pinning one
+        // pooled connection idle while jobs check out others can starve or time
+        // out under pool saturation.
+        advisoryLock.withLock(ScheduledLockIds.RETENTION_SWEEP, connection ->
+                runEnabledJobs(RunContext.onConnection(
+                        connection, properties.getTransactionTimeoutSeconds())));
+    }
+
+    /**
+     * Execution scope for one job run. {@code singleConnection} scopes run on
+     * a {@link SingleConnectionDataSource} built over the connection that owns
+     * the retention advisory lock, so every statement and per-job transaction
+     * uses that one connection; the pooled scope keeps the legacy field-backed
+     * templates for direct {@code runNow}/{@code runEnabledJobs} callers.
+     */
+    private record RunContext(JdbcTemplate jdbc, TransactionTemplate transaction, boolean singleConnection) {
+        static RunContext onConnection(Connection connection, int transactionTimeoutSeconds) {
+            SingleConnectionDataSource dataSource = new SingleConnectionDataSource(connection, true);
+            TransactionTemplate transaction = new TransactionTemplate(
+                    new DataSourceTransactionManager(dataSource));
+            transaction.setTimeout(transactionTimeoutSeconds);
+            return new RunContext(new JdbcTemplate(dataSource), transaction, true);
+        }
+    }
+
+    private RunContext pooledContext() {
+        return new RunContext(jdbcTemplate, transactionTemplate, false);
     }
 
     /**
@@ -110,6 +140,10 @@ public class RetentionJobRunner {
 
     /** Returns no results while the global safety switch is off. */
     public Map<Job, JobRunResult> runEnabledJobs() {
+        return runEnabledJobs(pooledContext());
+    }
+
+    private Map<Job, JobRunResult> runEnabledJobs(RunContext context) {
         if (!properties.isEnabled()) {
             return Map.of();
         }
@@ -119,7 +153,7 @@ public class RetentionJobRunner {
                 continue;
             }
             try {
-                results.put(job, runNow(job, properties.isDryRun()));
+                results.put(job, runNow(job, properties.isDryRun(), context));
             } catch (RuntimeException failure) {
                 log.warn("Retention job {} failed ({})", job.id(), failure.getClass().getSimpleName());
             }
@@ -129,19 +163,29 @@ public class RetentionJobRunner {
 
     /** Executes one job batch; package visibility keeps it an internal operator/test seam. */
     public JobRunResult runNow(Job job, boolean dryRun) {
+        return runNow(job, dryRun, pooledContext());
+    }
+
+    private JobRunResult runNow(Job job, boolean dryRun, RunContext context) {
+        JdbcTemplate jdbc = context.jdbc();
+        TransactionTemplate transaction = context.transaction();
         try {
             JobRunResult result;
             if (job == Job.PRESIGNED_UPLOADS) {
                 // Reservation rows commit before object removal; failed object cleanup stays queued.
-                result = purgeExpiredPresignedUploads(dryRun);
+                result = purgeExpiredPresignedUploads(dryRun, context);
             } else if (!dryRun && job == Job.ATTACHMENTS) {
-                result = attachmentCleaner.run(transactionTemplate, properties.getStatementTimeoutMs());
+                result = context.singleConnection()
+                        ? attachmentCleaner.run(transaction, properties.getStatementTimeoutMs(), jdbc)
+                        : attachmentCleaner.run(transaction, properties.getStatementTimeoutMs());
             } else if (!dryRun && job == Job.PUBLIC_FEED) {
-                result = feedCleaner.run(transactionTemplate, properties.getStatementTimeoutMs());
+                result = context.singleConnection()
+                        ? feedCleaner.run(transaction, properties.getStatementTimeoutMs(), jdbc)
+                        : feedCleaner.run(transaction, properties.getStatementTimeoutMs());
             } else {
-                result = transactionTemplate.execute(status -> {
-                    jdbcTemplate.execute("SET LOCAL statement_timeout = " + properties.getStatementTimeoutMs());
-                    return execute(job, dryRun);
+                result = transaction.execute(status -> {
+                    jdbc.execute("SET LOCAL statement_timeout = " + properties.getStatementTimeoutMs());
+                    return execute(job, dryRun, context);
                 });
             }
             if (result == null) {
@@ -157,13 +201,14 @@ public class RetentionJobRunner {
         }
     }
 
-    private JobRunResult execute(Job job, boolean dryRun) {
+    private JobRunResult execute(Job job, boolean dryRun, RunContext context) {
+        JdbcTemplate jdbc = context.jdbc();
         return switch (job) {
-            case JOIN_REQUESTS -> deleteBatch("group_join_requests",
+            case JOIN_REQUESTS -> deleteBatch(jdbc, "group_join_requests",
                     "candidate.status IN ('APPROVED', 'REJECTED') AND candidate.reviewed_at <= ?",
                     "candidate.reviewed_at, candidate.id",
                     cutoffDays(properties.getJobs().getJoinRequests().getRetentionDays()), dryRun);
-            case INVITE_BANS -> deleteBatch("group_invite_bans", """
+            case INVITE_BANS -> deleteBatch(jdbc, "group_invite_bans", """
                             candidate.invite_link_id IS NOT NULL
                             AND NOT EXISTS (
                                 SELECT 1 FROM group_join_requests pending
@@ -181,7 +226,7 @@ public class RetentionJobRunner {
                             )
                             """, "candidate.created_at, candidate.id",
                     repeat(cutoffDays(properties.getJobs().getInviteLinks().getGraceDays()), 3), dryRun);
-            case INVITE_LINKS -> deleteBatch("group_invite_links", """
+            case INVITE_LINKS -> deleteBatch(jdbc, "group_invite_links", """
                             (
                                 candidate.revoked_at <= ? OR candidate.expires_at <= ?
                                 OR (candidate.max_uses IS NOT NULL AND candidate.use_count >= candidate.max_uses
@@ -195,46 +240,46 @@ public class RetentionJobRunner {
                             )
                             """, "candidate.updated_at, candidate.id",
                     repeat(cutoffDays(properties.getJobs().getInviteLinks().getGraceDays()), 3), dryRun);
-            case IDEMPOTENCY -> deleteBatch("request_idempotency",
+            case IDEMPOTENCY -> deleteBatch(jdbc, "request_idempotency",
                     "candidate.created_at <= ?", "candidate.created_at, candidate.user_id, candidate.key",
                     cutoffHours(properties.getJobs().getIdempotency().getTtlHours()), dryRun);
-            case REFRESH_TOKENS -> deleteBatch("refresh_tokens",
+            case REFRESH_TOKENS -> deleteBatch(jdbc, "refresh_tokens",
                     "candidate.expires_at <= ? OR candidate.revoked_at <= ?",
                     "LEAST(candidate.expires_at, COALESCE(candidate.revoked_at, 'infinity'::timestamptz)), candidate.id",
                     repeat(cutoffDays(properties.getJobs().getRefreshTokens().getRetentionDays()), 2), dryRun);
-            case DEVICE_TOKENS -> deleteBatch("user_device_tokens", """
+            case DEVICE_TOKENS -> deleteBatch(jdbc, "user_device_tokens", """
                             (candidate.last_used_at IS NOT NULL AND candidate.last_used_at <= ?)
                             OR (candidate.last_used_at IS NULL AND candidate.updated_at <= ?)
                             """, "COALESCE(candidate.last_used_at, candidate.updated_at), candidate.id",
                     repeat(cutoffDays(properties.getJobs().getDeviceTokens().getStaleDays()), 2), dryRun);
-            case REMINDERS -> deleteBatch("conversation_reminders",
+            case REMINDERS -> deleteBatch(jdbc, "conversation_reminders",
                     "candidate.repeat_rule = 'NONE' AND candidate.fired_at IS NOT NULL AND candidate.fired_at <= ?",
                     "candidate.fired_at, candidate.id",
                     cutoffDays(properties.getJobs().getReminders().getRetentionDays()), dryRun);
-            case POLLS -> pollCleaner.run(dryRun);
-            case CALL_RECORDS -> deleteBatch("call_records",
+            case POLLS -> context.singleConnection() ? pollCleaner.run(dryRun, jdbc) : pollCleaner.run(dryRun);
+            case CALL_RECORDS -> deleteBatch(jdbc, "call_records",
                     "candidate.state = 'ENDED' AND candidate.ended_at <= ?",
                     "candidate.ended_at, candidate.call_id",
                     cutoffDays(properties.getJobs().getCallRecords().getRetentionDays()), dryRun);
-            case ATTACHMENTS -> attachmentCleaner.run(dryRun);
-            case MESSAGE_TOMBSTONES -> purgeMessageTombstones(dryRun);
-            case REACTION_EVENTS -> deleteBatch("reaction_events",
+            case ATTACHMENTS -> context.singleConnection() ? attachmentCleaner.run(dryRun, jdbc) : attachmentCleaner.run(dryRun);
+            case MESSAGE_TOMBSTONES -> purgeMessageTombstones(dryRun, jdbc);
+            case REACTION_EVENTS -> deleteBatch(jdbc, "reaction_events",
                     "candidate.created_at <= ?", "candidate.created_at, candidate.id",
                     cutoffDays(syncProperties.getReactionRetentionDays()), dryRun);
-            case SUMMARIES -> deleteBatch("message_summaries",
+            case SUMMARIES -> deleteBatch(jdbc, "message_summaries",
                     "candidate.expires_at <= ?", "candidate.expires_at, candidate.id", now(), dryRun);
-            case SUMMARY_LIMITS -> deleteLimits("summary_request_limits",
+            case SUMMARY_LIMITS -> deleteLimits(jdbc, "summary_request_limits",
                     properties.getJobs().getSummaryLimits(), dryRun);
-            case RAG_CACHE -> deleteBatch("rag_ask_cache",
+            case RAG_CACHE -> deleteBatch(jdbc, "rag_ask_cache",
                     "candidate.expires_at <= ?", "candidate.expires_at, candidate.id", now(), dryRun);
-            case RAG_LIMITS -> deleteLimits("rag_ask_request_limits",
+            case RAG_LIMITS -> deleteLimits(jdbc, "rag_ask_request_limits",
                     properties.getJobs().getRagLimits(), dryRun);
-            case TRANSLATION_CACHE -> deleteBatch("message_translations",
+            case TRANSLATION_CACHE -> deleteBatch(jdbc, "message_translations",
                     "candidate.expires_at <= ?", "candidate.expires_at, candidate.message_id", now(), dryRun);
-            case TRANSLATION_LIMITS -> deleteLimits("translate_request_limits",
+            case TRANSLATION_LIMITS -> deleteLimits(jdbc, "translate_request_limits",
                     properties.getJobs().getTranslationLimits(), dryRun);
-            case PUBLIC_FEED -> feedCleaner.run(dryRun);
-            case PRESIGNED_UPLOADS -> purgeExpiredPresignedUploads(dryRun);
+            case PUBLIC_FEED -> context.singleConnection() ? feedCleaner.run(dryRun, jdbc) : feedCleaner.run(dryRun);
+            case PRESIGNED_UPLOADS -> purgeExpiredPresignedUploads(dryRun, context);
         };
     }
 
@@ -246,7 +291,10 @@ public class RetentionJobRunner {
      * keeps the reservation and object intact; queued objects are removed only
      * after that commit.
      */
-    private JobRunResult purgeExpiredPresignedUploads(boolean dryRun) {
+    private JobRunResult purgeExpiredPresignedUploads(boolean dryRun, RunContext context) {
+        JdbcTemplate jdbc = context.jdbc();
+        TransactionTemplate transaction = context.transaction();
+        boolean singleConnection = context.singleConnection();
         PendingPresignStore store = pendingPresignStoreProvider == null
                 ? null : pendingPresignStoreProvider.getIfAvailable();
         if (store == null) {
@@ -258,23 +306,33 @@ public class RetentionJobRunner {
                 .minusHours(properties.getJobs().getPresignedUploads().getGraceHours());
         int batchSize = properties.getBatchSize();
         if (dryRun) {
-            Integer observed = transactionTemplate.execute(status -> {
-                jdbcTemplate.execute("SET LOCAL statement_timeout = " + properties.getStatementTimeoutMs());
-                return store.countExpired(cutoff, batchSize);
+            Integer observed = transaction.execute(status -> {
+                jdbc.execute("SET LOCAL statement_timeout = " + properties.getStatementTimeoutMs());
+                return singleConnection
+                        ? store.countExpired(cutoff, batchSize, jdbc)
+                        : store.countExpired(cutoff, batchSize);
             });
             return new JobRunResult(observed == null ? 0 : observed, 0, 0);
         }
         RetentionStorageDeleteQueue storageDeleteQueue = storageService == null
-                ? null : new RetentionStorageDeleteQueue(jdbcTemplate, storageService);
-        List<String> deletedKeys = transactionTemplate.execute(status -> {
-            jdbcTemplate.execute("SET LOCAL statement_timeout = " + properties.getStatementTimeoutMs());
-            List<String> keys = store.deleteExpiredReturningStorageKeys(cutoff, batchSize);
+                ? null : new RetentionStorageDeleteQueue(jdbc, storageService);
+        List<String> deletedKeys = transaction.execute(status -> {
+            jdbc.execute("SET LOCAL statement_timeout = " + properties.getStatementTimeoutMs());
+            List<String> keys = singleConnection
+                    ? store.deleteExpiredReturningStorageKeys(cutoff, batchSize, jdbc)
+                    : store.deleteExpiredReturningStorageKeys(cutoff, batchSize);
             if (keys == null || keys.isEmpty()) {
                 return List.of();
             }
             if (storageDeleteQueue != null) {
                 for (String key : keys) {
-                    if (key != null && !key.isBlank() && !store.isStorageKeyReferenced(key)) {
+                    if (key == null || key.isBlank()) {
+                        continue;
+                    }
+                    boolean referenced = singleConnection
+                            ? store.isStorageKeyReferenced(key, jdbc)
+                            : store.isStorageKeyReferenced(key);
+                    if (!referenced) {
                         storageDeleteQueue.enqueue(key);
                     }
                 }
@@ -294,8 +352,9 @@ public class RetentionJobRunner {
         return new JobRunResult(rows, files, errors);
     }
 
-    private JobRunResult deleteLimits(String table, RetentionProperties.Limits limits, boolean dryRun) {
-        return deleteBatch(table, """
+    private JobRunResult deleteLimits(JdbcTemplate jdbcTemplate, String table,
+                                      RetentionProperties.Limits limits, boolean dryRun) {
+        return deleteBatch(jdbcTemplate, table, """
                         (candidate.window_type = 'MINUTE' AND candidate.window_start <= ?)
                         OR (candidate.window_type = 'DAY' AND candidate.window_start <= ?)
                         """, "candidate.window_start, candidate.window_type, candidate.user_id",
@@ -303,7 +362,7 @@ public class RetentionJobRunner {
                 cutoffDays(limits.getDayRetentionDays()), dryRun);
     }
 
-    private JobRunResult purgeMessageTombstones(boolean dryRun) {
+    private JobRunResult purgeMessageTombstones(boolean dryRun, JdbcTemplate jdbcTemplate) {
         OffsetDateTime cutoff = cutoffDays(properties.getJobs().getMessageTombstones().getRetentionDays());
         String predicate = """
                 candidate.deleted_at IS NOT NULL AND candidate.deleted_at <= ?
@@ -372,7 +431,8 @@ public class RetentionJobRunner {
         return new JobRunResult(purged == null ? 0 : purged, 0, 0);
     }
 
-    private JobRunResult deleteBatch(String table,
+    private JobRunResult deleteBatch(JdbcTemplate jdbcTemplate,
+                                    String table,
                                     String predicate,
                                     String orderBy,
                                     Object[] parameters,
@@ -410,31 +470,37 @@ public class RetentionJobRunner {
         return new JobRunResult(count == null ? 0 : count, 0, 0);
     }
 
-    private JobRunResult deleteBatch(String table,
+    private JobRunResult deleteBatch(JdbcTemplate jdbcTemplate,
+                                    String table,
                                     String predicate,
                                     String orderBy,
                                     Object parameter,
                                     boolean dryRun) {
-        return deleteBatch(table, predicate, orderBy, new Object[] {parameter}, dryRun);
+        return deleteBatch(jdbcTemplate, table, predicate, orderBy,
+                new Object[] {parameter}, dryRun);
     }
 
-    private JobRunResult deleteBatch(String table,
+    private JobRunResult deleteBatch(JdbcTemplate jdbcTemplate,
+                                    String table,
                                     String predicate,
                                     String orderBy,
                                     Object first,
                                     Object second,
                                     boolean dryRun) {
-        return deleteBatch(table, predicate, orderBy, new Object[] {first, second}, dryRun);
+        return deleteBatch(jdbcTemplate, table, predicate, orderBy,
+                new Object[] {first, second}, dryRun);
     }
 
-    private JobRunResult deleteBatch(String table,
+    private JobRunResult deleteBatch(JdbcTemplate jdbcTemplate,
+                                    String table,
                                     String predicate,
                                     String orderBy,
                                     Object first,
                                     Object second,
                                     Object third,
                                     boolean dryRun) {
-        return deleteBatch(table, predicate, orderBy, new Object[] {first, second, third}, dryRun);
+        return deleteBatch(jdbcTemplate, table, predicate, orderBy,
+                new Object[] {first, second, third}, dryRun);
     }
 
     private void recordSuccess(Job job, JobRunResult result, boolean dryRun) {

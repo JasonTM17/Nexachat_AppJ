@@ -14,7 +14,13 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -139,6 +145,50 @@ class AdminUserControllerTest {
                 .extracting(e -> ((com.nexachat.common.error.ApiException) e).getCode())
                 .isEqualTo(com.nexachat.common.error.ApiErrorCode.VALIDATION_FAILED);
         verifyNoInteractions(stepUpService, userService, bulkService);
+    }
+
+    @Test
+    void changeRolePrechecksTargetBeforeRedeemingStepUpAndKeepsTokenOnNotFound() {
+        signIn(User.Role.ADMIN);
+        doThrow(com.nexachat.common.error.ApiException.of(
+                        com.nexachat.common.error.ApiErrorCode.USER_NOT_FOUND, "User not found"))
+                .when(userService).precheckRoleChange(eq(targetId), eq(User.Role.AUDITOR),
+                        eq("valid reason"), eq(actorId), eq(User.Role.ADMIN), eq("127.0.0.1"));
+
+        assertThatThrownBy(() -> controller.changeRole(targetId,
+                new AdminUserController.RoleRequest("AUDITOR", "valid reason"), request))
+                .isInstanceOf(com.nexachat.common.error.ApiException.class)
+                .extracting(e -> ((com.nexachat.common.error.ApiException) e).getCode())
+                .isEqualTo(com.nexachat.common.error.ApiErrorCode.USER_NOT_FOUND);
+        verifyNoInteractions(stepUpService);
+        verify(userService, never()).changeRole(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void changeRoleRunsTargetPrecheckBeforeStepUpThenMutates() {
+        signIn(User.Role.ADMIN);
+
+        controller.changeRole(targetId,
+                new AdminUserController.RoleRequest("AUDITOR", "valid reason"), request);
+
+        var order = inOrder(userService, stepUpService);
+        order.verify(userService).precheckRoleChange(targetId, User.Role.AUDITOR, "valid reason",
+                actorId, User.Role.ADMIN, "127.0.0.1");
+        order.verify(stepUpService).require(request, principal, AdminStepUpService.PURPOSE_ROLE_CHANGE);
+        order.verify(userService).changeRole(targetId, User.Role.AUDITOR, "valid reason",
+                actorId, User.Role.ADMIN, "127.0.0.1");
+    }
+
+    @Test
+    void blankSuspendReasonIsRejectedBeforeStepUp() {
+        signIn(User.Role.ADMIN);
+
+        assertThatThrownBy(() -> controller.suspend(targetId,
+                new AdminUserController.ReasonRequest("   "), request))
+                .isInstanceOf(com.nexachat.common.error.ApiException.class)
+                .extracting(e -> ((com.nexachat.common.error.ApiException) e).getCode())
+                .isEqualTo(com.nexachat.common.error.ApiErrorCode.VALIDATION_FAILED);
+        verifyNoInteractions(stepUpService, userService);
     }
 
     private void signIn(User.Role role) {

@@ -7,9 +7,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -67,11 +69,15 @@ public class AdminAuditExportJob {
             long nowNanos = System.nanoTime();
             boolean housekeepingDue = lastHousekeepingNanos == 0L
                     || nowNanos - lastHousekeepingNanos >= HOUSEKEEPING_INTERVAL_NANOS;
-            Boolean acquired = advisoryLock.withLock(ScheduledLockIds.ADMIN_AUDIT_EXPORT, () -> {
+            // Run every statement on the connection that owns the session
+            // advisory lock: opening a second pooled connection while this one
+            // is pinned idle can starve or time out under pool saturation.
+            Boolean acquired = advisoryLock.withLock(ScheduledLockIds.ADMIN_AUDIT_EXPORT, connection -> {
+                JdbcTemplate lockedJdbc = onLockedConnection(connection);
                 if (housekeepingDue) {
-                    housekeeping();
+                    housekeeping(lockedJdbc);
                 }
-                processQueued();
+                processQueued(lockedJdbc);
                 return Boolean.TRUE;
             });
             if (housekeepingDue && Boolean.TRUE.equals(acquired)) {
@@ -90,14 +96,19 @@ public class AdminAuditExportJob {
      * @return number of jobs attempted in this drain
      */
     public int drainQueue() {
-        housekeeping();
-        return processQueued();
+        housekeeping(jdbc);
+        return processQueued(jdbc);
     }
 
-    private int processQueued() {
+    /** JdbcTemplate over the lock-owning connection; close() is suppressed so withLock releases it. */
+    private static JdbcTemplate onLockedConnection(Connection connection) {
+        return new JdbcTemplate(new SingleConnectionDataSource(connection, true));
+    }
+
+    private int processQueued(JdbcTemplate jdbc) {
         int processed = 0;
         for (int i = 0; i < MAX_JOBS_PER_POLL; i++) {
-            if (!processNextQueued()) {
+            if (!processNextQueued(jdbc)) {
                 break;
             }
             processed++;
@@ -105,7 +116,7 @@ public class AdminAuditExportJob {
         return processed;
     }
 
-    private void housekeeping() {
+    private void housekeeping(JdbcTemplate jdbc) {
         Instant staleCutoff = Timestamp.from(Instant.now().minus(STALE_RUNNING_AFTER)).toInstant();
         jdbc.update("""
                 UPDATE admin_audit_exports
@@ -124,7 +135,7 @@ public class AdminAuditExportJob {
                 """, Timestamp.from(Instant.now().minus(TERMINAL_RETENTION)));
     }
 
-    private boolean processNextQueued() {
+    private boolean processNextQueued(JdbcTemplate jdbc) {
         List<ClaimedJob> claimed = jdbc.query("""
                 UPDATE admin_audit_exports
                 SET status = 'RUNNING', started_at = now()
@@ -145,17 +156,17 @@ public class AdminAuditExportJob {
         }
         ClaimedJob job = claimed.getFirst();
         try {
-            runJob(job);
+            runJob(job, jdbc);
         } catch (RuntimeException failure) {
-            markFailed(job.id(), failure);
+            markFailed(job.id(), failure, jdbc);
         }
         return true;
     }
 
-    private void runJob(ClaimedJob job) {
+    private void runJob(ClaimedJob job, JdbcTemplate jdbc) {
         AdminAuditFilters filters = AdminAuditFilters.parseJson(job.filtersJson(), objectMapper);
         int maxRows = Math.min(Math.max(job.maxRows(), 1), AdminAuditProperties.HARD_MAX_ROWS);
-        long counted = audit.count(filters);
+        long counted = audit.count(filters, jdbc);
         int totalRows = (int) Math.min(counted, maxRows);
         jdbc.update("UPDATE admin_audit_exports SET total_rows = ? WHERE id = ? AND status = 'RUNNING'",
                 totalRows, job.id());
@@ -165,7 +176,7 @@ public class AdminAuditExportJob {
         Long beforeId = null;
         while (written < maxRows) {
             int want = Math.min(CHUNK_SIZE, maxRows - written);
-            List<AdminAuditService.Entry> chunk = audit.exportChunk(filters, beforeId, want);
+            List<AdminAuditService.Entry> chunk = audit.exportChunk(filters, beforeId, want, jdbc);
             if (chunk.isEmpty()) {
                 break;
             }
@@ -200,7 +211,7 @@ public class AdminAuditExportJob {
                 Timestamp.from(now), Timestamp.from(expiresAt), job.id());
     }
 
-    private void markFailed(UUID jobId, RuntimeException failure) {
+    private void markFailed(UUID jobId, RuntimeException failure, JdbcTemplate jdbc) {
         String message = failure.getClass().getSimpleName();
         if (failure.getMessage() != null && !failure.getMessage().isBlank()) {
             String detail = failure.getMessage().replaceAll("[\\p{Cntrl}]", " ");
