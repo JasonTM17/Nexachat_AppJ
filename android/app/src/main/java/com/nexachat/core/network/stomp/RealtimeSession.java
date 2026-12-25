@@ -730,8 +730,7 @@ public final class RealtimeSession {
     /** Subscribes to {@code /topic/conversations.{id}} and remembers it across reconnects. */
     public void watchConversation(@NonNull String conversationId) {
         String destination = topicDestination(conversationId);
-        wantedSubscriptions.add(destination);
-        if (isCurrentlyOpen()) {
+        if (wantedSubscriptions.add(destination) && isCurrentlyOpen()) {
             stompClient.subscribe(destination);
         }
     }

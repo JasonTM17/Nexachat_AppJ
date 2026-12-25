@@ -245,11 +245,15 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
         autoRefreshHandler.postDelayed(periodicRefresh, InboxViewModel.PERIODIC_REFRESH_INTERVAL_MS);
     }
 
+    private boolean notificationNoticeShown;
+    @Nullable private Snackbar notificationOffSnackbar;
+
     /**
-     * Prompts for {@code POST_NOTIFICATIONS} once at authenticated inbox entry
-     * instead of hiding the toggle in Profile settings. The SettingsRepository
-     * cooldown records the prompt even on denial, so a denied user is not
-     * re-asked on every resume or navigation pop.
+     * Prompts for {@code POST_NOTIFICATIONS} when the shared cooldown allows it,
+     * and otherwise keeps a visible path to system notification settings. The
+     * prompt is recorded only when the OS dialog returns (see
+     * {@link #onNotificationPermissionResult(boolean)}), so a dismissed or
+     * denied prompt does not silently hide the recovery notice for days.
      */
     private void maybePromptNotificationPermission() {
         if (Build.VERSION.SDK_INT >= 33
@@ -257,13 +261,55 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
                         requireContext(), android.Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED) {
             if (!settingsRepository.shouldPromptNotificationPermission()) {
+                showNotificationsOffNotice();
                 return;
             }
-            settingsRepository.recordNotificationPermissionPrompt();
             notificationPermissionRequest.launch(android.Manifest.permission.POST_NOTIFICATIONS);
             return;
         }
+        if (com.nexachat.notification.policy.NotificationReliability.notificationsEnabled(
+                requireContext())) {
+            dismissNotificationsOffNotice();
+        } else {
+            showNotificationsOffNotice();
+        }
         maybePromptFullScreenIntent();
+    }
+
+    /** Keeps a visible recovery path when notifications were denied or disabled in system settings. */
+    private void showNotificationsOffNotice() {
+        if (notificationNoticeShown || !isAdded() || binding == null || getContext() == null) {
+            return;
+        }
+        if (com.nexachat.notification.policy.NotificationReliability.notificationsEnabled(
+                requireContext())) {
+            return;
+        }
+        notificationNoticeShown = true;
+        Snackbar snackbar = inboxSnackbar(
+                getString(R.string.inbox_notifications_off_message), Snackbar.LENGTH_INDEFINITE);
+        notificationOffSnackbar = snackbar;
+        snackbar.setAction(R.string.notification_health_open_settings, ignored -> {
+            openNotificationSettingsSafely(com.nexachat.notification.policy.NotificationReliability
+                    .appNotificationSettingsIntent(requireContext()));
+        });
+        snackbar.addCallback(new Snackbar.Callback() {
+            @Override
+            public void onDismissed(@Nullable Snackbar transientBottomBar, int event) {
+                notificationNoticeShown = false;
+                if (notificationOffSnackbar == transientBottomBar) {
+                    notificationOffSnackbar = null;
+                }
+            }
+        });
+        snackbar.show();
+    }
+
+    private void dismissNotificationsOffNotice() {
+        Snackbar current = notificationOffSnackbar;
+        notificationOffSnackbar = null;
+        notificationNoticeShown = false;
+        if (current != null) current.dismiss();
     }
 
     /**
@@ -296,10 +342,16 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
     }
 
     private void onNotificationPermissionResult(boolean granted) {
-        if (!granted || getContext() == null || !isAdded()) {
+        // Start the cooldown once the OS dialog actually returned, so a swiped
+        // dialog or denied permission does not silently disappear for days.
+        settingsRepository.recordNotificationPermissionPrompt();
+        if (getContext() == null || !isAdded()) {
             return;
         }
-        maybePromptFullScreenIntent();
+        // Re-evaluate both outcomes: a denial (or grant while app alerts stay
+        // off in system settings) surfaces the recovery notice, while a grant
+        // dismisses it and offers the one-time full-screen call access prompt.
+        maybePromptNotificationPermission();
     }
 
     private void openNotificationSettingsSafely(@NonNull Intent intent) {
@@ -1717,6 +1769,7 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
     @Override
     public void onDestroyView() {
         autoRefreshHandler.removeCallbacks(periodicRefresh);
+        dismissNotificationsOffNotice();
         blockProbe.set(null);
         blockChanges.clear();
         dialogTracker.dismissAll();

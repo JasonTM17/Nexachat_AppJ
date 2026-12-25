@@ -450,38 +450,73 @@ public final class MessageNotifications {
     private void ensureChannel(@NonNull Context context) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) return;
-        String channelId = activeChannelId();
         if (!HardeningFlags.messagesChannelV2Enabled()) {
-            if (manager.getNotificationChannel(channelId) != null) return;
-            NotificationChannel channel = new NotificationChannel(
-                    channelId,
-                    context.getString(R.string.message_notification_channel),
-                    NotificationManager.IMPORTANCE_HIGH);
-            channel.setDescription(context.getString(R.string.message_notification_channel_description));
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                channel.setAllowBubbles(true);
-            }
-            manager.createNotificationChannel(channel);
+            ensureLegacyChannel(context, manager, LEGACY_CHANNEL_ID);
             return;
         }
-        NotificationChannel existingV2 = manager.getNotificationChannel(CHANNEL_MESSAGES_V2);
-        NotificationChannel legacy = manager.getNotificationChannel(LEGACY_CHANNEL_ID);
+        migrateLegacyChannel(context, manager, CHANNEL_MESSAGES_V2, LEGACY_CHANNEL_ID);
+    }
+
+    private static void ensureLegacyChannel(
+            @NonNull Context context, @NonNull NotificationManager manager,
+            @NonNull String channelId) {
+        if (manager.getNotificationChannel(channelId) != null) return;
+        NotificationChannel channel = new NotificationChannel(
+                channelId,
+                context.getString(R.string.message_notification_channel),
+                NotificationManager.IMPORTANCE_HIGH);
+        channel.setDescription(context.getString(R.string.message_notification_channel_description));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            channel.setAllowBubbles(true);
+        }
+        manager.createNotificationChannel(channel);
+    }
+
+    /**
+     * Creates {@code channelId} once, preserving legacy channel choices
+     * (silent/low, custom sound, vibration, lockscreen visibility, badge,
+     * bubbles) instead of overriding them with loud defaults, then removes the
+     * legacy channel. Exposed package-private with explicit ids so instrumented
+     * tests can exercise the real Android channel store without colliding with
+     * tombstoned production channels.
+     */
+    @VisibleForTesting
+    static void migrateLegacyChannel(
+            @NonNull Context context, @NonNull NotificationManager manager,
+            @NonNull String channelId, @NonNull String legacyId) {
+        NotificationChannel existingV2 = manager.getNotificationChannel(channelId);
+        NotificationChannel legacy = manager.getNotificationChannel(legacyId);
         if (existingV2 == null) {
-            boolean legacyMuted = legacy != null
-                    && legacy.getImportance() == NotificationManager.IMPORTANCE_NONE;
-            int importance = legacyMuted
-                    ? NotificationManager.IMPORTANCE_NONE
-                    : NotificationManager.IMPORTANCE_HIGH;
+            int importance = legacy == null
+                    ? NotificationManager.IMPORTANCE_HIGH
+                    : legacy.getImportance();
             NotificationChannel v2 = new NotificationChannel(
-                    CHANNEL_MESSAGES_V2,
+                    channelId,
                     context.getString(R.string.message_notification_channel),
                     importance);
             v2.setDescription(context.getString(R.string.message_notification_channel_description));
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                v2.setAllowBubbles(true);
-            }
-            if (!legacyMuted) {
+            if (legacy == null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    v2.setAllowBubbles(true);
+                }
                 v2.enableVibration(true);
+            } else {
+                android.net.Uri sound = legacy.getSound();
+                android.media.AudioAttributes attributes = legacy.getAudioAttributes();
+                if (sound == null) {
+                    v2.setSound(null, null);
+                } else if (attributes != null) {
+                    v2.setSound(sound, attributes);
+                }
+                v2.enableVibration(legacy.shouldVibrate());
+                long[] pattern = legacy.getVibrationPattern();
+                if (pattern != null) v2.setVibrationPattern(pattern);
+                v2.setLockscreenVisibility(legacy.getLockscreenVisibility());
+                v2.setShowBadge(legacy.canShowBadge());
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    v2.setAllowBubbles(Build.VERSION.SDK_INT != Build.VERSION_CODES.Q
+                            || legacy.canBubble());
+                }
             }
             manager.createNotificationChannel(v2);
         } else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q && !existingV2.canBubble()) {
@@ -491,7 +526,7 @@ public final class MessageNotifications {
             manager.createNotificationChannel(existingV2);
         }
         if (legacy != null) {
-            manager.deleteNotificationChannel(LEGACY_CHANNEL_ID);
+            manager.deleteNotificationChannel(legacyId);
         }
     }
 

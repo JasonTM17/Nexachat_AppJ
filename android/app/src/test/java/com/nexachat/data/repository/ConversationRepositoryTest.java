@@ -773,6 +773,36 @@ public final class ConversationRepositoryTest {
     }
 
     @Test
+    public void hydrateConversationFromInboxWalksPagesUntilTargetFound() throws Exception {
+        buildRepository();
+        stubInboxPage(null, "cursor-page-2", inboxJson("conv-a", 30));
+        stubInboxPage("cursor-page-2", null, inboxJson("conv-target", 20));
+
+        Result<Boolean> result = repository
+                .hydrateConversationFromInbox("conv-target", false).blockingGet();
+
+        assertTrue(((Result.Success<Boolean>) result).getValue());
+        assertTrue(dao().rows.containsKey("conv-a"));
+        assertTrue(dao().rows.containsKey("conv-target"));
+        verify(messageApi, times(1)).getConversations(eq(30), isNull());
+        verify(messageApi, times(1)).getConversations(eq(30), eq("cursor-page-2"));
+    }
+
+    @Test
+    public void hydrateConversationFromInboxStopsOnRepeatedCursor() throws Exception {
+        buildRepository();
+        stubInboxPage(null, "cursor-loop", inboxJson("conv-a", 30));
+        stubInboxPage("cursor-loop", "cursor-loop", inboxJson("conv-b", 20));
+
+        Result<Boolean> result = repository
+                .hydrateConversationFromInbox("conv-missing", false).blockingGet();
+
+        assertFalse(((Result.Success<Boolean>) result).getValue());
+        verify(messageApi, times(1)).getConversations(eq(30), isNull());
+        verify(messageApi, times(1)).getConversations(eq(30), eq("cursor-loop"));
+    }
+
+    @Test
     public void exhaustedPageStopsFurtherRequests() throws Exception {
         buildRepository();
         stubInboxPage(null, "cursor-page-2", inboxJson("conv-a", 20));

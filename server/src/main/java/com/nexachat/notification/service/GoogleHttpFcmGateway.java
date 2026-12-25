@@ -133,11 +133,23 @@ public class GoogleHttpFcmGateway implements FcmGateway {
 
     private CompletableFuture<PushResult> sendWithToken(String payload, int transientAttempt,
                                                         boolean retriedAfterAuth) {
+        return sendWithToken(payload, transientAttempt, retriedAfterAuth, false);
+    }
+
+    private CompletableFuture<PushResult> sendWithToken(String payload, int transientAttempt,
+                                                        boolean retriedAfterAuth,
+                                                        boolean forceRefresh) {
         String accessToken;
         try {
-            accessToken = tokenProvider.accessToken();
+            accessToken = forceRefresh
+                    ? tokenProvider.forceRefreshToken()
+                    : tokenProvider.accessToken();
         } catch (FcmTokenException ex) {
             log.warn("FCM access token unavailable: {}", ex.getMessage());
+            if (ex.isRetryable() && transientAttempt < maxRetries) {
+                return retryAfterDelay(payload, transientAttempt,
+                        retriedAfterAuth || forceRefresh, forceRefresh);
+            }
             return CompletableFuture.completedFuture(PushResult.failure("TOKEN_UNAVAILABLE", false));
         }
 
@@ -152,6 +164,11 @@ public class GoogleHttpFcmGateway implements FcmGateway {
                     return sendWithToken(payload, 0, true);
                 } catch (FcmTokenException ex) {
                     log.warn("FCM token refresh after 401 failed: {}", ex.getMessage());
+                    if (ex.isRetryable() && transientAttempt < maxRetries) {
+                        // Retry the forced refresh directly instead of resending
+                        // the cached token Google just rejected.
+                        return retryAfterDelay(payload, transientAttempt, true, true);
+                    }
                     return CompletableFuture.completedFuture(result);
                 }
             }
@@ -161,10 +178,22 @@ public class GoogleHttpFcmGateway implements FcmGateway {
                 return CompletableFuture
                         .supplyAsync(() -> null,
                                 CompletableFuture.delayedExecutor(delayMillis, TimeUnit.MILLISECONDS))
-                        .thenCompose(ignored -> sendWithToken(payload, transientAttempt + 1, retriedAfterAuth));
+                        .thenCompose(ignored -> sendWithToken(
+                                payload, transientAttempt + 1, retriedAfterAuth, false));
             }
             return CompletableFuture.completedFuture(result);
         });
+    }
+
+    private CompletableFuture<PushResult> retryAfterDelay(
+            String payload, int transientAttempt, boolean retriedAfterAuth,
+            boolean forceRefresh) {
+        long delayMillis = retryDelayMillis("TOKEN_UNAVAILABLE", transientAttempt, NO_RETRY_AFTER);
+        return CompletableFuture
+                .supplyAsync(() -> null,
+                        CompletableFuture.delayedExecutor(delayMillis, TimeUnit.MILLISECONDS))
+                .thenCompose(ignored -> sendWithToken(
+                        payload, transientAttempt + 1, retriedAfterAuth, forceRefresh));
     }
 
     private CompletableFuture<SendOutcome> execute(String accessToken, String payload) {

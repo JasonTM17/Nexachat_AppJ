@@ -460,6 +460,164 @@ public final class NotificationWorkExecutorTest {
         verify(messageNotifications, never()).show(any());
     }
 
+    @Test
+    public void staleOlderMessageDoesNotOverwriteNewerNotification() {
+        MessageEntity newer = mock(MessageEntity.class);
+        when(newer.getId()).thenReturn("message-11");
+        when(newer.getConversationId()).thenReturn(CONVERSATION);
+        when(newer.getSeq()).thenReturn(11L);
+        when(newer.getType()).thenReturn("TEXT");
+        when(newer.getMentionsJson()).thenReturn("[]");
+        MessageEntity older = mock(MessageEntity.class);
+        when(older.getId()).thenReturn("message-10");
+        when(older.getConversationId()).thenReturn(CONVERSATION);
+        when(older.getSeq()).thenReturn(10L);
+        when(older.getType()).thenReturn("TEXT");
+        when(older.getMentionsJson()).thenReturn("[]");
+        when(messageDao.byId("message-11")).thenReturn(Maybe.just(newer));
+        when(messageDao.byId("message-10")).thenReturn(Maybe.just(older));
+        when(messageDao.byIdInTransaction("message-11")).thenReturn(newer);
+        when(messageDao.byIdInTransaction("message-10")).thenReturn(older);
+        NotificationWorkRequest newerRequest = NotificationWorkRequest.message(
+                ACCOUNT, EPOCH, CONVERSATION, "message-11", 11L);
+        NotificationWorkRequest olderRequest = NotificationWorkRequest.message(
+                ACCOUNT, EPOCH, CONVERSATION, "message-10", 10L);
+
+        assertEquals(NotificationWorkExecutor.Outcome.SUCCESS,
+                executor.execute(newerRequest).blockingGet());
+        assertEquals(NotificationWorkExecutor.Outcome.SUCCESS,
+                executor.execute(olderRequest).blockingGet());
+        verify(messageNotifications, times(1)).show(any());
+    }
+
+    @Test
+    public void hydrationWithoutStoredMessageRetriesInsteadOfDropping() {
+        when(messageDao.byId(MESSAGE)).thenReturn(Maybe.empty());
+        when(syncEngine.hydrateMessageForNotification(CONVERSATION, 9L))
+                .thenReturn(Single.just(true));
+
+        assertEquals(NotificationWorkExecutor.Outcome.RETRY,
+                executor.execute(messageRequest()).blockingGet());
+        verify(messageNotifications, never()).show(any());
+    }
+
+    @Test
+    public void deferredMessageResolvesAudienceAndPublishes() {
+        when(admission.admitAudience(ACCOUNT)).thenReturn(
+                Maybe.just(new NotificationAdmission.NotificationSession(ACCOUNT, EPOCH)));
+        NotificationWorkRequest deferred = NotificationWorkRequest.deferredMessage(
+                ACCOUNT, CONVERSATION, MESSAGE, 9L);
+
+        assertEquals(NotificationWorkExecutor.Outcome.SUCCESS,
+                executor.execute(deferred).blockingGet());
+        verify(messageNotifications).show(any());
+        NotificationWorkRequest resolved = NotificationWorkRequest.message(
+                ACCOUNT, EPOCH, CONVERSATION, MESSAGE, 9L);
+        assertTrue(occurrenceLedger.seen.contains(resolved.occurrenceKey()));
+    }
+
+    @Test
+    public void deferredMessageRetriesWhileAudienceIsEmpty() {
+        when(admission.admitAudience(ACCOUNT)).thenReturn(Maybe.empty());
+        NotificationWorkRequest deferred = NotificationWorkRequest.deferredMessage(
+                ACCOUNT, CONVERSATION, MESSAGE, 9L);
+
+        assertEquals(NotificationWorkExecutor.Outcome.RETRY,
+                executor.execute(deferred).blockingGet());
+        verify(messageNotifications, never()).show(any());
+        assertTrue(occurrenceLedger.seen.isEmpty());
+    }
+
+    @Test
+    public void deferredMessageRetriesOnAudienceReadError() {
+        when(admission.admitAudience(ACCOUNT)).thenReturn(
+                Maybe.error(new IOException("keystore unavailable")));
+        NotificationWorkRequest deferred = NotificationWorkRequest.deferredMessage(
+                ACCOUNT, CONVERSATION, MESSAGE, 9L);
+
+        assertEquals(NotificationWorkExecutor.Outcome.RETRY,
+                executor.execute(deferred).blockingGet());
+        verify(messageNotifications, never()).show(any());
+    }
+
+    @Test
+    public void deferredMessageStaysSilentForTheOpenConversation() {
+        foreground.onConversationResumed(CONVERSATION);
+        NotificationWorkRequest deferred = NotificationWorkRequest.deferredMessage(
+                ACCOUNT, CONVERSATION, MESSAGE, 9L);
+
+        assertEquals(NotificationWorkExecutor.Outcome.SUCCESS,
+                executor.execute(deferred).blockingGet());
+        verify(admission, never()).admitAudience(any());
+        verify(messageNotifications, never()).show(any());
+    }
+
+    @Test
+    public void alreadyDeliveredMessageSkipsSyncHydrationAndPublish() {
+        NotificationWorkRequest request = messageRequest();
+        occurrenceLedger.seen.add(request.occurrenceKey());
+
+        assertEquals(NotificationWorkExecutor.Outcome.SUCCESS,
+                executor.execute(request).blockingGet());
+
+        verify(admission, never()).ensureCurrent(any(), anyLong(), any());
+        verify(syncEngine, never()).sync();
+        verify(syncEngine, never()).hydrateMessageForNotification(any(), anyLong());
+        verify(messageNotifications, never()).show(any());
+    }
+
+    @Test
+    public void staleOlderMessageSkipsSyncAndPublishBeforeHydration() {
+        occurrenceLedger.highestSeq.put(ACCOUNT + "\n" + CONVERSATION, 12L);
+
+        assertEquals(NotificationWorkExecutor.Outcome.SUCCESS,
+                executor.execute(messageRequest()).blockingGet());
+
+        verify(admission, never()).ensureCurrent(any(), anyLong(), any());
+        verify(syncEngine, never()).sync();
+        verify(messageNotifications, never()).show(any());
+    }
+
+    @Test
+    public void staleDeferredMessageSkipsAudienceLookupAndSync() {
+        occurrenceLedger.highestSeq.put(ACCOUNT + "\n" + CONVERSATION, 12L);
+        NotificationWorkRequest deferred = NotificationWorkRequest.deferredMessage(
+                ACCOUNT, CONVERSATION, MESSAGE, 9L);
+
+        assertEquals(NotificationWorkExecutor.Outcome.SUCCESS,
+                executor.execute(deferred).blockingGet());
+
+        verify(admission, never()).admitAudience(any());
+        verify(syncEngine, never()).sync();
+        verify(messageNotifications, never()).show(any());
+    }
+
+    @Test
+    public void workerRetriesUntilAttemptCapThenFailsForRetryAndErrors() {
+        NotificationWorkRequest request = messageRequest();
+        NotificationWorkExecutor retrying = mock(NotificationWorkExecutor.class);
+        when(retrying.execute(any())).thenReturn(Single.just(NotificationWorkExecutor.Outcome.RETRY));
+        Context context = mock(Context.class);
+
+        assertEquals(ListenableWorker.Result.retry(),
+                worker(context, request, retrying, 0).createWork().blockingGet());
+        assertEquals(ListenableWorker.Result.retry(),
+                worker(context, request, retrying, 11).createWork().blockingGet());
+        assertEquals(ListenableWorker.Result.failure(),
+                worker(context, request, retrying, 12).createWork().blockingGet());
+
+        NotificationWorkExecutor failing = mock(NotificationWorkExecutor.class);
+        when(failing.execute(any())).thenReturn(Single.error(new IOException("boom")));
+        assertEquals(ListenableWorker.Result.retry(),
+                worker(context, request, failing, 11).createWork().blockingGet());
+        assertEquals(ListenableWorker.Result.failure(),
+                worker(context, request, failing, 12).createWork().blockingGet());
+        assertEquals(ListenableWorker.Result.retry(),
+                worker(context, request, null, 0).createWork().blockingGet());
+        assertEquals(ListenableWorker.Result.failure(),
+                worker(context, request, null, 12).createWork().blockingGet());
+    }
+
     private void expectMessageAlert() {
         NotificationWorkRequest request = messageRequest();
         assertEquals(NotificationWorkExecutor.Outcome.SUCCESS, executor.execute(request).blockingGet());
@@ -474,8 +632,15 @@ public final class NotificationWorkExecutorTest {
 
     private static MessageNotificationWorker worker(
             Context context, NotificationWorkRequest request, NotificationWorkExecutor executor) {
+        return worker(context, request, executor, 0);
+    }
+
+    private static MessageNotificationWorker worker(
+            Context context, NotificationWorkRequest request, NotificationWorkExecutor executor,
+            int runAttemptCount) {
         WorkerParameters parameters = mock(WorkerParameters.class);
         when(parameters.getInputData()).thenReturn(request.toData());
+        when(parameters.getRunAttemptCount()).thenReturn(runAttemptCount);
         return new MessageNotificationWorker(context, parameters, executor);
     }
 
@@ -490,6 +655,7 @@ public final class NotificationWorkExecutorTest {
 
     private static final class FakeOccurrenceLedger implements NotificationOccurrenceLedger {
         private final Set<String> seen = new HashSet<>();
+        private final java.util.Map<String, Long> highestSeq = new java.util.HashMap<>();
 
         @Override
         public synchronized boolean deliverOnce(String key, java.util.function.BooleanSupplier publish) {
@@ -497,6 +663,32 @@ public final class NotificationWorkExecutorTest {
             if (!publish.getAsBoolean()) return false;
             seen.add(key);
             return true;
+        }
+
+        @Override
+        public synchronized boolean isDelivered(String key) {
+            return seen.contains(key);
+        }
+
+        @Override
+        public synchronized boolean isMessageDelivered(
+                String recipientId, String conversationId, long sequence) {
+            Long highest = highestSeq.get(recipientId + "\n" + conversationId);
+            return highest != null && highest >= sequence;
+        }
+
+        @Override
+        public synchronized boolean deliverMessageOnce(
+                String recipientId, String conversationId, long sequence, String occurrenceKey,
+                java.util.function.BooleanSupplier publish) {
+            String scope = recipientId + "\n" + conversationId;
+            Long highest = highestSeq.get(scope);
+            if (highest != null && highest >= sequence) return true;
+            boolean delivered = deliverOnce(occurrenceKey, publish);
+            if (delivered && (highest == null || sequence > highest)) {
+                highestSeq.put(scope, sequence);
+            }
+            return delivered;
         }
     }
 }

@@ -1007,15 +1007,17 @@ public final class ProfileViewModelTest {
     }
 
     @Test
-    public void notificationPermissionPromptConsumesSharedCooldownOnce() {
+    public void notificationPermissionPromptChecksSharedCooldownAndRecordsResult() {
         ProfileViewModel viewModel = createViewModel(new Result.Success<>(me));
         when(settingsRepository.shouldPromptNotificationPermission()).thenReturn(true);
+        assertTrue(viewModel.shouldPromptNotificationPermission());
+        verify(settingsRepository, never()).recordNotificationPermissionPrompt();
 
-        assertTrue(viewModel.consumeNotificationPermissionPrompt());
+        viewModel.recordNotificationPermissionPrompt();
         verify(settingsRepository, times(1)).recordNotificationPermissionPrompt();
 
         when(settingsRepository.shouldPromptNotificationPermission()).thenReturn(false);
-        assertFalse(viewModel.consumeNotificationPermissionPrompt());
+        assertFalse(viewModel.shouldPromptNotificationPermission());
         verify(settingsRepository, times(1)).recordNotificationPermissionPrompt();
     }
 

@@ -7,7 +7,19 @@ package com.nexachat.notification.exception;
  */
 public final class FcmTokenException extends RuntimeException {
 
+    private final boolean retryable;
+
     public FcmTokenException(String message) {
+        this(message, true);
+    }
+
+    public FcmTokenException(String message, boolean retryable) {
         super(message);
+        this.retryable = retryable;
+    }
+
+    /** True for transient endpoint/network failures that may succeed on a bounded retry. */
+    public boolean isRetryable() {
+        return retryable;
     }
 }

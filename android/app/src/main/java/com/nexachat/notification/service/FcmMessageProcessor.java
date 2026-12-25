@@ -35,6 +35,7 @@ import io.reactivex.rxjava3.disposables.Disposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
+import java.util.logging.Logger;
 import java.util.Map.Entry;
 import java.util.Map;
 import javax.inject.Inject;
@@ -52,6 +53,7 @@ import com.nexachat.notification.policy.SocialActivityAlertPolicy;
 public final class FcmMessageProcessor {
 
     private static final int MAX_PAYLOAD_BYTES = 512;
+    private static final Logger LOGGER = Logger.getLogger("NexaChatFcm");
     /**
      * A reminder title alone may be 200 Vietnamese characters (up to 600 UTF-8
      * bytes), so the pointer-sized 512-byte guard would drop valid reminders.
@@ -899,10 +901,22 @@ public final class FcmMessageProcessor {
         if (foregroundConversationTracker.isForegroundConversation(conversationId)) {
             return Completable.complete();
         }
-        // Closed app, visible app on another screen, or background: capture only
-        // the signed-in audience/epoch and hand membership hydration + message
-        // fetch to durable WorkManager, so a cold/non-cached conversation or slow
-        // network cannot drop the push inside the FCM service timeout.
+        // Queue durable fallback immediately, before any cold-start admission or
+        // inline delivery work, so process death, Doze timeout, or a transient
+        // session-read failure cannot lose a closed-app message alert. The
+        // occurrence ledger dedupes inline and worker publication of the same push.
+        NotificationWorkRequest deferred = NotificationWorkRequest.deferredMessage(
+                recipientId, conversationId, messageId, sequence);
+        try {
+            notificationWorkScheduler.enqueue(deferred);
+        } catch (RuntimeException unavailable) {
+            LOGGER.warning("Durable notification enqueue failed: "
+                    + unavailable.getClass().getSimpleName());
+        }
+        // Closed app, visible app on another screen, or background: capture the
+        // current audience/epoch and attempt instant inline delivery inside FCM's
+        // high-priority wake window; the already-queued deferred worker retries
+        // audience capture and hydration when this fast path cannot complete.
         return notificationAdmission.admitAudience(recipientId)
                 .subscribeOn(ioScheduler)
                 .flatMapCompletable(session -> {
@@ -910,27 +924,16 @@ public final class FcmMessageProcessor {
                             || foregroundConversationTracker.isForegroundConversation(conversationId)) {
                         return Completable.complete();
                     }
+                    if (notificationWorkExecutor == null) {
+                        return Completable.complete();
+                    }
                     NotificationWorkRequest request = NotificationWorkRequest.message(
                             recipientId, session.sessionEpoch(), conversationId,
                             messageId, sequence);
-                    if (notificationWorkExecutor != null) {
-                        // Attempt instant inline delivery inside FCM's high-priority
-                        // wake window (Zalo-speed when killed/Doze). Fall back to
-                        // WorkManager only on transient retry/error/timeout.
-                        return notificationWorkExecutor.execute(request)
-                                .timeout(INLINE_MESSAGE_TIMEOUT_SECONDS, TimeUnit.SECONDS, ioScheduler)
-                                .onErrorReturnItem(NotificationWorkExecutor.Outcome.RETRY)
-                                .doOnSuccess(outcome -> {
-                                    if (outcome == NotificationWorkExecutor.Outcome.RETRY) {
-                                        tokenRefresher.runIfSessionCurrent(session.sessionEpoch(), () ->
-                                                notificationWorkScheduler.enqueue(request));
-                                    }
-                                })
-                                .ignoreElement();
-                    }
-                    tokenRefresher.runIfSessionCurrent(session.sessionEpoch(), () ->
-                            notificationWorkScheduler.enqueue(request));
-                    return Completable.complete();
+                    return notificationWorkExecutor.execute(request)
+                            .timeout(INLINE_MESSAGE_TIMEOUT_SECONDS, TimeUnit.SECONDS, ioScheduler)
+                            .onErrorReturnItem(NotificationWorkExecutor.Outcome.RETRY)
+                            .ignoreElement();
                 });
     }
 

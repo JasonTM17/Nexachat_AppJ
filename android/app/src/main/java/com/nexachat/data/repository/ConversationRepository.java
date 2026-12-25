@@ -142,6 +142,8 @@ public final class ConversationRepository implements AutoCloseable {
     private static final long PUSH_REFRESH_DEBOUNCE_MS = 400L;
     private static final String NEXT_CURSOR_HEADER = "X-Next-Cursor";
     private static final int INBOX_PAGE_SIZE = 30;
+    /** Upper bound on inbox pages walked while hydrating a cold notification target. */
+    private static final int HYDRATE_INBOX_MAX_PAGES = 12;
     private static final int MEMBERS_PAGE_LIMIT = 100;
     private static final int MAX_AVATAR_BYTES = 25 * 1024 * 1024;
     /**
@@ -490,25 +492,46 @@ public final class ConversationRepository implements AutoCloseable {
     }
 
     /**
-     * Fetches the newest inbox page for notification hydration without touching
-     * the user's current paging cursor/filter. Returns true when the requested
-     * conversation row was present on that page and has been persisted.
+     * Fetches inbox pages newest-first for notification hydration without
+     * touching the user's current paging cursor/filter, walking at most
+     * {@value #HYDRATE_INBOX_MAX_PAGES} pages so a conversation below a long
+     * pinned-chat block is still found. Returns true when the requested
+     * conversation row was present and has been persisted.
      */
     @NonNull
     public Single<Result<Boolean>> hydrateConversationFromInbox(
             @NonNull String conversationId, boolean archived) {
         return operationTracker.track(currentUserIdOptional()
-                .flatMap(myId -> fetchInboxItems(INBOX_PAGE_SIZE, null, archived).flatMap(result -> {
-                    if (result instanceof Result.Failure<?>) {
-                        return Single.<Result<Boolean>>just(Result.cast(result));
-                    }
-                    InboxFetch fetch = successValue(result);
-                    List<ConversationEntity> rows = mapInboxRows(fetch.items, myId.orElse(null));
-                    boolean present = rows.stream().anyMatch(row -> conversationId.equals(row.getId()));
-                    return upsertPreservingClientColumns(rows)
-                            .andThen(Single.fromCallable(() -> new Result.Success<>(present)));
-                }))
-                .subscribeOn(Schedulers.io()));
+                .flatMap(myId -> hydrateInboxPage(conversationId, archived,
+                        myId.orElse(null), null, new java.util.HashSet<>())))
+                .subscribeOn(Schedulers.io());
+    }
+
+    private Single<Result<Boolean>> hydrateInboxPage(
+            @NonNull String conversationId,
+            boolean archived,
+            @Nullable String myId,
+            @Nullable String cursor,
+            Set<String> seenCursors) {
+        return fetchInboxItems(INBOX_PAGE_SIZE, cursor, archived).flatMap(result -> {
+            if (result instanceof Result.Failure<?>) {
+                return Single.<Result<Boolean>>just(Result.cast(result));
+            }
+            InboxFetch fetch = successValue(result);
+            List<ConversationEntity> rows = mapInboxRows(fetch.items, myId);
+            boolean present = rows.stream().anyMatch(row -> conversationId.equals(row.getId()));
+            Single<Result<Boolean>> persisted = upsertPreservingClientColumns(rows)
+                    .andThen(Single.fromCallable(() -> new Result.Success<>(present)));
+            if (present) return persisted;
+            String next = fetch.nextCursor;
+            if (next == null || next.isBlank() || seenCursors.contains(next)
+                    || seenCursors.size() + 1 >= HYDRATE_INBOX_MAX_PAGES) {
+                return persisted;
+            }
+            seenCursors.add(next);
+            return persisted.flatMap(ignored -> hydrateInboxPage(
+                    conversationId, archived, myId, next, seenCursors));
+        });
     }
 
     /**

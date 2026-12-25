@@ -32,9 +32,17 @@ public final class NotificationPermissionPromptContractTest {
         assertTrue(inboxPrompt >= 0 && inboxEnd > inboxPrompt);
         String inboxBody = inbox.substring(inboxPrompt, inboxEnd);
         assertTrue(inboxBody.contains("settingsRepository.shouldPromptNotificationPermission()"));
-        assertTrue("Inbox must record the prompt before launching the OS dialog",
-                inboxBody.indexOf("recordNotificationPermissionPrompt()")
-                        < inboxBody.indexOf("notificationPermissionRequest.launch("));
+        assertTrue(inboxBody.contains("notificationPermissionRequest.launch("));
+        assertFalse("Inbox must not burn the prompt cooldown before the OS dialog returns",
+                inboxBody.contains("recordNotificationPermissionPrompt()"));
+        int inboxResult = inbox.indexOf("private void onNotificationPermissionResult");
+        int inboxResultEnd = inbox.indexOf("private void openNotificationSettingsSafely", inboxResult);
+        assertTrue(inboxResult >= 0 && inboxResultEnd > inboxResult);
+        String inboxResultBody = inbox.substring(inboxResult, inboxResultEnd);
+        assertTrue("Inbox records the prompt only after the OS dialog returns",
+                inboxResultBody.contains("settingsRepository.recordNotificationPermissionPrompt()"));
+        assertTrue("Inbox re-evaluates the recovery notice after the prompt result",
+                inboxResultBody.contains("maybePromptNotificationPermission()"));
 
         int profilePrompt = profile.indexOf("private void openNotificationSettings()");
         int profileEnd = profile.indexOf("Intent settings = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)",
@@ -42,24 +50,36 @@ public final class NotificationPermissionPromptContractTest {
         assertTrue(profilePrompt >= 0 && profileEnd > profilePrompt);
         String profileBody = profile.substring(profilePrompt, profileEnd);
         assertTrue("Profile must delegate the shared prompt decision to its ViewModel",
-                profileBody.contains("viewModel.consumeNotificationPermissionPrompt()"));
-        assertTrue("Profile must decide/record the prompt before launching the OS dialog",
-                profileBody.indexOf("consumeNotificationPermissionPrompt()")
+                profileBody.contains("viewModel.shouldPromptNotificationPermission()"));
+        assertTrue("Profile must decide before launching the OS dialog",
+                profileBody.indexOf("shouldPromptNotificationPermission()")
                         < profileBody.indexOf("notificationPermissionRequest.launch("));
+        assertFalse("Profile must not burn the cooldown before the OS dialog returns",
+                profileBody.contains("recordNotificationPermissionPrompt()"));
+        int profileRegistration = profile.indexOf("notificationPermissionRequest = registerForActivityResult(");
+        int profileViewCreated = profile.indexOf("@Nullable @Override public View onCreateView", profileRegistration);
+        assertTrue(profileRegistration >= 0 && profileViewCreated > profileRegistration);
+        String registration = profile.substring(profileRegistration, profileViewCreated);
+        assertTrue("Profile records the prompt in the ActivityResult callback",
+                registration.contains("viewModel.recordNotificationPermissionPrompt()"));
+        assertTrue("Profile opens settings only after recording the prompt result",
+                registration.indexOf("recordNotificationPermissionPrompt()")
+                        < registration.indexOf("openNotificationSettings()"));
         assertFalse("Profile must not inject SettingsRepository",
                 profile.contains("SettingsRepository"));
         assertFalse("Profile must not keep the duplicate legacy prompt store",
                 profile.contains("notification_settings")
                         || profile.contains("permission_requested"));
 
-        int vmPrompt = profileViewModel.indexOf("public boolean consumeNotificationPermissionPrompt()");
-        assertTrue(vmPrompt >= 0);
-        String vmBody = profileViewModel.substring(vmPrompt);
+        int vmPrompt = profileViewModel.indexOf("public boolean shouldPromptNotificationPermission()");
+        int vmPromptEnd = profileViewModel.indexOf("public void recordNotificationPermissionPrompt()", vmPrompt);
+        assertTrue(vmPrompt >= 0 && vmPromptEnd > vmPrompt);
+        String vmPromptBody = profileViewModel.substring(vmPrompt, vmPromptEnd);
         assertTrue("ProfileViewModel must check the shared cooldown before asking again",
-                vmBody.contains("settingsRepository.shouldPromptNotificationPermission()"));
-        assertTrue("ProfileViewModel must record the prompt in the shared ledger before allowing launch",
-                vmBody.indexOf("recordNotificationPermissionPrompt()")
-                        < vmBody.indexOf("return true;"));
+                vmPromptBody.contains("settingsRepository.shouldPromptNotificationPermission()"));
+        String vmRecordBody = profileViewModel.substring(vmPromptEnd);
+        assertTrue("ProfileViewModel must record the prompt result in the shared ledger",
+                vmRecordBody.contains("settingsRepository.recordNotificationPermissionPrompt()"));
     }
 
     private static String read(String relative) throws IOException {

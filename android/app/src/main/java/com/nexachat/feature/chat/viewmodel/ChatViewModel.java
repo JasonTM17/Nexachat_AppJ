@@ -103,6 +103,8 @@ public final class ChatViewModel extends ViewModel {
 
     private final SavedStateHandle savedStateHandle;
     private final String conversationId;
+    private boolean hostConversationClosed;
+    private boolean hostResumed = true;
     private final MessageRepository messageRepository;
     private final ConversationRepository conversationRepository;
     private final RealtimeSession session;
@@ -520,7 +522,10 @@ public final class ChatViewModel extends ViewModel {
                 .subscribe(messages -> {
                     translations.reconcileTranslations(ui.current().getMessages(), messages);
                     applyMessages(messages);
-                    history.markNewestIncomingRead(messages);
+                    // While the chat host is stopped (HOME, screen off, another
+                    // activity), new messages must stay unread so the closed-app
+                    // push worker still alerts; only the visible chat sends read.
+                    if (hostResumed) history.markNewestIncomingRead(messages);
                     translations.maybeAutoTranslate(messages);
                 }, ui::surfaceStreamFailure));
         disposables.add(conversationRepository.conversationFlow(conversationId)
@@ -1235,6 +1240,28 @@ public final class ChatViewModel extends ViewModel {
             voiceStartExecutor.shutdown();
             voiceStartExecutor = null;
         }
+    }
+
+    /** Backgrounding the visible chat must make new messages unread/alerts again. */
+    public void onHostStopped() {
+        if (conversationId.isEmpty()) return;
+        hostResumed = false;
+        hostConversationClosed = true;
+        messageRepository.closeConversation(conversationId);
+    }
+
+    /** Restores the open conversation and read state when the chat becomes visible again. */
+    public void onHostResumed() {
+        if (conversationId.isEmpty()) return;
+        hostResumed = true;
+        if (!hostConversationClosed) return;
+        hostConversationClosed = false;
+        messageRepository.resumeConversation(conversationId);
+        disposables.add(messageRepository.openConversation(conversationId)
+                .subscribe(() -> { }, ignored -> { }));
+        // Messages that arrived and stayed unread while backgrounded are now
+        // visible in the open thread, so send their read receipt immediately.
+        history.markNewestIncomingRead(ui.current().getMessages());
     }
 
     @Override

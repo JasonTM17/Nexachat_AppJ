@@ -60,7 +60,7 @@ public final class NotificationReliability {
         }
     }
 
-    /** True unless one of the message/call channels the user already has is muted. */
+    /** True unless one of the message/call channels the user already has is muted or too quiet for heads-up. */
     public static boolean channelsHealthy(@NonNull Context context) {
         try {
             NotificationManager manager =
@@ -68,8 +68,19 @@ public final class NotificationReliability {
             if (manager == null) return true;
             for (String channelId : CRITICAL_CHANNELS) {
                 NotificationChannel channel = manager.getNotificationChannel(channelId);
-                if (channel != null
-                        && channel.getImportance() == NotificationManager.IMPORTANCE_NONE) {
+                if (channel == null) {
+                    if (MessageNotifications.CHANNEL_MESSAGES_V2.equals(channelId)) {
+                        NotificationChannel legacy = manager.getNotificationChannel(
+                                MessageNotifications.LEGACY_CHANNEL_ID);
+                        if (legacy != null && legacy.getImportance() < NotificationManager.IMPORTANCE_HIGH) {
+                            return false;
+                        }
+                    }
+                    continue;
+                }
+                if (MessageNotifications.CHANNEL_MESSAGES_V2.equals(channelId)) {
+                    if (channel.getImportance() < NotificationManager.IMPORTANCE_HIGH) return false;
+                } else if (channel.getImportance() == NotificationManager.IMPORTANCE_NONE) {
                     return false;
                 }
             }

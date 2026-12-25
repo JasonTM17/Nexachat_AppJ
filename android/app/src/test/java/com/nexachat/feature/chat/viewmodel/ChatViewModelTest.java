@@ -813,6 +813,19 @@ public final class ChatViewModelTest {
     }
 
     @Test
+    public void incomingMessageWhileHostStoppedStaysUnreadUntilResumed() {
+        viewModel.onHostStopped();
+        Mockito.clearInvocations(messageRepository);
+
+        messagesFlow.onNext(List.of(message("m-bg", 11L, false)));
+        verify(messageRepository, never()).sendRead(CONVERSATION_ID, 11L);
+
+        viewModel.onHostResumed();
+        verify(messageRepository).resumeConversation(CONVERSATION_ID);
+        verify(messageRepository).sendRead(CONVERSATION_ID, 11L);
+    }
+
+    @Test
     public void observesMappedMessageHistoryOnlyOnceForUiAndReadMarking() {
         verify(messageRepository, times(1)).messagesFlow(CONVERSATION_ID);
     }
@@ -2421,6 +2434,22 @@ public final class ChatViewModelTest {
         List<ChatMessage> pending = viewModel.getUiState().getValue().getSending();
         assertEquals(List.of("m-sending", "m-failed"),
                 pending.stream().map(ChatMessage::getId).toList());
+    }
+
+    @Test
+    public void backgroundedChatClosesConversationAndResumeReopensIt() {
+        Mockito.clearInvocations(messageRepository);
+
+        viewModel.onHostStopped();
+        verify(messageRepository).closeConversation(CONVERSATION_ID);
+
+        viewModel.onHostResumed();
+        verify(messageRepository).resumeConversation(CONVERSATION_ID);
+        verify(messageRepository, times(1)).openConversation(CONVERSATION_ID);
+
+        viewModel.onHostResumed();
+        verify(messageRepository, times(1)).resumeConversation(CONVERSATION_ID);
+        verify(messageRepository, times(1)).openConversation(CONVERSATION_ID);
     }
 
     private static ChatMessage messageWithStatus(String id, DeliveryStatus status) {
