@@ -1,6 +1,7 @@
 package com.nexachat.feed.admin.controller;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.nexachat.admin.controller.ModerationQueueController;
 import com.nexachat.admin.service.AdminAuditService;
 import com.nexachat.admin.support.AdminGuard;
 import com.nexachat.admin.service.AdminStepUpService;
@@ -97,10 +98,11 @@ public class AdminFeedController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size) {
         JwtPrincipal actor = AdminGuard.requireStaff();
-        boolean unassigned = "UNASSIGNED".equals(assignee);
+        boolean unassigned = ModerationQueueController.isUnassigned(assignee);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(service.reports(status, content, assigneeId(assignee, actor.userId()),
+                .body(service.reports(status, content,
+                        ModerationQueueController.parseAssignee(assignee, actor.userId()),
                         unassigned, overdue, slaHours, page, size));
     }
 
@@ -256,23 +258,5 @@ public class AdminFeedController {
 
     private String clientIp(HttpServletRequest request) {
         return clientIpResolver.rateLimitClientIp(request);
-    }
-
-    private static UUID assigneeId(String filter, UUID actorId) {
-        if (filter == null || filter.isBlank() || "UNASSIGNED".equals(filter)) {
-            return null;
-        }
-        if ("ME".equals(filter)) {
-            return actorId;
-        }
-        try {
-            UUID id = UUID.fromString(filter);
-            if (id.toString().equalsIgnoreCase(filter)) {
-                return id;
-            }
-        } catch (IllegalArgumentException ignored) {
-            // Return the same validation envelope for malformed and non-canonical IDs.
-        }
-        throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Unknown assignee filter");
     }
 }

@@ -11,6 +11,8 @@ import com.nexachat.data.support.MessageMentionCodec;
 import com.nexachat.data.repository.MessageRepository;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
+import io.reactivex.rxjava3.disposables.Disposable;
+import io.reactivex.rxjava3.disposables.SerialDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import com.nexachat.feature.chat.model.ChatBubbleRules;
 import com.nexachat.feature.chat.model.ChatEditSession;
@@ -27,6 +29,8 @@ public final class ChatEditController {
     private final ChatUiStore ui;
     private final CompositeDisposable disposables;
     private final MutableLiveData<ChatEditSession> editSession;
+    private final SerialDisposable submitEditDisposable = new SerialDisposable();
+    private long editRequestGeneration;
     private boolean editSubmitInFlight;
 
     public ChatEditController(
@@ -42,6 +46,7 @@ public final class ChatEditController {
         this.actionEvents = actionEvents;
         this.ui = ui;
         this.disposables = disposables;
+        this.disposables.add(submitEditDisposable);
         this.editSession = new MutableLiveData<>(restoreEditSession());
     }
 
@@ -111,6 +116,9 @@ public final class ChatEditController {
         if (message == null || !canEdit(message)) {
             return;
         }
+        editRequestGeneration++;
+        editSubmitInFlight = false;
+        submitEditDisposable.set(Disposable.empty());
         String content = message.getContent() == null ? "" : message.getContent();
         publishEditSession(new ChatEditSession(
                 message.getId(),
@@ -128,7 +136,9 @@ public final class ChatEditController {
 
     /** Drops the edit and leaves the ordinary composer draft in place. */
     public void cancelEdit() {
+        editRequestGeneration++;
         editSubmitInFlight = false;
+        submitEditDisposable.set(Disposable.empty());
         publishEditSession(null);
     }
 
@@ -149,12 +159,16 @@ public final class ChatEditController {
             return;
         }
         String messageId = current.getMessageId();
+        long generation = ++editRequestGeneration;
         editSubmitInFlight = true;
-        disposables.add(messageRepository.editMessage(conversationId, messageId,
+        submitEditDisposable.set(messageRepository.editMessage(conversationId, messageId,
                         trimmed.getContent(), trimmed.getMentions(), trimmed.isMentionAll())
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(result -> {
+                    if (generation != editRequestGeneration) {
+                        return;
+                    }
                     editSubmitInFlight = false;
                     if (result instanceof Result.Success<?>) {
                         clearEditIfMatches(messageId, trimmed);
@@ -163,6 +177,9 @@ public final class ChatEditController {
                         ui.update(state -> state.withError(failure.getError()));
                     }
                 }, error -> {
+                    if (generation != editRequestGeneration) {
+                        return;
+                    }
                     editSubmitInFlight = false;
                     ui.surfaceStreamFailure(error);
                 }));
@@ -170,10 +187,13 @@ public final class ChatEditController {
 
     private void clearEditIfMatches(String messageId, MentionDraft submitted) {
         ChatEditSession current = currentEditSession();
-        if (current != null && messageId.equals(current.getMessageId())
-                && submitted.getContent().equals(current.getDraft().trimmed().getContent())
-                && submitted.getMentions().equals(current.getDraft().getMentions())
-                && submitted.isMentionAll() == current.getDraft().isMentionAll()) {
+        if (current == null || !messageId.equals(current.getMessageId())) {
+            return;
+        }
+        MentionDraft latest = current.getDraft().trimmed();
+        if (submitted.getContent().equals(latest.getContent())
+                && submitted.getMentions().equals(latest.getMentions())
+                && submitted.isMentionAll() == latest.isMentionAll()) {
             publishEditSession(null);
         }
     }

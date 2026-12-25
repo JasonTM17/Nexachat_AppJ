@@ -125,13 +125,19 @@ public class BotApiController {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "chat_id, text, source_update_id, reply_to_message_id and client_message_id are required");
         }
+        // Verify availability before committing the send (and re-checked under
+        // lock inside MessageService.sendExternalBotMessage); read the profile
+        // non-failing after commit so a concurrent disable cannot turn a
+        // committed message send into a spurious 403.
+        BotRegistryRepository.BotProfile preProfile =
+                ownerService.requireAvailableBotForApi(principal.botId());
         enforceMutationLimit(principal);
         MessageService.SendResult sent = messageService.sendExternalBotMessage(
                 new MessageService.ExternalBotSend(principal.botId(),
                         principal.credentialGeneration(), body.chatId(), body.clientMessageId(),
                         body.text(), body.replyToMessageId(), body.sourceUpdateId()));
         BotRegistryRepository.BotProfile profile =
-                ownerService.requireAvailableBotForApi(principal.botId());
+                registry.findById(principal.botId()).orElse(preProfile);
         MessageResponse message = sent.message();
 
         Map<String, Object> chat = new LinkedHashMap<>();

@@ -109,8 +109,19 @@ export function renderProfileContent({
     }
   }
   if (els.authorProfileMore) {
+    const doc = els.authorProfileMore.ownerDocument || null;
+    const moreWasFocused = Boolean(doc && doc.activeElement === els.authorProfileMore);
+    const keepVisibleWhileLoading = loading && (moreWasFocused || !els.authorProfileMore.hidden);
+    const shouldHide = !failed && !nextCursor && !keepVisibleWhileLoading;
     els.authorProfileMore.textContent = t(failed ? 'retry' : 'loadMore');
-    els.authorProfileMore.hidden = (!failed && !nextCursor) || loading;
-    els.authorProfileMore.disabled = loading;
+    els.authorProfileMore.hidden = shouldHide;
+    els.authorProfileMore.disabled = false;
+    els.authorProfileMore.setAttribute('aria-disabled', String(Boolean(loading)));
+    els.authorProfileMore.setAttribute('aria-busy', String(Boolean(loading)));
+    if (shouldHide && moreWasFocused) {
+      const container = isShorts ? els.authorProfileShorts : els.authorProfilePosts;
+      const target = container?.querySelector?.('button') || els.authorDialogClose || null;
+      target?.focus?.();
+    }
   }
 }

@@ -196,6 +196,7 @@ public class BotOwnerService {
         boolean descriptionPresent = patch.description() != null;
         Boolean newEnabled = patch.enabled();
 
+        requireActiveHumanOwner(ownerId);
         requireOwnedBotExists(ownerId, botId);
         lockUsers(List.of(ownerId, botId), true);
         requireActiveHumanOwner(ownerId);
@@ -236,6 +237,7 @@ public class BotOwnerService {
             throw validation("Request body is required", "body");
         }
         List<ValidCommand> commands = validateCommands(request.commands());
+        requireActiveHumanOwner(ownerId);
         requireOwnedBotExists(ownerId, botId);
         lockUsers(List.of(ownerId, botId), true);
         requireActiveHumanOwner(ownerId);
@@ -287,6 +289,7 @@ public class BotOwnerService {
             throw validation("Idempotency-Key must be a UUID", "Idempotency-Key");
         }
         byte[] fingerprint = tokens.fingerprint(OPERATION_ROTATE, botId.toString());
+        requireActiveHumanOwner(ownerId);
         requireOwnedBotExists(ownerId, botId);
         lockUsers(List.of(ownerId, botId), true);
         requireActiveHumanOwner(ownerId);
@@ -316,6 +319,7 @@ public class BotOwnerService {
 
     @Transactional
     public OwnerBotDto revokeToken(UUID ownerId, UUID botId) {
+        requireActiveHumanOwner(ownerId);
         requireOwnedBotExists(ownerId, botId);
         lockUsers(List.of(ownerId, botId), true);
         requireActiveHumanOwner(ownerId);
@@ -334,6 +338,7 @@ public class BotOwnerService {
 
     @Transactional
     public void deleteBot(UUID ownerId, UUID botId) {
+        requireActiveHumanOwner(ownerId);
         requireOwnedBotExists(ownerId, botId);
         lockUsers(List.of(ownerId, botId), true);
         requireActiveHumanOwner(ownerId);

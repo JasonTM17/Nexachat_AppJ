@@ -129,27 +129,35 @@ public class BotWebhookService {
 
     // ------------------------------------------------------------ owner API
 
-    @Transactional
     public DeliveryDto setOwnerWebhook(UUID ownerId, UUID botId, OwnerWebhookInput input) {
         if (input == null) {
             throw validation("Request body is required", "body");
         }
-        requireOwnedBotExists(ownerId, botId);
         SecretAction action = parseSecretAction(input.secretAction());
         String secret = validateSecretForAction(action, input.secretToken(), SECRET_FIELD_OWNER);
         if (input.url() == null || input.url().isBlank()) {
             throw validation("url is required", "url");
         }
+        // Verify active human owner and ownership in a short transaction before
+        // running key checks or DNS outside any database transaction.
+        inTransaction(() -> {
+            lockUsers(List.of(ownerId), false);
+            requireActiveHumanOwner(ownerId);
+            requireOwnedBotExists(ownerId, botId);
+            return null;
+        });
         requireEncryptionKey();
         String canonicalUrl = resolveWebhookUrl(input.url());
 
-        lockUsers(List.of(ownerId, botId), true);
-        requireActiveHumanOwner(ownerId);
-        lockOwnedBotForUpdate(ownerId, botId);
-        BotDeliveryRepository.WebhookConfig config = deliveries.lockWebhookConfig(botId);
-        installWebhook(botId, canonicalUrl, action, secret, config,
-                input.dropPendingUpdates(), SECRET_FIELD_OWNER);
-        return currentDeliveryDto(botId, 0L);
+        return inTransaction(() -> {
+            lockUsers(List.of(ownerId, botId), true);
+            requireActiveHumanOwner(ownerId);
+            lockOwnedBotForUpdate(ownerId, botId);
+            BotDeliveryRepository.WebhookConfig config = deliveries.lockWebhookConfig(botId);
+            installWebhook(botId, canonicalUrl, action, secret, config,
+                    input.dropPendingUpdates(), SECRET_FIELD_OWNER);
+            return currentDeliveryDto(botId, 0L);
+        });
     }
 
     @Transactional
@@ -207,6 +215,9 @@ public class BotWebhookService {
                 throw validation("Webhook secret must be configured before testing",
                         SECRET_FIELD_OWNER);
             }
+            // Check encryption key after ownership/state checks (3af8b5565)
+            // and before consuming the rate-limit quota.
+            requireEncryptionKey();
             RateLimitService.Consumption consumption = rateLimitService.tryConsume(
                     "bot-owner:webhook-test:" + ownerId + ":" + botId,
                     WEBHOOK_TEST_RATE_CAPACITY, Duration.ofMinutes(1));
@@ -217,13 +228,10 @@ public class BotWebhookService {
             }
             return new TestTarget((String) row.get("webhook_url"), ciphertext, nonce, keyVersion);
         };
-        TestTarget target = transactions == null
-                ? readTarget.get()
-                : transactions.execute(status -> readTarget.get());
+        TestTarget target = inTransaction(readTarget);
         if (target == null) {
             throw validation("Webhook is not configured", "webhook");
         }
-        requireEncryptionKey();
         Optional<String> secret = cipher.decrypt(botId, target.keyVersion(),
                 target.ciphertext(), target.nonce());
         if (secret.isEmpty()) {
@@ -261,7 +269,6 @@ public class BotWebhookService {
 
     // -------------------------------------------------------------- Bot API
 
-    @Transactional
     public boolean setBotWebhook(UUID botId, long credentialGeneration, BotWebhookInput input) {
         if (input == null) {
             throw validation("Request body is required", "body");
@@ -274,24 +281,33 @@ public class BotWebhookService {
                     && !WebhookSecretCipher.isValidSecret(input.secretToken())) {
                 throw invalidSecret(SECRET_FIELD_BOT);
             }
-            lockApiBot(botId, credentialGeneration, true);
-            deleteWebhookAfterLock(botId, input.dropPendingUpdates());
-            return true;
+            return Boolean.TRUE.equals(inTransaction(() -> {
+                lockApiBot(botId, credentialGeneration, true);
+                deleteWebhookAfterLock(botId, input.dropPendingUpdates());
+                return true;
+            }));
         }
         String secret = input.secretToken();
         boolean replace = secret != null;
         if (replace && !WebhookSecretCipher.isValidSecret(secret)) {
             throw invalidSecret(SECRET_FIELD_BOT);
         }
+        // Verify active API bot before key checks and resolve DNS outside any transaction.
+        inTransaction(() -> {
+            lockApiBot(botId, credentialGeneration, false);
+            return null;
+        });
         requireEncryptionKey();
         String canonicalUrl = resolveWebhookUrl(input.url());
 
-        lockApiBot(botId, credentialGeneration, true);
-        BotDeliveryRepository.WebhookConfig config = deliveries.lockWebhookConfig(botId);
-        installWebhook(botId, canonicalUrl,
-                replace ? SecretAction.REPLACE : SecretAction.KEEP,
-                secret, config, input.dropPendingUpdates(), SECRET_FIELD_BOT);
-        return true;
+        return Boolean.TRUE.equals(inTransaction(() -> {
+            lockApiBot(botId, credentialGeneration, true);
+            BotDeliveryRepository.WebhookConfig config = deliveries.lockWebhookConfig(botId);
+            installWebhook(botId, canonicalUrl,
+                    replace ? SecretAction.REPLACE : SecretAction.KEEP,
+                    secret, config, input.dropPendingUpdates(), SECRET_FIELD_BOT);
+            return true;
+        }));
     }
 
     @Transactional
@@ -515,6 +531,12 @@ public class BotWebhookService {
                 || row.ownerDeleted() || row.ownerSuspended()) {
             throw ApiException.of(ApiErrorCode.BOT_UNAVAILABLE, "Bot is unavailable");
         }
+    }
+
+    private <T> T inTransaction(Supplier<T> action) {
+        return transactions == null
+                ? action.get()
+                : transactions.execute(status -> action.get());
     }
 
     private DeliveryDto currentDeliveryDto(UUID botId, long fallbackGeneration) {

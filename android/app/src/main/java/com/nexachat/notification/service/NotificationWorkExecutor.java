@@ -6,8 +6,10 @@ import com.nexachat.core.database.dao.MessageDao;
 import com.nexachat.core.database.entity.MessageEntity;
 import com.nexachat.data.support.MessageMentionCodec;
 import com.nexachat.data.sync.SyncEngine;
+import io.reactivex.rxjava3.core.Maybe;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import java.io.IOException;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -66,6 +68,35 @@ public final class NotificationWorkExecutor {
         if (foreground.isForegroundConversation(request.getConversationId())) {
             return Single.just(Outcome.SUCCESS);
         }
+        // A push that already posted inline (or an older pointer superseded by
+        // a newer delivered message) must finish the durable worker without a
+        // redundant sync, hydration, or payload fetch.
+        if (occurrenceLedger.isDelivered(request.occurrenceKey())
+                || ((NotificationWorkRequest.TYPE_MESSAGE.equals(request.getType())
+                        || NotificationWorkRequest.TYPE_DEFERRED_MESSAGE.equals(request.getType()))
+                        && occurrenceLedger.isMessageDelivered(
+                                request.getRecipientId(), request.getConversationId(),
+                                request.getSequence()))) {
+            return Single.just(Outcome.SUCCESS);
+        }
+        if (NotificationWorkRequest.TYPE_DEFERRED_MESSAGE.equals(request.getType())) {
+            // The FCM wake captured the payload while token/session admission was
+            // unavailable. Resolve the current audience now; an empty session is
+            // retried with WorkManager backoff until the worker attempt cap.
+            return admission.admitAudience(request.getRecipientId())
+                    .flatMap(session -> {
+                        if (foreground.isForegroundConversation(request.getConversationId())) {
+                            return Maybe.just(Outcome.SUCCESS);
+                        }
+                        NotificationWorkRequest resolved = NotificationWorkRequest.message(
+                                request.getRecipientId(), session.sessionEpoch(),
+                                request.getConversationId(), request.getMessageId(),
+                                request.getSequence());
+                        return execute(resolved).toMaybe();
+                    })
+                    .switchIfEmpty(Single.just(Outcome.RETRY))
+                    .onErrorReturn(ignored -> Outcome.RETRY);
+        }
 
         // A background push may be picked up after the user enters another screen.
         // Still perform the queued sync, then alert unless this exact conversation
@@ -109,9 +140,16 @@ public final class NotificationWorkExecutor {
         Single<Boolean> hydration = syncEngine.hydrateMessageForNotification(
                 request.getConversationId(), request.getSequence());
         if (hydration == null) return Single.just(false);
-        return hydration.flatMap(ignored -> messageDao.byId(request.getMessageId())
-                .map(message -> matchesPointer(request, message))
-                .defaultIfEmpty(false));
+        return hydration.flatMap(hydrated -> {
+            if (!hydrated) return Single.just(false);
+            return messageDao.byId(request.getMessageId())
+                    .map(message -> matchesPointer(request, message))
+                    .defaultIfEmpty(false)
+                    .flatMap(found -> found
+                            ? Single.just(true)
+                            : Single.error(new IOException(
+                                    "Notification message missing after hydration")));
+        });
     }
 
     private Single<Outcome> publish(NotificationWorkRequest request) {
@@ -138,10 +176,18 @@ public final class NotificationWorkExecutor {
                                 if (isMessage && conversation.getLastMessageSeq() >= request.getSequence()
                                         && conversation.getUnreadCount() == 0) return;
                                 if (isMessage && suppressedByMute(request, conversation)) return;
-                                boolean delivered = occurrenceLedger.deliverOnce(
-                                        request.occurrenceKey(), () -> isMessage
-                                                ? messageNotifications.show(request)
-                                                : reminderNotifications.show(request));
+                                boolean delivered;
+                                if (isMessage) {
+                                    delivered = occurrenceLedger.deliverMessageOnce(
+                                            request.getRecipientId(), request.getConversationId(),
+                                            request.getSequence(),
+                                            request.occurrenceKey(),
+                                            () -> messageNotifications.show(request));
+                                } else {
+                                    delivered = occurrenceLedger.deliverOnce(
+                                            request.occurrenceKey(),
+                                            () -> reminderNotifications.show(request));
+                                }
                                 if (!delivered) outcome.set(Outcome.RETRY);
                             });
                     return applied ? outcome.get() : Outcome.SUCCESS;

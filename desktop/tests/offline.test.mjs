@@ -224,6 +224,90 @@ test('the offline screen focuses its recovery heading and forces theme color-sch
   assert.match(css, /:root\[data-theme="light"\]\s*\{\s*color-scheme:\s*light;/);
   assert.match(css, /:root\[data-theme="dark"\]\s*\{\s*color-scheme:\s*dark;/);
   assert.match(css, /#offline-heading:focus\s*\{\s*outline:\s*none;/);
+  assert.match(css, /@media\s*\(forced-colors:\s*active\)/);
+  assert.match(css, /border:\s*1px\s+solid\s+ButtonText/);
+  assert.match(css, /outline:\s*2px\s+solid\s+Highlight/);
+});
+
+test('retryFailed=1 links offline-status into heading aria-describedby and missing navigator.language falls back to en (L12)', () => {
+  const makeHeading = () => {
+    const attrs = { 'aria-describedby': 'offline-instruction' };
+    return {
+      textContent: '',
+      setAttribute(name, value) {
+        attrs[name] = String(value);
+      },
+      getAttribute(name) {
+        return attrs[name] ?? null;
+      },
+    };
+  };
+  const failedNodes = {
+    'offline-heading': makeHeading(),
+    'offline-instruction': { textContent: '' },
+    'offline-status': { textContent: '' },
+    'retry-btn': createButton(),
+  };
+  const failedDoc = { documentElement: {}, title: '', getElementById: (id) => failedNodes[id] };
+  runInNewContext(pageScript, {
+    document: failedDoc,
+    navigator: {},
+    window: { location: { href: 'file:///offline.html', search: '?reason=offline&retryFailed=1' } },
+  });
+  assert.equal(failedDoc.documentElement.lang, 'en');
+  assert.equal(failedNodes['offline-heading'].getAttribute('aria-describedby'), 'offline-instruction offline-status');
+
+  const okNodes = {
+    'offline-heading': makeHeading(),
+    'offline-instruction': { textContent: '' },
+    'offline-status': { textContent: '' },
+    'retry-btn': createButton(),
+  };
+  runInNewContext(pageScript, {
+    document: { documentElement: {}, title: '', getElementById: (id) => okNodes[id] },
+    navigator: { language: null },
+    window: { location: { href: 'file:///offline.html', search: '?reason=offline' } },
+  });
+  assert.equal(okNodes['offline-heading'].getAttribute('aria-describedby'), 'offline-instruction');
+});
+
+test('online auto-retry is debounced and cancelled by offline flapping, manual Retry, or pagehide (L12)', () => {
+  let retries = 0;
+  const page = loadWithTimers('en-US', { retryOnline: () => { retries += 1; } });
+
+  page.dispatch('online');
+  assert.equal(retries, 0);
+  assert.equal(page.timers.size, 1);
+  const [firstTimer] = [...page.timers.values()];
+  assert.equal(firstTimer.ms, 1500);
+
+  // Rapid duplicate online events collapse to one debounced timer.
+  page.dispatch('online');
+  assert.equal(page.timers.size, 1);
+  const [secondTimer] = [...page.timers.values()];
+  assert.notEqual(secondTimer, firstTimer);
+
+  // Flapping offline cancels the scheduled auto-retry.
+  page.dispatch('offline');
+  assert.equal(page.timers.size, 0);
+
+  // Manual retry supersedes any pending online auto-retry.
+  page.dispatch('online');
+  assert.equal(page.timers.size, 1);
+  page.nodes['retry-btn'].click();
+  assert.equal(retries, 1);
+  assert.equal(page.timers.size, 1, 'only the 8s watchdog remains active');
+  assert.equal([...page.timers.values()][0].ms, 8000);
+
+  // Reset via bfcache restore, verify online debounce fires once when settled.
+  page.dispatch('pageshow', { persisted: true });
+  page.dispatch('pagehide');
+  assert.equal(page.timers.size, 0);
+  page.dispatch('online');
+  assert.equal(page.timers.size, 1);
+  const [settledTimer] = [...page.timers.values()];
+  settledTimer.fn();
+  assert.equal(retries, 2);
 });
 
 test('the offline screen localizes web and desktop-download fallback links under the page CSP', () => {

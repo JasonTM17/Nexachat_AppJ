@@ -21,6 +21,27 @@ public final class NotificationWorkRequestTest {
     }
 
     @Test
+    public void deferredMessageIsValidBeforeSessionResolutionAndRoundTrips() {
+        NotificationWorkRequest deferred = NotificationWorkRequest.deferredMessage(
+                "account-a", "conversation-1", "message-9", 9L);
+
+        assertTrue(deferred.isValid());
+        assertEquals(NotificationWorkRequest.TYPE_DEFERRED_MESSAGE, deferred.getType());
+        assertEquals(0L, deferred.getSessionEpoch());
+        assertEquals("dmsg:account-a:message-9", deferred.uniqueWorkName());
+        NotificationWorkRequest restored = NotificationWorkRequest.fromData(deferred.toData());
+        assertNotNull(restored);
+        assertEquals(NotificationWorkRequest.TYPE_DEFERRED_MESSAGE, restored.getType());
+        assertEquals("dmsg:account-a:message-9", restored.uniqueWorkName());
+        assertEquals("message-9", restored.getMessageId());
+        assertEquals(9L, restored.getSequence());
+        assertFalse(NotificationWorkRequest.deferredMessage(
+                "account-a", "conversation-1", " ", 9L).isValid());
+        assertFalse(NotificationWorkRequest.deferredMessage(
+                "account-a", "conversation-1", "message-9", 0L).isValid());
+    }
+
+    @Test
     public void reminderRescheduleCreatesANewOccurrence() {
         NotificationWorkRequest first = NotificationWorkRequest.reminder(
                 "account-a", 4L, "conversation-1", "reminder-2", "0123456789abcdef0123456789abcdef");

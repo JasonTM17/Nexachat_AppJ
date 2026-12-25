@@ -9,6 +9,8 @@ import androidx.work.WorkerParameters;
 /** Immutable, validated input for one account-bound notification occurrence. */
 public final class NotificationWorkRequest {
     public static final String TYPE_MESSAGE = "MESSAGE";
+    /** Durable message alert whose session epoch is resolved when the worker runs. */
+    public static final String TYPE_DEFERRED_MESSAGE = "DEFERRED_MESSAGE";
     public static final String TYPE_REMINDER = "REMINDER";
     public static final String TYPE_STREAK_REMINDER = "STREAK_REMINDER";
     /** Launcher-shortcut intent payload only; never enqueued as work. */
@@ -59,6 +61,21 @@ public final class NotificationWorkRequest {
             @NonNull String messageId,
             long sequence) {
         return new NotificationWorkRequest(TYPE_MESSAGE, recipientId, sessionEpoch,
+                conversationId, messageId, sequence, null, null);
+    }
+
+    /**
+     * Durable message alert captured before the cold-process audience is known.
+     * The worker resolves the signed-in session epoch when it runs, then
+     * delegates to the normal validated MESSAGE request.
+     */
+    @NonNull
+    public static NotificationWorkRequest deferredMessage(
+            @NonNull String recipientId,
+            @NonNull String conversationId,
+            @NonNull String messageId,
+            long sequence) {
+        return new NotificationWorkRequest(TYPE_DEFERRED_MESSAGE, recipientId, 0L,
                 conversationId, messageId, sequence, null, null);
     }
 
@@ -124,7 +141,13 @@ public final class NotificationWorkRequest {
     }
 
     public boolean isValid() {
-        if (!hasText(recipientId) || sessionEpoch <= 0L || !hasText(conversationId)) {
+        if (!hasText(recipientId) || !hasText(conversationId)) {
+            return false;
+        }
+        if (TYPE_DEFERRED_MESSAGE.equals(type)) {
+            return hasText(messageId) && sequence > 0L;
+        }
+        if (sessionEpoch <= 0L) {
             return false;
         }
         if (TYPE_MESSAGE.equals(type)) {
@@ -167,6 +190,9 @@ public final class NotificationWorkRequest {
 
     @NonNull
     public String uniqueWorkName() {
+        if (TYPE_DEFERRED_MESSAGE.equals(type)) {
+            return "dmsg:" + recipientId + ":" + messageId;
+        }
         if (TYPE_MESSAGE.equals(type)) {
             return "msg:" + recipientId + ":" + sessionEpoch + ":" + messageId;
         }

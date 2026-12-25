@@ -311,12 +311,13 @@ export default function UsersPage() {
       (res, err) => {
         if (!silent) setDetailBusy(null);
         if (res) {
+          if (silent && selectedIdRef.current !== id) return;
           if (!silent) setAction(null);
           setSelected(res);
           if (syncUrl) updateUrl({ user: id, userId: '' });
-        } else if (selectedIdRef.current || bannerOnFailure) {
+        } else if (selectedIdRef.current === id || (bannerOnFailure && !silent)) {
           setActionError(err);
-        } else {
+        } else if (!silent) {
           setDetailError(err);
           setDetailFailed(id);
         }
@@ -436,21 +437,25 @@ export default function UsersPage() {
           });
           break;
       }
-      if (action.kind === 'warn') setNoticeVersion((value) => value + 1);
-      setAction(null);
+      if (action.kind === 'warn' && selectedIdRef.current === id) {
+        setNoticeVersion((value) => value + 1);
+      }
+      if (selectedIdRef.current === id) setAction(null);
       toast.show(t('users.success.action'));
       // Refresh the detail silently so mounted investigation panels (notices,
       // sessions, activity, monitor) keep their loaded state and purpose.
-      openDetail(id, { silent: true });
+      if (selectedIdRef.current === id) openDetail(id, { silent: true });
       load();
     } catch (err) {
       // The page-top alert renders behind the open drawer scrim, so the
       // failure is shown inside the drawer instead (see below). Refetch the
       // detail as well: the server may have applied part of the action
       // before failing, and the drawer must not stay stale.
-      openDetail(id, { silent: true });
-      setActionError(err);
-      setAction(null);
+      if (selectedIdRef.current === id) {
+        openDetail(id, { silent: true });
+        setActionError(err);
+        setAction(null);
+      }
     } finally {
       setBusy(false);
     }

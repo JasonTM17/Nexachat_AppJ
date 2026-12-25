@@ -30,7 +30,7 @@ test('English and Vietnamese label tables keep full key parity with non-empty co
     assert.equal(typeof vi[key], 'string', `vi.${key}`);
     assert.ok(vi[key].trim().length > 0, `vi.${key} is empty`);
   }
-  for (const key of ['openLink', 'copyLink', 'about', 'hide', 'hideOthers', 'unhide', 'front']) {
+  for (const key of ['openLink', 'copyLink', 'about', 'hide', 'hideOthers', 'unhide', 'front', 'maximize', 'restore', 'unreadOne', 'unreadMany']) {
     assert.ok(key in en, `missing en.${key}`);
     assert.ok(key in vi, `missing vi.${key}`);
   }

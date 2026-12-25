@@ -66,8 +66,10 @@ const pageOf = <T,>(items: T[], over: Partial<Page<T>> = {}): Page<T> => ({
   ...over,
 });
 
+const CONV_ID = '11111111-1111-4111-8111-111111111111';
+
 const conv = (over: Partial<E2eeConversationSummary> = {}): E2eeConversationSummary => ({
-  conversationId: 'conv-1',
+  conversationId: CONV_ID,
   members: [{ id: 'u1', displayName: 'An' }, { id: 'u2', displayName: 'Binh' }],
   e2eeEnabled: true,
   e2eeVersion: 2,
@@ -145,7 +147,7 @@ const overCapPage = (): E2eeOverCapPage => ({
 });
 
 const detail = (over: Partial<E2eeConversationDetail> = {}): E2eeConversationDetail => ({
-  conversationId: 'conv-1',
+  conversationId: CONV_ID,
   type: 'DIRECT',
   title: 'An & Binh',
   e2eeEnabled: true,
@@ -515,15 +517,15 @@ describe('E2EE fleet: conversation detail drawer', () => {
       conversationDetail: () => detail(),
     });
     renderPage();
-    const details = await screen.findByRole('button', { name: 'Details · conv-1' });
+    const details = await screen.findByRole('button', { name: `Details · ${CONV_ID}` });
     await user.click(details);
 
     await waitFor(() => expect(apiMock).toHaveBeenCalledWith(
-      '/api/v1/admin/e2ee/conversations/conv-1',
+      `/api/v1/admin/e2ee/conversations/${CONV_ID}`,
       { noStore: true },
     ));
     const drawer = await screen.findByRole('dialog', { name: 'Conversation E2EE detail' });
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toContain('convDetail=conv-1'));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toContain(`convDetail=${CONV_ID}`));
     expect(within(drawer).getByText('DIRECT')).toBeInTheDocument();
     expect(within(drawer).getByText('An & Binh')).toBeInTheDocument();
     expect(within(drawer).getByText('Active 3 · Revoked 1 · v2 active 2')).toBeInTheDocument();
@@ -553,12 +555,38 @@ describe('E2EE fleet: conversation detail drawer', () => {
         return detail();
       },
     });
-    renderPage('/e2ee?convDetail=conv-1');
+    renderPage(`/e2ee?convDetail=${CONV_ID}`);
     const drawer = await screen.findByRole('dialog', { name: 'Conversation E2EE detail' });
     expect(await within(drawer).findByText('Something went wrong')).toBeInTheDocument();
     fail = false;
     await user.click(within(drawer).getByRole('button', { name: 'Retry' }));
     expect(await within(drawer).findByText('FP-A-ACTIVE')).toBeInTheDocument();
+  });
+
+  it('ignores non-UUID convDetail params and avoids committing invalid device UUID drafts to the URL', async () => {
+    const user = userEvent.setup();
+    stubRoutes({ devicePage: pageOf([]) });
+    renderPage('/e2ee?convDetail=not-a-uuid');
+    await screen.findByRole('heading', { name: 'All registered devices' });
+    expect(screen.queryByRole('dialog', { name: 'Conversation E2EE detail' })).toBeNull();
+
+    const userInput = screen.getByLabelText('User ID');
+    await user.type(userInput, 'bad-id');
+    await waitFor(() => expect(screen.getByText('Invalid device filter')).toBeInTheDocument());
+    expect(screen.getByTestId('location').textContent).not.toContain('devUser=');
+    expect(screen.queryByText('No E2EE devices match these filters.')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Clear ID filters' }));
+    expect(userInput).toHaveValue('');
+  });
+
+  it('rejects a malformed E2EE snapshot response cleanly', async () => {
+    stubRoutes({
+      devicePage: pageOf([]),
+      snapshot: () => ({ broken: true } as never),
+    });
+    renderPage();
+    expect(await screen.findByText('NexaChat returned an unexpected response. Refresh and try again.')).toBeInTheDocument();
   });
 });
 

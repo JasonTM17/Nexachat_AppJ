@@ -159,7 +159,7 @@ public final class ScheduledMessageListSheet extends NexaBottomSheetFragment {
             return;
         }
         Context context = requireContext();
-        PopupMenu menu = new PopupMenu(context, anchor);
+        PopupMenu menu = dialogTracker.track(new PopupMenu(context, anchor));
         MenuItem edit = menu.getMenu().add(0, 2, 0, R.string.scheduled_action_edit);
         MenuItem cancel = menu.getMenu().add(0, 1, 1,
                 destructiveLabel(context, R.string.scheduled_action_cancel));

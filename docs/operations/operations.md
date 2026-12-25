@@ -339,7 +339,9 @@ service-account JSON, signs an RS256 JWT assertion with the JDK, exchanges it at
 the account's `token_uri` for an access token scoped to
 `https://www.googleapis.com/auth/firebase.messaging`, caches the token in memory
 until five minutes before expiry, and sends `Authorization: Bearer <token>` on
-every request. A `401` refreshes the token once and retries once. A token that
+every request. A `401` refreshes the token once and retries once; transient
+token-endpoint failures (for example HTTP 5xx or transport errors) retry within
+the same bounded retry budget as transient FCM failures. A token that
 comes back `UNREGISTERED` or `INVALID_ARGUMENT` is removed through the existing
 device-token cleanup path. The private key, access token, token-endpoint
 response, and device tokens are never written to logs.
@@ -539,10 +541,16 @@ answers, and `MISSED`, `CANCELLED`, `REJECTED`, `COMPLETED` or `FAILED` dismiss
 stale ringing and let a closed app surface the missed-call alert. The payload
 carries only ids, bounded caller name/call type, terminal reason, timestamp and
 a 120-second expiry; `BUSY` invitations never rang and are not pushed. Android
-background `NEW_MESSAGE` pointers enqueue the durable notification worker from
-the current-account audience, and the worker hydrates a missing conversation
-and fetches the message through retrying WorkManager execution instead of
-requiring a conversation row during the FCM callback.
+background `NEW_MESSAGE` pointers immediately enqueue a durable deferred
+notification worker before any signed-in audience lookup or inline delivery
+work, and the worker resolves the current account audience, hydrates a missing
+conversation and fetches the message through retrying WorkManager execution
+instead of requiring a conversation row during the short FCM callback. An
+inline fast path may publish first during the FCM wake window; the durable
+occurrence ledger dedupes both paths and suppresses stale older message
+sequences in the same conversation. A notification is suppressed only for the
+conversation currently open in the foreground chat screen (when that screen is
+backgrounded or another screen is visible, the alert posts normally).
 
 #### Reminder delivery
 

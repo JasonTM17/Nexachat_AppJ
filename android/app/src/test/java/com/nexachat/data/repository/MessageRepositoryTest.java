@@ -509,6 +509,24 @@ public class MessageRepositoryTest {
                 .filter(row -> "later".equals(row.getContent())).findFirst().orElseThrow().getCreatedAt());
     }
 
+    @Test public void closeBeforeDelayedOpenActivationKeepsConversationInactive() {
+        io.reactivex.rxjava3.subjects.SingleSubject<Long> cleanup =
+                io.reactivex.rxjava3.subjects.SingleSubject.create();
+        when(tokenStore.consumeHistoryJumpFloor(CONVERSATION_ID)).thenReturn(cleanup);
+
+        TestObserver<Void> open = repository.openConversation(CONVERSATION_ID).test();
+        repository.closeConversation(CONVERSATION_ID);
+        cleanup.onSuccess(0L);
+        open.awaitDone(5, TimeUnit.SECONDS).assertComplete().assertNoErrors();
+
+        verify(session, never()).watchConversation(CONVERSATION_ID);
+        verify(messageDao, never()).maxSeq(CONVERSATION_ID);
+        verify(messageApi, never()).markRead(eq(CONVERSATION_ID), any());
+        events.onNext(new ChatEvent.MessageCreated(
+                dto("m-race", null, "peer-1", 1L), CONVERSATION_ID, null));
+        assertEquals(List.of(CONVERSATION_ID + ":1"), unreadBumps);
+    }
+
     @Test public void duplicateMessageCreatedFromRestAndStompKeepsSingleRow() {
         MessageDto fromRest = dto("m-shared", null, "peer-1", 3L);
         await(messageDao.upsert(stored("m-shared", 3L)));

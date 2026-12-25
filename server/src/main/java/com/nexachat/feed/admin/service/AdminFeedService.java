@@ -408,7 +408,7 @@ public class AdminFeedService {
         List<UnhiddenPost> changed = jdbc.query("""
                         UPDATE public_posts
                         SET hidden_at = NULL, hidden_by = NULL, hidden_reason = NULL
-                        WHERE id = ? AND hidden_at IS NOT NULL
+                        WHERE id = ? AND hidden_at IS NOT NULL AND deleted_at IS NULL
                         RETURNING author_id, body
                         """, (rs, row) -> new UnhiddenPost(
                         rs.getObject("author_id", UUID.class),
@@ -448,6 +448,9 @@ public class AdminFeedService {
                         rs.getObject("id", UUID.class),
                         rs.getObject("author_id", UUID.class),
                         rs.getString("body")), postId, MAX_UNHIDE_RESCAN_COMMENTS);
+        if (comments == null || comments.isEmpty()) {
+            return;
+        }
         for (RescanComment comment : comments) {
             publishContentRescan(ContentSafetyEvent.SourceType.COMMENT, comment.id(),
                     comment.authorId(), comment.body());
@@ -811,11 +814,6 @@ public class AdminFeedService {
     public String authorizeVideoPreview(UUID actorId, User.Role actorRole, UUID reportId, String ip) {
         User.Role liveRole = authority.lockActiveStaff(actorId,
                 User.Role.ADMIN, User.Role.MODERATOR);
-        var consumption = quotaStore.tryConsume("admin:feed:video:" + actorId, 20, Duration.ofMinutes(1));
-        if (!consumption.allowed()) {
-            throw ApiException.of(ApiErrorCode.RATE_LIMITED, "Too many video preview requests",
-                    Map.of("retryAfterSeconds", consumption.retryAfterSeconds()));
-        }
         var keys = named.queryForList("""
                 SELECT v.storage_key
                 FROM reports r
@@ -825,6 +823,11 @@ public class AdminFeedService {
                 """, videoParams().addValue("reportId", reportId), String.class);
         if (keys.isEmpty()) {
             throw ApiException.of(ApiErrorCode.FILE_NOT_FOUND);
+        }
+        var consumption = quotaStore.tryConsume("admin:feed:video:" + actorId, 20, Duration.ofMinutes(1));
+        if (!consumption.allowed()) {
+            throw ApiException.of(ApiErrorCode.RATE_LIMITED, "Too many video preview requests",
+                    Map.of("retryAfterSeconds", consumption.retryAfterSeconds()));
         }
         auditService.record(actorId, liveRole, "FEED_REPORT_VIDEO_VIEW", "REPORT", reportId.toString(), null, null, ip);
         return keys.getFirst();
@@ -861,15 +864,19 @@ public class AdminFeedService {
         if (reason == null) {
             return null;
         }
-        if (reason.indexOf('\0') >= 0) {
+        String clean = reason.strip();
+        if (clean.isEmpty()) {
+            return null;
+        }
+        if (clean.indexOf('\0') >= 0) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "reason must not contain NUL bytes");
         }
-        if (reason.length() > 500) {
+        if (clean.length() > 500) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "reason must be at most 500 characters");
         }
-        return reason;
+        return clean;
     }
 
     private static Report.Status parseStatus(String raw) {

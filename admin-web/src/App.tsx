@@ -1,23 +1,25 @@
+import { lazy, Suspense } from 'react';
 import { matchRoutes, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useSession } from './auth';
 import Layout from './components/Layout';
-import LoginPage from './pages/LoginPage';
-import OverviewPage from './pages/OverviewPage';
-import UsersPage from './pages/UsersPage';
-import BotsPage from './pages/BotsPage';
-import AlertsPage from './pages/AlertsPage';
-import FeedPage from './pages/FeedPage';
-import ReportsPage from './pages/ReportsPage';
-import ModerationPage from './pages/ModerationPage';
-import SocialPage from './pages/SocialPage';
-import E2eePage from './pages/E2eePage';
-import RulesPage from './pages/RulesPage';
-import AuditPage from './pages/AuditPage';
-import SystemPage from './pages/SystemPage';
-import SecurityPage from './pages/SecurityPage';
-import OpsPage from './pages/OpsPage';
 import { useI18n } from './i18n';
-import { ErrorBlock } from './components/ui';
+import { ErrorBlock, Loading } from './components/ui';
+
+const LoginPage = lazy(() => import('./pages/LoginPage'));
+const OverviewPage = lazy(() => import('./pages/OverviewPage'));
+const UsersPage = lazy(() => import('./pages/UsersPage'));
+const BotsPage = lazy(() => import('./pages/BotsPage'));
+const AlertsPage = lazy(() => import('./pages/AlertsPage'));
+const FeedPage = lazy(() => import('./pages/FeedPage'));
+const ReportsPage = lazy(() => import('./pages/ReportsPage'));
+const ModerationPage = lazy(() => import('./pages/ModerationPage'));
+const SocialPage = lazy(() => import('./pages/SocialPage'));
+const E2eePage = lazy(() => import('./pages/E2eePage'));
+const RulesPage = lazy(() => import('./pages/RulesPage'));
+const AuditPage = lazy(() => import('./pages/AuditPage'));
+const SystemPage = lazy(() => import('./pages/SystemPage'));
+const SecurityPage = lazy(() => import('./pages/SecurityPage'));
+const OpsPage = lazy(() => import('./pages/OpsPage'));
 
 const adminRoutes = [
   { path: '/overview', Component: OverviewPage },
@@ -62,17 +64,19 @@ export default function App() {
   }
   if (!me) {
     return (
-      <Routes>
-        <Route path="/login" element={<LoginPage />} />
-        <Route
-          path="*"
-          element={
-            <Navigate to="/login" replace state={{
-              returnTo: { pathname: location.pathname, search: location.search },
-            }} />
-          }
-        />
-      </Routes>
+      <Suspense fallback={<Loading />}>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route
+            path="*"
+            element={
+              <Navigate to="/login" replace state={{
+                returnTo: { pathname: location.pathname, search: location.search },
+              }} />
+            }
+          />
+        </Routes>
+      </Suspense>
     );
   }
   const returnTo = (location.state as LoginState | null)?.returnTo;

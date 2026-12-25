@@ -504,6 +504,9 @@ public final class PostComposeFragment extends Fragment {
             discardDialog = null;
         }
         backCallback = null;
+        if (binding != null) {
+            binding.composeAudience.setAdapter(null);
+        }
         binding = null;
         super.onDestroyView();
     }

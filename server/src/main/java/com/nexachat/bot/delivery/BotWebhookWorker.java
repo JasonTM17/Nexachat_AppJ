@@ -253,8 +253,9 @@ public class BotWebhookWorker {
         BotUpdateRepository.ClaimedWebhook claimed = maybeClaimed.get();
 
         // Bounded DNS preparation happens outside any database transaction.
+        WebhookDestinationPolicy.PinnedDestination resolvedDestination;
         try {
-            destinationPolicy.resolve(claimed.url());
+            resolvedDestination = destinationPolicy.resolve(claimed.url());
         } catch (WebhookDestinationPolicy.InvalidDestinationException invalid) {
             retryFenced(claimed, invalid.code(), backoffSeconds(claimed.attempts(), null));
             return;
@@ -315,8 +316,13 @@ public class BotWebhookWorker {
 
         PinnedWebhookTransport.DeliveryOutcome outcome;
         try {
-            outcome = transport.deliver(admissionResult.url(), secret.get(), body,
-                    headers, stopped::get);
+            // Reuse the pinned destination resolved above when the URL did not
+            // change between pre-check and admission to avoid double DNS lookup.
+            outcome = resolvedDestination.canonicalUri().toString().equals(admissionResult.url())
+                    ? transport.deliverPinned(resolvedDestination, secret.get(), body,
+                            headers, stopped::get)
+                    : transport.deliver(admissionResult.url(), secret.get(), body,
+                            headers, stopped::get);
         } catch (RuntimeException failure) {
             retryFenced(claimed, "TRANSPORT_ERROR",
                     backoffSeconds(claimed.attempts(), null));

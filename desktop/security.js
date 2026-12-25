@@ -96,12 +96,43 @@ function parseUnreadCount(value) {
   return Math.min(999, Math.floor(numeric));
 }
 
-function resolvePermissionRequestUrl(details) {
-  return details?.requestingUrl || details?.securityOrigin || '';
+function resolveValidatedOrigin(candidates, env = process.env, options = {}) {
+  const present = [];
+  for (const value of candidates) {
+    if (value === undefined || value === null) continue;
+    let trimmed;
+    try {
+      trimmed = String(value).trim();
+    } catch {
+      return '';
+    }
+    if (!trimmed) continue;
+    present.push(trimmed);
+  }
+  if (present.length === 0) return '';
+  for (const candidate of present) {
+    if (!isAllowedOrigin(candidate, env, options)) {
+      return '';
+    }
+  }
+  return present[0];
 }
 
-function resolvePermissionCheckOrigin(requestingOrigin, details) {
-  return details?.securityOrigin || requestingOrigin || '';
+function resolvePermissionRequestUrl(details, env = process.env, options = {}) {
+  if (!details || typeof details !== 'object') return '';
+  return resolveValidatedOrigin(
+    [details.requestingUrl, details.securityOrigin, details.requestingOrigin, details.embeddingOrigin],
+    env,
+    options,
+  );
+}
+
+function resolvePermissionCheckOrigin(requestingOrigin, details, env = process.env, options = {}) {
+  return resolveValidatedOrigin(
+    [details?.securityOrigin, requestingOrigin, details?.requestingUrl, details?.embeddingOrigin],
+    env,
+    options,
+  );
 }
 
 function handleWillRedirect(
@@ -109,11 +140,8 @@ function handleWillRedirect(
   targetUrl,
   _isInPlace,
   isMainFrame,
-  { env = process.env, options = {}, isOfflinePageUrl = () => false, openExternal = () => {} } = {},
+  { env = process.env, options = {}, openExternal = () => {} } = {},
 ) {
-  if (isOfflinePageUrl(targetUrl)) {
-    return;
-  }
   const mainFrame = Boolean(isMainFrame ?? event?.isMainFrame);
   const allowed = isAllowedOrigin(targetUrl, env, options);
   // Main-frame redirects follow the same app-shell policy as will-navigate:

@@ -261,11 +261,10 @@ public class AskService {
     public AskExecution askForResponse(UUID conversationId, UUID userId, AskRequest request, Locale localeHint) {
         long startNanos = System.nanoTime();
         AskDeadline deadline = AskDeadline.start(properties.getAsk().getDeadlineMs());
-        stats.recordRequest();
-        rateLimiter.consume(userId);
         String receivedQuestion = request.question();
         String question = RagQuestionNormalizer.withoutConversationalLeadIn(receivedQuestion.strip());
         SummaryLanguage language = requestedLanguage(request, localeHint);
+        // Check enabled, existence, membership and E2EE state before consuming quota.
         if (!conversationRepository.existsById(conversationId)) {
             throw ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found");
         }
@@ -273,6 +272,18 @@ public class AskService {
                 .orElseThrow(() -> p6Properties.isNormalizeNotMemberOracle()
                         ? ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found")
                         : ApiException.of(ApiErrorCode.NOT_MEMBER, "Conversation membership required"));
+        if (!properties.isEnabled()) {
+            boolean contextOmitted = aiOptOuts.hasOptedOutMessages(conversationId);
+            SummaryConsentRepository.ConsentSnapshot consentSnapshot = consentRepository.snapshot(userId);
+            stats.recordRequest();
+            stats.recordNotFound();
+            return recordAskObservability(new AskExecution(consentSnapshot, AskResponse.notFound(
+                    contextOmitted, AskReason.RAG_DISABLED, false, null, false, false)),
+                    0, startNanos, language);
+        }
+        // Check E2EE before consuming quota, and capture contextSnapshot before
+        // the guard so concurrent E2EE activation during snapshot capture still
+        // aborts before any embedding, cache, or LLM call.
         RagQuestionCache.ContextSnapshot context = questionCache.contextSnapshot(conversationId);
         boolean e2ee = conversationRepository.findById(conversationId)
                 .map(Conversation::isE2eeEnabled).orElse(false);
@@ -283,12 +294,8 @@ public class AskService {
         boolean contextOmitted = aiOptOuts.hasOptedOutMessages(conversationId);
         SummaryConsentRepository.ConsentSnapshot consentSnapshot = consentRepository.snapshot(userId);
         int[] retrievedChunks = new int[1];
-        if (!properties.isEnabled()) {
-            stats.recordNotFound();
-            return recordAskObservability(new AskExecution(consentSnapshot, AskResponse.notFound(
-                    contextOmitted, AskReason.RAG_DISABLED, false, null, false, false)),
-                    retrievedChunks[0], startNanos, language);
-        }
+        stats.recordRequest();
+        rateLimiter.consume(userId);
 
         if (context.revision() < 0 || consentSnapshot.epoch() < 0) {
             return recordAskObservability(

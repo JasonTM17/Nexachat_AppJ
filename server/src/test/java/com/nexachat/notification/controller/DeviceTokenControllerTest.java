@@ -50,7 +50,7 @@ public class DeviceTokenControllerTest {
     @Test
     public void registerTokenInsertsNewEntityWhenNotFound() {
         User user = mock(User.class);
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(user));
         when(tokenRepository.findByUserIdAndToken(userId, "test-fcm-token-123")).thenReturn(Optional.empty());
 
         when(tokenRepository.save(any(UserDeviceToken.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -72,7 +72,7 @@ public class DeviceTokenControllerTest {
         User user = mock(User.class);
         UserDeviceToken existing = UserDeviceToken.create(user, "test-fcm-token-123", UserDeviceToken.Platform.ANDROID, "Pixel 7");
 
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(user));
         when(tokenRepository.findByUserIdAndToken(userId, "test-fcm-token-123")).thenReturn(Optional.of(existing));
 
         DeviceTokenRequest request = new DeviceTokenRequest("test-fcm-token-123", "ANDROID", "Pixel 8");
@@ -85,7 +85,7 @@ public class DeviceTokenControllerTest {
     @Test
     public void registerTokenDoesNotEvictAnotherUsersRow() {
         User user = mock(User.class);
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(user));
         when(tokenRepository.findByUserIdAndToken(userId, "shared-device-token")).thenReturn(Optional.empty());
         when(tokenRepository.save(any(UserDeviceToken.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -131,7 +131,7 @@ public class DeviceTokenControllerTest {
     @Test
     public void registerEleventhDistinctTokenEvictsOldestUpdatedToken() {
         User user = mock(User.class);
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(user));
         when(tokenRepository.findByUserIdAndToken(userId, "token-11")).thenReturn(Optional.empty());
         when(tokenRepository.save(any(UserDeviceToken.class))).thenAnswer(inv -> inv.getArgument(0));
 

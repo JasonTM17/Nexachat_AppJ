@@ -214,7 +214,8 @@ describe('session profile refresh and authority changes (P1.2)', () => {
     expect(tokenStore.access).toBeNull();
     expect(tokenStore.refresh).toBeNull();
     expect(screen.queryByText('Root')).toBeNull();
-    expect(screen.getByLabelText('Email or phone')).toBeInTheDocument();
+    vi.useRealTimers();
+    expect(await screen.findByLabelText('Email or phone')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(
       'NexaChat could not verify your session. Sign in again to continue.',
     );

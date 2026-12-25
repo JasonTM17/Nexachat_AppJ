@@ -275,7 +275,8 @@ export default function AlertsPage() {
     setRevealed(null);
   }, []);
 
-  const showRevealed = useCallback((messages: RevealedMessage[]) => {
+  const showRevealed = useCallback((messages: RevealedMessage[], expectedAlertId?: string) => {
+    if (expectedAlertId && openIdRef.current !== expectedAlertId) return;
     if (revealTimer.current !== null) {
       window.clearTimeout(revealTimer.current);
       revealTimer.current = null;
@@ -437,6 +438,7 @@ export default function AlertsPage() {
     latestDetail(api<unknown>(`/api/v1/admin/alerts/${id}`).then(normalizeAlertDetail), (res, err) => {
       setDetailBusy(null);
       if (res) {
+        if (openIdRef.current !== id) return;
         setDetail(res);
         setAssigneePick(res.alert.assigneeId ?? '');
         if (syncUrl) updateUrl({ alert: id });
@@ -501,9 +503,11 @@ export default function AlertsPage() {
 
   const confirm = async (reason: string) => {
     if (!pending) return;
+    const currentPending = pending;
+    const alertId = detail?.alert.id ?? null;
     if (
-      (pending.kind === 'status' || pending.kind === 'action' || pending.kind === 'reveal')
-      && !detail
+      (currentPending.kind === 'status' || currentPending.kind === 'action' || currentPending.kind === 'reveal')
+      && !alertId
     ) {
       setPending(null);
       return;
@@ -512,41 +516,43 @@ export default function AlertsPage() {
     setActionError(null);
     let revealedMessages: RevealedMessage[] | null = null;
     try {
-      if (pending.kind === 'status' && detail) {
-        await api(`/api/v1/admin/alerts/${detail.alert.id}`, {
+      if (currentPending.kind === 'status' && alertId) {
+        await api(`/api/v1/admin/alerts/${alertId}`, {
           method: 'PATCH',
-          body: { status: pending.status, reason },
+          body: { status: currentPending.status, reason },
         });
-      } else if (pending.kind === 'action' && detail) {
-        await api(`/api/v1/admin/alerts/${detail.alert.id}/actions`, {
+      } else if (currentPending.kind === 'action' && alertId) {
+        await api(`/api/v1/admin/alerts/${alertId}/actions`, {
           method: 'POST',
-          body: { action: pending.action, reason },
+          body: { action: currentPending.action, reason },
         });
-      } else if (pending.kind === 'reveal' && detail) {
+      } else if (currentPending.kind === 'reveal' && alertId) {
         const res = await api<{ messages?: unknown } | null>(
-          `/api/v1/admin/alerts/${detail.alert.id}/reveal`,
+          `/api/v1/admin/alerts/${alertId}/reveal`,
           { method: 'POST', body: { reason } },
         );
         revealedMessages = expectRecords<RevealedMessage>(res?.messages, 'revealed messages');
-      } else if (pending.kind === 'hideContent') {
-        await api(feedTargetPath(pending.signal.sourceType, pending.signal.sourceId, 'hide'), {
+      } else if (currentPending.kind === 'hideContent') {
+        await api(feedTargetPath(currentPending.signal.sourceType, currentPending.signal.sourceId, 'hide'), {
           method: 'POST',
           body: { reason },
         });
-      } else if (pending.kind === 'bulk') {
+      } else if (currentPending.kind === 'bulk') {
         await api('/api/v1/admin/alerts/bulk-dismiss', {
           method: 'POST',
-          body: { ids: pending.ids, reason },
+          body: { ids: currentPending.ids, reason },
         });
         setChecked(new Set());
       }
-      setPending(null);
-      if (detail) openDetail(detail.alert.id);
-      // openDetail clears `revealed` to hide stale context from the previous
-      // alert; re-apply the fresh reveal afterwards so it survives, armed
-      // with its own auto-hide timer.
-      if (revealedMessages) showRevealed(revealedMessages);
-      toast.show(t(pending.kind === 'hideContent' ? 'alerts.content.hidden' : 'alerts.success.action'));
+      setPending((cur) => (cur === currentPending ? null : cur));
+      if (alertId && openIdRef.current === alertId) {
+        openDetail(alertId);
+        // openDetail clears `revealed` to hide stale context from the previous
+        // alert; re-apply the fresh reveal afterwards so it survives, armed
+        // with its own auto-hide timer.
+        if (revealedMessages) showRevealed(revealedMessages, alertId);
+      }
+      toast.show(t(currentPending.kind === 'hideContent' ? 'alerts.content.hidden' : 'alerts.success.action'));
       load();
     } catch (err) {
       // The page-top alert renders behind the open drawer scrim, so the
@@ -554,9 +560,15 @@ export default function AlertsPage() {
       // detail too: the server may have applied part of the action before
       // failing, and the drawer must not stay stale. openDetail() clears
       // actionError synchronously, so the error is re-set after it.
-      if (detail) openDetail(detail.alert.id);
-      setActionError(err);
-      setPending(null);
+      if (alertId) {
+        if (openIdRef.current === alertId) {
+          openDetail(alertId);
+          setActionError(err);
+        }
+      } else {
+        setActionError(err);
+      }
+      setPending((cur) => (cur === currentPending ? null : cur));
       load();
     } finally {
       setBusy(false);

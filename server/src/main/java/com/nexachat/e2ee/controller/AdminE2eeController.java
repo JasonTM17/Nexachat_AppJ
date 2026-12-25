@@ -4,6 +4,8 @@ import com.nexachat.admin.service.AdminAuditService;
 import com.nexachat.admin.support.AdminGuard;
 import com.nexachat.admin.service.AdminStepUpService;
 import com.nexachat.common.dto.JwtPrincipal;
+import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.common.error.ApiException;
 import com.nexachat.config.support.ClientIpResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -76,6 +78,18 @@ public class AdminE2eeController {
             @Valid @RequestBody UpdateSettingsRequest body,
             HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireAdmin();
+        if (body == null || body.expectedRevision() == null || body.requireV2() == null
+                || body.maxActiveDevices() == null) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "expectedRevision, requireV2 and maxActiveDevices are required");
+        }
+        String reason = E2eeSettingsService.requireReason(body.reason());
+        if (body.maxActiveDevices() < E2eeSettingsService.MIN_MAX_ACTIVE_DEVICES
+                || body.maxActiveDevices() > E2eeSettingsService.MAX_CONFIGURABLE_DEVICES) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "maxActiveDevices must be between " + E2eeSettingsService.MIN_MAX_ACTIVE_DEVICES
+                            + " and " + E2eeSettingsService.MAX_CONFIGURABLE_DEVICES);
+        }
         stepUpService.require(request, actor, AdminStepUpService.PURPOSE_E2EE_ADMIN);
         return settingsService.updatePolicy(
                 body.expectedRevision(),
@@ -83,7 +97,7 @@ public class AdminE2eeController {
                 body.requireV2(),
                 body.settingsUiEnabled(),
                 body.maxActiveDevices(),
-                body.reason(),
+                reason,
                 actor.userId(),
                 AdminGuard.role(),
                 clientIp(request));
@@ -158,9 +172,10 @@ public class AdminE2eeController {
             @Valid @RequestBody ReasonRequest body,
             HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireAdmin();
+        String reason = E2eeSettingsService.requireReason(body == null ? null : body.reason());
         stepUpService.require(request, actor, AdminStepUpService.PURPOSE_E2EE_ADMIN);
         settingsService.adminDisableConversationE2ee(
-                conversationId, body.reason(), actor.userId(), AdminGuard.role(), clientIp(request));
+                conversationId, reason, actor.userId(), AdminGuard.role(), clientIp(request));
     }
 
     @GetMapping("/users/{userId}/devices")
@@ -176,9 +191,10 @@ public class AdminE2eeController {
             @Valid @RequestBody ReasonRequest body,
             HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireAdmin();
+        String reason = E2eeSettingsService.requireReason(body == null ? null : body.reason());
         stepUpService.require(request, actor, AdminStepUpService.PURPOSE_E2EE_ADMIN);
         E2eeSettingsService.RevokeAllResult result = settingsService.adminRevokeAllDevices(
-                userId, body.reason(), actor.userId(), AdminGuard.role(), clientIp(request));
+                userId, reason, actor.userId(), AdminGuard.role(), clientIp(request));
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(result);
@@ -191,9 +207,10 @@ public class AdminE2eeController {
             @Valid @RequestBody ReasonRequest body,
             HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireAdmin();
+        String reason = E2eeSettingsService.requireReason(body == null ? null : body.reason());
         stepUpService.require(request, actor, AdminStepUpService.PURPOSE_E2EE_ADMIN);
         settingsService.adminRevokeDevice(
-                deviceId, body.reason(), actor.userId(), AdminGuard.role(), clientIp(request));
+                deviceId, reason, actor.userId(), AdminGuard.role(), clientIp(request));
     }
 
     private String clientIp(HttpServletRequest request) {

@@ -70,8 +70,9 @@ public class AdminBotController {
             @PathVariable UUID botId, @Valid @RequestBody ReasonRequest body,
             HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireAdmin();
+        String reason = AdminBotService.requireReason(body == null ? null : body.reason());
         stepUp.require(request, actor, AdminStepUpService.PURPOSE_BOT_GOVERNANCE);
-        return noStore(service.disable(actor.userId(), botId, body.reason(),
+        return noStore(service.disable(actor.userId(), botId, reason,
                 clientIpResolver.rateLimitClientIp(request)));
     }
 
@@ -80,8 +81,9 @@ public class AdminBotController {
             @PathVariable UUID botId, @Valid @RequestBody ReasonRequest body,
             HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireAdmin();
+        String reason = AdminBotService.requireReason(body == null ? null : body.reason());
         stepUp.require(request, actor, AdminStepUpService.PURPOSE_BOT_GOVERNANCE);
-        return noStore(service.enable(actor.userId(), botId, body.reason(),
+        return noStore(service.enable(actor.userId(), botId, reason,
                 clientIpResolver.rateLimitClientIp(request)));
     }
 
@@ -90,8 +92,9 @@ public class AdminBotController {
             @PathVariable UUID botId, @Valid @RequestBody ReasonRequest body,
             HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireAdmin();
+        String reason = AdminBotService.requireReason(body == null ? null : body.reason());
         stepUp.require(request, actor, AdminStepUpService.PURPOSE_BOT_GOVERNANCE);
-        return noStore(service.revokeCredentials(actor.userId(), botId, body.reason(),
+        return noStore(service.revokeCredentials(actor.userId(), botId, reason,
                 clientIpResolver.rateLimitClientIp(request)));
     }
 

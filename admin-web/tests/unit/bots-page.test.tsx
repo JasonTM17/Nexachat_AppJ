@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import BotsPage from '../../src/pages/BotsPage';
@@ -398,5 +398,38 @@ describe('BotsPage', () => {
       'You do not have permission for this action',
     );
     expect(screen.getByRole('alertdialog', { name: 'Disable @alpha_bot?' })).toBeInTheDocument();
+  });
+
+  it('ignores stale detail and error state when the selected bot changes mid-mutation', async () => {
+    mockApi();
+    const user = userEvent.setup();
+    let rejectDisable!: (err: unknown) => void;
+    const base = apiMock.getMockImplementation() as (path: string, init?: RequestInit) => Promise<unknown>;
+    apiMock.mockImplementation((path: string, init?: RequestInit) => {
+      if (path === `/api/v1/admin/bots/${BOT_ID}/disable`) {
+        return new Promise((_resolve, reject) => { rejectDisable = reject; });
+      }
+      return base(path, init);
+    });
+    renderPage(`/bots?bot=${BOT_ID}`);
+    const drawer = await screen.findByRole('dialog', { name: 'Alpha Bot' });
+    await user.click(within(drawer).getByRole('button', { name: 'Disable bot' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Disable @alpha_bot?' });
+    await user.type(within(dialog).getByLabelText('Reason *'), 'Race check');
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(rejectDisable).toBeTypeOf('function'));
+
+    // Close the drawer (URL bot param cleared) before the mutation rejects.
+    // While ConfirmDialog is open the Drawer is inert; fireEvent simulates the
+    // URL-driven close (e.g. browser Back).
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Close', hidden: true }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    rejectDisable(new ApiException(403, 'NOT_ADMIN', 'denied'));
+
+    // Reopen the drawer for a fresh state; no stale error alert should leak in.
+    await user.click(within(screen.getByText('Alpha Bot').closest('tr') as HTMLElement).getByRole('button', { name: 'Inspect' }));
+    const reopened = await screen.findByRole('dialog', { name: 'Alpha Bot' });
+    await user.click(within(reopened).getByRole('button', { name: 'Disable bot' }));
+    expect(within(await screen.findByRole('alertdialog')).queryByRole('alert')).toBeNull();
   });
 });

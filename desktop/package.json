@@ -1,5 +1,6 @@
 {
   "name": "nexachat-desktop",
+  "desktopName": "vn.io.nexachat.desktop.desktop",
   "version": "1.0.0",
   "description": "NexaChat Desktop application for macOS, Windows, and Linux",
   "private": true,
@@ -68,6 +69,7 @@
     "linux": {
       "icon": "assets/icon.png",
       "category": "Network;InstantMessaging;Chat;",
+      "syncDesktopName": true,
       "artifactName": "NexaChat-${version}-linux-${arch}.${ext}",
       "target": [
         {

@@ -88,12 +88,13 @@ function createEmojiShortcutBar(doc, form) {
   return { bar, chip, glyph, shortcutText, emojiText, label };
 }
 
-function createSlashCommandBar(doc, form) {
+function createSlashCommandBar(doc, form, tr) {
   if (!doc || typeof doc.createElement !== 'function' || !form) return null;
   const bar = doc.createElement('div');
+  bar.id = 'chat-slash-bar';
   bar.className = 'chat-slash-bar';
   bar.setAttribute('role', 'listbox');
-  bar.setAttribute('aria-label', 'Bot commands');
+  bar.setAttribute('aria-label', tr('slashCommandsLabel'));
   bar.hidden = true;
   if (typeof form.insertBefore === 'function') form.insertBefore(bar, form.firstChild || null);
   else form.append?.(bar);
@@ -123,7 +124,7 @@ export function createEditor({
   let pendingCompositionEdit = null;
   const drafts = new Map();
   const shortcutBar = createEmojiShortcutBar(doc, els.composerForm);
-  const slashBar = createSlashCommandBar(doc, els.composerForm);
+  const slashBar = createSlashCommandBar(doc, els.composerForm, tr);
   const stickers = createStickerPicker({
     doc, button: els.stickerBtn, tr, input: els.messageInput,
     send: (wire) => {
@@ -561,6 +562,12 @@ export function createEditor({
       slashBar.hidden = true;
       slashBar.replaceChildren?.();
     }
+    if (els.messageInput) {
+      els.messageInput.removeAttribute?.('role');
+      els.messageInput.removeAttribute?.('aria-expanded');
+      els.messageInput.removeAttribute?.('aria-controls');
+      els.messageInput.removeAttribute?.('aria-activedescendant');
+    }
     if (resetDismissed) dismissedSlash = null;
   }
 
@@ -578,6 +585,7 @@ export function createEditor({
     slashBar.replaceChildren();
     slashMatches.forEach((item, idx) => {
       const btn = doc.createElement('button');
+      btn.id = `chat-slash-option-${idx}`;
       btn.type = 'button';
       btn.className = `chat-slash-option ${idx === slashIndex ? 'is-active' : ''}`;
       btn.setAttribute('role', 'option');
@@ -600,6 +608,12 @@ export function createEditor({
       slashBar.append(btn);
     });
     slashBar.hidden = false;
+    if (els.messageInput) {
+      els.messageInput.setAttribute?.('role', 'combobox');
+      els.messageInput.setAttribute?.('aria-expanded', 'true');
+      els.messageInput.setAttribute?.('aria-controls', slashBar.id || 'chat-slash-bar');
+      els.messageInput.setAttribute?.('aria-activedescendant', `chat-slash-option-${slashIndex}`);
+    }
   }
 
   function refreshSlashSuggestions() {
@@ -1019,6 +1033,7 @@ export function createEditor({
 
   function translate() {
     stickers.translate();
+    slashBar?.setAttribute?.('aria-label', tr('slashCommandsLabel'));
     composing = false;
     pendingBeforeInput = null;
     pendingCompositionEdit = null;

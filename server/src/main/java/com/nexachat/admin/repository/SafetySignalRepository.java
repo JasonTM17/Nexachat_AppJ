@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.UUID;
 import com.nexachat.admin.model.AlertCategory;
 import com.nexachat.admin.support.AlertScanQueue;
+import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.common.error.ApiException;
 @Repository
 public class SafetySignalRepository {
     public record Signal(String category, UUID reference) {}
@@ -76,6 +78,9 @@ public class SafetySignalRepository {
     @Transactional(readOnly = true)
     public SignalPage page(String rawCategory, Instant from, Instant to, int page, int size) {
         AlertCategory category = parseCategory(rawCategory);
+        if (from != null && to != null && from.isAfter(to)) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "from must not be after to");
+        }
         int pageNumber = Math.max(page, 0);
         int pageSize = size < 1 ? DEFAULT_PAGE_SIZE : Math.min(size, MAX_PAGE_SIZE);
         StringBuilder where = new StringBuilder();

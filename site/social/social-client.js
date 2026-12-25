@@ -99,8 +99,15 @@ function withSessionLock(callback) {
 function retryAfterHeaderSeconds(response) {
   const raw = response?.headers?.get?.('Retry-After');
   if (typeof raw !== 'string' || !raw.trim()) return null;
-  const seconds = Number(raw.trim());
-  return Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : null;
+  const trimmed = raw.trim();
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds)) {
+    return seconds > 0 ? Math.floor(seconds) : null;
+  }
+  const targetMs = Date.parse(trimmed);
+  if (!Number.isFinite(targetMs)) return null;
+  const deltaSeconds = Math.ceil((targetMs - Date.now()) / 1000);
+  return deltaSeconds > 0 ? deltaSeconds : null;
 }
 
 function apiError(response, payload) {

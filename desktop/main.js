@@ -69,9 +69,32 @@ function isOfflinePageUrl(candidate) {
 
 let unresponsivePromptOpen = false;
 let unresponsivePromptWindow = null;
+let unresponsivePromptAbort = null;
 let retryingFromOffline = false;
 let retryAttempt = 0;
-let offlineLoadPending = false;
+let offlineLoadToken = null;
+let offlineLoadSeq = 0;
+
+function isOfflineLoadPendingFor(win) {
+  return Boolean(win && offlineLoadToken && offlineLoadToken.win === win);
+}
+
+function isMainWindowMainFrame(event) {
+  if (!event || !mainWindow || mainWindow.isDestroyed()) return false;
+  const contents = mainWindow.webContents;
+  if (!contents) return false;
+  return event.sender === contents && event.senderFrame === contents.mainFrame;
+}
+
+function isTrustedAppFrame(event) {
+  if (!isMainWindowMainFrame(event)) return false;
+  return isAppShellUrl(event.senderFrame?.url, process.env, securityOptions());
+}
+
+function isTrustedOfflineFrame(event) {
+  if (!isMainWindowMainFrame(event)) return false;
+  return isOfflinePageUrl(event.senderFrame?.url);
+}
 
 function currentDisplays() {
   try {
@@ -98,6 +121,12 @@ function windowBackgroundColor() {
   const dark = preferences.theme === 'dark'
     || (preferences.theme !== 'light' && nativeTheme.shouldUseDarkColors);
   return dark ? '#151316' : '#f5f1f3';
+}
+
+function updateWindowBackgroundColor() {
+  if (mainWindow && !mainWindow.isDestroyed() && typeof mainWindow.setBackgroundColor === 'function') {
+    mainWindow.setBackgroundColor(windowBackgroundColor());
+  }
 }
 
 function captureWindowState(win) {
@@ -163,17 +192,18 @@ function activeLocale() {
   return preferences.language || app.getLocale();
 }
 
-function loadOfflinePage(query) {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
+function loadOfflinePage(query, targetWin = mainWindow) {
+  if (!targetWin || mainWindow !== targetWin || targetWin.isDestroyed()) return;
   const fullQuery = {
     ...(preferences.language ? { lang: preferences.language } : {}),
     ...(preferences.theme && preferences.theme !== 'system' ? { theme: preferences.theme } : {}),
     ...(query || {}),
   };
-  offlineLoadPending = true;
+  const token = { win: targetWin, id: ++offlineLoadSeq };
+  offlineLoadToken = token;
   let loading;
   try {
-    loading = mainWindow.loadFile(
+    loading = targetWin.loadFile(
       OFFLINE_HTML,
       Object.keys(fullQuery).length > 0 ? { query: fullQuery } : undefined,
     );
@@ -183,7 +213,9 @@ function loadOfflinePage(query) {
   void Promise.resolve(loading).catch((err) => {
     console.error('[nexachat] failed to load offline recovery page:', err);
   }).finally(() => {
-    offlineLoadPending = false;
+    if (offlineLoadToken === token) {
+      offlineLoadToken = null;
+    }
   });
 }
 
@@ -203,12 +235,12 @@ function retryMainWindow(win) {
     if (attempt !== retryAttempt) return;
     const hadRetry = retryingFromOffline;
     retryingFromOffline = false;
-    if (isQuitting || mainWindow !== win || win.isDestroyed() || offlineLoadPending) return;
+    if (isQuitting || mainWindow !== win || win.isDestroyed() || isOfflineLoadPendingFor(win)) return;
     const stillOnOfflinePage = isOfflinePageUrl(win.webContents?.getURL?.());
     // A failed retry that never committed leaves the offline page as the
     // current URL; reload it with retryFailed even when hadRetry is true.
     if (!hadRetry && stillOnOfflinePage) return;
-    loadOfflinePage({ reason: 'offline', ...(hadRetry ? { retryFailed: '1' } : {}) });
+    loadOfflinePage({ reason: 'offline', ...(hadRetry ? { retryFailed: '1' } : {}) }, win);
   });
   return true;
 }
@@ -234,12 +266,27 @@ function reloadMainWindow(win, { ignoreCache = false } = {}) {
 
 let lastUnreadBadgeCount = null;
 let lastUnreadBadgeWindow = null;
+let lastUnreadBadgeLocale = null;
+
+function formatUnreadDescription(count) {
+  if (count <= 0) return '';
+  const labels = menuLabels(activeLocale());
+  return count === 1
+    ? labels.unreadOne
+    : labels.unreadMany.replace('{count}', String(count));
+}
 
 function applyUnreadBadge(count) {
   const safeCount = parseUnreadCount(count);
-  if (safeCount === lastUnreadBadgeCount && mainWindow === lastUnreadBadgeWindow) return;
+  const locale = activeLocale();
+  if (
+    safeCount === lastUnreadBadgeCount
+    && mainWindow === lastUnreadBadgeWindow
+    && locale === lastUnreadBadgeLocale
+  ) return;
   lastUnreadBadgeCount = safeCount;
   lastUnreadBadgeWindow = mainWindow;
+  lastUnreadBadgeLocale = locale;
   if (typeof app.setBadgeCount === 'function') {
     try {
       app.setBadgeCount(safeCount);
@@ -258,7 +305,7 @@ function applyUnreadBadge(count) {
     try {
       mainWindow.setOverlayIcon(
         safeCount > 0 ? createUnreadOverlayIcon() : null,
-        safeCount > 0 ? `${safeCount}` : '',
+        formatUnreadDescription(safeCount),
       );
     } catch {
       // Ignore Windows taskbar overlay failures cleanly.
@@ -395,7 +442,9 @@ function createApplicationMenu() {
         ...(isMac
           ? [{ role: 'zoom', label: labels.zoom }]
           : [{
-              label: labels.zoom,
+              label: mainWindow && !mainWindow.isDestroyed() && mainWindow.isMaximized?.()
+                ? labels.restore
+                : labels.maximize,
               click: (_item, win) => {
                 if (win && !win.isDestroyed()) {
                   if (win.isMaximized()) win.unmaximize();
@@ -417,9 +466,7 @@ function buildTrayMenu() {
       label: labels.open,
       click: () => {
         if (mainWindow && !mainWindow.isDestroyed()) {
-          if (mainWindow.isMinimized()) mainWindow.restore();
-          mainWindow.show();
-          mainWindow.focus();
+          focusMainWindow();
         } else {
           createMainWindow();
         }
@@ -445,9 +492,7 @@ function createTray() {
     tray.setContextMenu(buildTrayMenu());
     tray.on('click', () => {
       if (mainWindow && !mainWindow.isDestroyed()) {
-        if (mainWindow.isMinimized()) mainWindow.restore();
-        if (mainWindow.isVisible()) mainWindow.focus();
-        else mainWindow.show();
+        focusMainWindow();
       } else {
         createMainWindow();
       }
@@ -459,9 +504,6 @@ function createTray() {
 
 function attachNavigationGuards(contents) {
   contents.on('will-navigate', (event, targetUrl) => {
-    if (isOfflinePageUrl(targetUrl)) {
-      return;
-    }
     const allowed = isAllowedOrigin(targetUrl, process.env, securityOptions());
     if (allowed && isAppShellUrl(targetUrl, process.env, securityOptions())) {
       return;
@@ -477,11 +519,24 @@ function attachNavigationGuards(contents) {
     }
   });
 
+  contents.on('will-frame-navigate', (event) => {
+    if (event?.isMainFrame) {
+      return;
+    }
+    const targetUrl = event?.url || '';
+    if (!isAllowedOrigin(targetUrl, process.env, securityOptions())) {
+      event.preventDefault();
+    }
+  });
+
+  contents.on('will-attach-webview', (event) => {
+    event.preventDefault();
+  });
+
   contents.on('will-redirect', (event, targetUrl, isInPlace, isMainFrame) => {
     handleWillRedirect(event, targetUrl, isInPlace, isMainFrame, {
       env: process.env,
       options: securityOptions(),
-      isOfflinePageUrl,
       openExternal: (safeExternal) => {
         void shell.openExternal(safeExternal).catch(() => {});
       },
@@ -513,7 +568,7 @@ function createMainWindow() {
   // Default-size launches (first run or corrupt state) still have to fit small
   // or heavily scaled displays, so center the default inside the work area.
   const initialBounds = restored.bounds || defaultWindowBounds(displays, primaryDisplay);
-  mainWindow = new BrowserWindow({
+  const win = new BrowserWindow({
     ...initialBounds,
     minWidth: MIN_WIDTH,
     minHeight: MIN_HEIGHT,
@@ -528,63 +583,73 @@ function createMainWindow() {
       sandbox: true,
       webSecurity: true,
       allowRunningInsecureContent: false,
+      webviewTag: false,
       spellcheck: true,
       additionalArguments: [`--nexachat-version=${app.getVersion()}`],
     },
   });
-  if (restored.maximized && typeof mainWindow.maximize === 'function') {
-    mainWindow.maximize();
+  mainWindow = win;
+  if (restored.maximized && typeof win.maximize === 'function') {
+    win.maximize();
   }
   for (const eventName of ['resize', 'move', 'maximize', 'unmaximize']) {
-    mainWindow.on(eventName, () => scheduleWindowStateSave(mainWindow));
+    win.on(eventName, () => {
+      scheduleWindowStateSave(win);
+      if (
+        process.platform !== 'darwin'
+        && mainWindow === win
+        && (eventName === 'maximize' || eventName === 'unmaximize')
+      ) {
+        createApplicationMenu();
+      }
+    });
   }
 
-  const ses = mainWindow.webContents.session;
+  const ses = win.webContents.session;
   ses.setPermissionRequestHandler((_webContents, permission, callback, details) => {
-    // Judge the origin that is actually requesting the permission
-    // (details.requestingUrl / securityOrigin), never falling back to the
-    // top-level page URL — an opaque or missing origin must fail closed.
-    const requestingUrl = resolvePermissionRequestUrl(details);
+    // Judge every origin/URL associated with the request; an opaque or
+    // disallowed value in any field must fail closed.
+    const requestingUrl = resolvePermissionRequestUrl(details, process.env, securityOptions());
     callback(isAllowedPermission(permission, requestingUrl, process.env, securityOptions()));
   });
   ses.setPermissionCheckHandler((_webContents, permission, requestingOrigin, details) => (
     isAllowedPermission(
       permission,
-      resolvePermissionCheckOrigin(requestingOrigin, details),
+      resolvePermissionCheckOrigin(requestingOrigin, details, process.env, securityOptions()),
       process.env,
       securityOptions(),
     )
   ));
 
-  mainWindow.webContents.on('did-fail-load', (_event, errorCode, _desc, validatedUrl, isMainFrame) => {
+  win.webContents.on('did-fail-load', (_event, errorCode, _desc, validatedUrl, isMainFrame) => {
     // -3 is aborted navigation (normal redirect/cancel).
     if (!isMainFrame || errorCode === -3 || isQuitting) return;
-    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (mainWindow !== win || win.isDestroyed()) return;
     // A failure event without a URL used to leave a blank window; fall back to
     // the committed URL and recover unless that page is already the offline one.
-    const failedUrl = validatedUrl || mainWindow.webContents.getURL() || '';
+    const failedUrl = validatedUrl || win.webContents.getURL() || '';
     if (isOfflinePageUrl(failedUrl)) return;
     const query = retryingFromOffline
       ? { reason: 'offline', retryFailed: '1' }
       : { reason: 'offline' };
     retryingFromOffline = false;
-    if (!offlineLoadPending) {
-      loadOfflinePage(query);
+    if (!isOfflineLoadPendingFor(win)) {
+      loadOfflinePage(query, win);
     }
   });
 
-  mainWindow.webContents.on('did-finish-load', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    if (!isOfflinePageUrl(mainWindow.webContents.getURL())) {
+  win.webContents.on('did-finish-load', () => {
+    if (mainWindow !== win || win.isDestroyed()) return;
+    if (!isOfflinePageUrl(win.webContents.getURL())) {
       retryingFromOffline = false;
     }
   });
 
   // Electron has no default context menu; provide native cut/copy/paste, link
   // actions and spellcheck suggestions for text fields, messages and selections.
-  mainWindow.webContents.on('context-menu', (_event, params) => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    const template = buildContextMenuTemplate(params || {}, menuLabels(activeLocale()), mainWindow.webContents, {
+  win.webContents.on('context-menu', (_event, params) => {
+    if (mainWindow !== win || win.isDestroyed()) return;
+    const template = buildContextMenuTemplate(params || {}, menuLabels(activeLocale()), win.webContents, {
       openExternal: (url) => {
         void shell.openExternal(url).catch(() => {});
       },
@@ -597,26 +662,36 @@ function createMainWindow() {
       },
     });
     if (template.length === 0) return;
-    Menu.buildFromTemplate(template).popup({ window: mainWindow });
+    Menu.buildFromTemplate(template).popup({ window: win });
   });
 
   // A crashed or killed renderer would otherwise leave a blank window. Route every
   // unexpected renderer failure to the same recovery page used for network errors.
-  mainWindow.webContents.on('render-process-gone', (_event, details) => {
-    if (isQuitting || offlineLoadPending) return;
+  win.webContents.on('render-process-gone', (_event, details) => {
+    if (isQuitting || mainWindow !== win || isOfflineLoadPendingFor(win)) return;
     if (details && details.reason === 'clean-exit') return;
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    if (isOfflinePageUrl(mainWindow.webContents.getURL())) return;
+    if (win.isDestroyed()) return;
+    if (isOfflinePageUrl(win.webContents.getURL())) return;
     console.error(`[nexachat] renderer gone (${(details && details.reason) || 'unknown'})`);
-    loadOfflinePage({ reason: 'crash' });
+    loadOfflinePage({ reason: 'crash' }, win);
   });
 
-  mainWindow.on('unresponsive', () => {
-    if (isQuitting || !mainWindow || mainWindow.isDestroyed() || unresponsivePromptOpen) return;
-    const win = mainWindow;
+  win.on('unresponsive', () => {
+    if (isQuitting || mainWindow !== win || win.isDestroyed() || unresponsivePromptOpen) return;
     const labels = menuLabels(activeLocale());
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const abortPrompt = () => {
+      if (controller && !controller.signal.aborted) {
+        controller.abort();
+      }
+    };
+    const onResponsive = () => abortPrompt();
+    if (controller) {
+      win.once('responsive', onResponsive);
+    }
     unresponsivePromptOpen = true;
     unresponsivePromptWindow = win;
+    unresponsivePromptAbort = abortPrompt;
     let prompt;
     try {
       prompt = dialog.showMessageBox(win, {
@@ -626,15 +701,18 @@ function createMainWindow() {
         cancelId: 2,
         title: labels.unresponsiveTitle,
         message: labels.unresponsiveMessage,
+        ...(controller ? { signal: controller.signal } : {}),
       });
     } catch {
+      if (controller) win.removeListener?.('responsive', onResponsive);
       unresponsivePromptOpen = false;
       unresponsivePromptWindow = null;
+      unresponsivePromptAbort = null;
       return;
     }
     void Promise.resolve(prompt).then(({ response } = {}) => {
-      // Ignore a dialog that resolves after its window closed or was replaced.
-      if (mainWindow !== win || win.isDestroyed()) return;
+      // Ignore a dialog that resolves after recovery, close, or window replacement.
+      if (controller?.signal.aborted || mainWindow !== win || win.isDestroyed()) return;
       if (response === 1) {
         isQuitting = true;
         app.quit();
@@ -642,37 +720,54 @@ function createMainWindow() {
         reloadMainWindow(win);
       }
     }).catch(() => {}).finally(() => {
+      if (controller) win.removeListener?.('responsive', onResponsive);
       if (unresponsivePromptWindow === win) {
         unresponsivePromptOpen = false;
         unresponsivePromptWindow = null;
+        unresponsivePromptAbort = null;
       }
     });
   });
 
-  mainWindow.on('close', (event) => {
+  win.on('close', (event) => {
     cancelWindowStateSave();
-    persistWindowState(mainWindow);
+    persistWindowState(win);
     if (process.platform === 'darwin' && !isQuitting) {
       event.preventDefault();
-      mainWindow.hide();
+      win.hide();
     }
   });
 
-  mainWindow.on('closed', () => {
+  win.on('closed', () => {
     cancelWindowStateSave();
-    retryingFromOffline = false;
-    retryAttempt += 1;
-    if (unresponsivePromptWindow === mainWindow) {
+    if (offlineLoadToken?.win === win) {
+      offlineLoadToken = null;
+    }
+    if (unresponsivePromptWindow === win) {
+      unresponsivePromptAbort?.();
       unresponsivePromptOpen = false;
       unresponsivePromptWindow = null;
+      unresponsivePromptAbort = null;
     }
-    mainWindow = null;
+    if (mainWindow === win) {
+      retryingFromOffline = false;
+      retryAttempt += 1;
+      mainWindow = null;
+    }
   });
 
-  void mainWindow.loadURL(startUrl).catch(() => {
-    if (isQuitting || !mainWindow || mainWindow.isDestroyed()) return;
-    if (!offlineLoadPending && !isOfflinePageUrl(mainWindow.webContents.getURL())) {
-      loadOfflinePage({ reason: 'offline' });
+  const initialAttempt = retryAttempt;
+  let initialLoad;
+  try {
+    initialLoad = win.loadURL(startUrl);
+  } catch (err) {
+    initialLoad = Promise.reject(err);
+  }
+  void Promise.resolve(initialLoad).catch(() => {
+    if (initialAttempt !== retryAttempt) return;
+    if (isQuitting || mainWindow !== win || win.isDestroyed()) return;
+    if (!isOfflineLoadPendingFor(win) && !isOfflinePageUrl(win.webContents.getURL())) {
+      loadOfflinePage({ reason: 'offline' }, win);
     }
   });
 }
@@ -689,16 +784,20 @@ if (!singleLock) {
   });
 
   app.on('child-process-gone', (_event, details) => {
-    if (isQuitting || offlineLoadPending) return;
+    if (isQuitting || isOfflineLoadPendingFor(mainWindow)) return;
     if (!details || details.reason === 'clean-exit' || details.type === 'Utility' || details.type === 'GPU') return;
     if (!mainWindow || mainWindow.isDestroyed()) return;
     if (isOfflinePageUrl(mainWindow.webContents.getURL())) return;
     console.error(`[nexachat] child process gone (${details.type || 'unknown'}:${details.reason || 'unknown'})`);
-    loadOfflinePage({ reason: 'crash' });
+    loadOfflinePage({ reason: 'crash' }, mainWindow);
   });
 
   app.on('second-instance', () => {
-    focusMainWindow();
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      focusMainWindow();
+    } else {
+      createMainWindow();
+    }
   });
 
   app.on('before-quit', () => {
@@ -709,6 +808,13 @@ if (!singleLock) {
   app.whenReady().then(() => {
     preferences = loadPreferences({ app, fs });
     createApplicationMenu();
+    if (typeof nativeTheme?.on === 'function') {
+      nativeTheme.on('updated', () => {
+        if (!preferences.theme || preferences.theme === 'system') {
+          updateWindowBackgroundColor();
+        }
+      });
+    }
     googleOAuth = createDesktopGoogleOAuthManager({
       openExternal: (targetUrl) => {
         const safeUrl = sanitizeExternalUrl(targetUrl);
@@ -717,21 +823,24 @@ if (!singleLock) {
         }
         return shell.openExternal(safeUrl);
       },
-      isAllowedRedirectUri: (redirectUri) => isAllowedOrigin(redirectUri, process.env, securityOptions()),
+      isAllowedRedirectUri: (redirectUri) => isAppShellUrl(redirectUri, process.env, securityOptions()),
       getLocale: () => activeLocale(),
       onFocusWindow: focusMainWindow,
     });
     ipcMain.on('nexachat:unread', (event, count) => {
-      if (!isAllowedOrigin(event.senderFrame?.url, process.env, securityOptions())) return;
+      if (!isTrustedAppFrame(event)) return;
       applyUnreadBadge(count);
     });
     ipcMain.on('nexachat:language', (event, value) => {
-      if (!isAllowedOrigin(event.senderFrame?.url, process.env, securityOptions())) return;
+      if (!isTrustedAppFrame(event)) return;
       const language = normalizeLanguage(value);
       if (!language || language === preferences.language) return;
       preferences = { ...preferences, language };
       savePreferences({ app, fs, preferences });
       createApplicationMenu();
+      if (lastUnreadBadgeCount !== null && lastUnreadBadgeCount > 0) {
+        applyUnreadBadge(lastUnreadBadgeCount);
+      }
       if (tray && !tray.isDestroyed?.()) {
         try {
           tray.setContextMenu?.(buildTrayMenu());
@@ -741,24 +850,28 @@ if (!singleLock) {
       }
     });
     ipcMain.on('nexachat:theme', (event, value) => {
-      if (!isAllowedOrigin(event.senderFrame?.url, process.env, securityOptions())) return;
-      const theme = normalizeTheme(value);
-      if (!theme || theme === preferences.theme) return;
+      if (!isTrustedAppFrame(event)) return;
+      const normalized = normalizeTheme(value);
+      if (!normalized) return;
+      const theme = normalized === 'system' ? null : normalized;
+      if (theme === preferences.theme) return;
       preferences = { ...preferences, theme };
       savePreferences({ app, fs, preferences });
-      if (mainWindow && !mainWindow.isDestroyed() && typeof mainWindow.setBackgroundColor === 'function') {
-        mainWindow.setBackgroundColor(windowBackgroundColor());
-      }
+      updateWindowBackgroundColor();
     });
     ipcMain.handle('nexachat:open-external', async (event, targetUrl) => {
-      if (!isAllowedOrigin(event.senderFrame?.url, process.env, securityOptions())) return false;
+      if (!isTrustedAppFrame(event)) return false;
       const safeUrl = sanitizeExternalUrl(targetUrl);
       if (!safeUrl) return false;
-      await shell.openExternal(safeUrl);
-      return true;
+      try {
+        await shell.openExternal(safeUrl);
+        return true;
+      } catch {
+        return false;
+      }
     });
     ipcMain.handle('nexachat:google-oauth', async (event, params) => {
-      if (!isAllowedOrigin(event.senderFrame?.url, process.env, securityOptions())) {
+      if (!isTrustedAppFrame(event)) {
         return { ok: false, errorCode: 'GOOGLE_UNAVAILABLE' };
       }
       try {
@@ -769,15 +882,13 @@ if (!singleLock) {
       }
     });
     ipcMain.handle('nexachat:google-oauth-cancel', async (event) => {
-      if (!isAllowedOrigin(event.senderFrame?.url, process.env, securityOptions())) {
+      if (!isTrustedAppFrame(event)) {
         return false;
       }
       return Boolean(googleOAuth?.cancelActive('GOOGLE_CANCELLED'));
     });
     ipcMain.on('nexachat:retry-online', (event) => {
-      const senderUrl = String(event.senderFrame?.url || '');
-      const fromOffline = isOfflinePageUrl(senderUrl);
-      if (!fromOffline && !isAllowedOrigin(senderUrl, process.env, securityOptions())) return;
+      if (!isTrustedOfflineFrame(event)) return;
       if (isQuitting) return;
       retryMainWindow(mainWindow);
     });

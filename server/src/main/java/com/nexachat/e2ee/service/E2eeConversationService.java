@@ -173,7 +173,16 @@ public class E2eeConversationService {
 
     @Transactional
     public ConversationE2eeStateResponse setEnabled(UUID userId, UUID conversationId, boolean enabled) {
-        userRepository.lockForKeyShareSorted(List.of(userId));
+        // Pre-read participant ids and lock ALL participant user rows in canonical
+        // UUID order before locking the conversation (users -> conversations).
+        java.util.Set<UUID> participantIds = new java.util.TreeSet<>(
+                java.util.Comparator.comparing(UUID::toString));
+        participantIds.add(userId);
+        List<UUID> preReadMembers = memberRepository.findMemberUserIds(conversationId);
+        if (preReadMembers != null) {
+            participantIds.addAll(preReadMembers);
+        }
+        userRepository.lockForKeyShareSorted(List.copyOf(participantIds));
         Conversation conversation = conversationRepository.findByIdForUpdate(conversationId)
                 .orElseThrow(() -> ApiException.of(
                         ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found"));

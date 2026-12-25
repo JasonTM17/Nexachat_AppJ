@@ -441,7 +441,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         } else if (savedInstanceState != null) {
             String citationId = savedInstanceState.getString(SAVED_CITATION_ID);
             if (citationId != null) {
-                viewModel.jumpToCitation(citationId, savedInstanceState.getLong(SAVED_CITATION_SEQ));
+                Long citationSeq = savedInstanceState.containsKey(SAVED_CITATION_SEQ)
+                        ? savedInstanceState.getLong(SAVED_CITATION_SEQ)
+                        : null;
+                viewModel.jumpToCitation(citationId, citationSeq);
             }
         }
         // One-shot navigation from the selected chat in unified search.
@@ -1811,9 +1814,12 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         String accountId = chatAccountId();
         ConversationSummary row = currentConversation();
         if (accountId == null || row == null) return;
+        String displayName = row.getDisplayName() == null || row.getDisplayName().isBlank()
+                ? getString(R.string.chat_title)
+                : row.getDisplayName();
         dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.chat_remove_local)
-                .setMessage(getString(R.string.chat_remove_local_detail, row.getDisplayName()))
+                .setMessage(getString(R.string.chat_remove_local_detail, displayName))
                 .setNegativeButton(R.string.action_cancel, null)
                 .setPositiveButton(R.string.chat_remove_confirm, (dialog, which) -> {
                     if (binding == null || !accountId.equals(chatAccountId())) return;
@@ -2435,6 +2441,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         if (state != null) observeIncomingPhotos(state);
         if (!conversationId.isBlank()) {
             foregroundConversationTracker.onConversationResumed(conversationId);
+            viewModel.onHostResumed();
             com.nexachat.call.service.CallNotifications.clearMissed(requireContext(), conversationId);
         }
         if (streakRequested && streakViewModel != null) {
@@ -2477,10 +2484,17 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             e2eePolicySub = null;
         }
         foregroundConversationTracker.onConversationPaused(conversationId);
+        if (streakRefresh != null && binding != null) binding.getRoot().removeCallbacks(streakRefresh);
+        streakRefresh = null;
         if (viewModel != null) viewModel.flushComposerDraft();
         if (streakViewModel != null) streakViewModel.onScreenHidden();
         if (groupPhotos != null) groupPhotos.onHidden();
         super.onPause();
+    }
+
+    @Override public void onStop() {
+        if (viewModel != null) viewModel.onHostStopped();
+        super.onStop();
     }
 
     @Override public void onDestroyView() {

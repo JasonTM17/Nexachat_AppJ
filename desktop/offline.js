@@ -26,6 +26,7 @@ const copy = {
 };
 
 const RETRY_TIMEOUT_MS = 8000;
+const ONLINE_RETRY_DEBOUNCE_MS = 1500;
 const search = window.location?.search || '';
 const languageFromQuery = /[?&]lang=(vi|en)(?:&|$)/i.exec(search)?.[1]?.toLowerCase() || null;
 const themeFromQuery = /[?&]theme=(light|dark)(?:&|$)/i.exec(search)?.[1]?.toLowerCase() || null;
@@ -33,18 +34,20 @@ if (themeFromQuery) {
   document.documentElement.dataset.theme = themeFromQuery;
 }
 const language = languageFromQuery
-  || (navigator.language.toLowerCase().split('-')[0] === 'vi' ? 'vi' : 'en');
+  || (String(navigator?.language || '').toLowerCase().split('-')[0] === 'vi' ? 'vi' : 'en');
 const isCrash = /[?&]reason=crash(?:&|$)/.test(search);
 const retryFailed = /[?&]retryFailed=1(?:&|$)/.test(search);
 const retryButton = document.getElementById('retry-btn');
 const status = document.getElementById('offline-status');
 let retryTimer = null;
+let onlineRetryTimer = null;
 let retryPending = false;
 let navigationPending = false;
 
 document.documentElement.lang = language;
 const heading = isCrash ? copy[language].crashHeading : copy[language].heading;
-document.getElementById('offline-heading').textContent = heading;
+const headingElement = document.getElementById('offline-heading');
+headingElement.textContent = heading;
 document.title = `${heading} · NexaChat`;
 document.getElementById('offline-instruction').textContent = isCrash
   ? copy[language].crashInstruction
@@ -56,11 +59,13 @@ if (webLink) webLink.textContent = copy[language].webLink;
 if (downloadLink) downloadLink.textContent = copy[language].downloadLink;
 if (retryFailed && status) {
   status.textContent = copy[language].stillOffline;
+  if (headingElement && typeof headingElement.setAttribute === 'function') {
+    headingElement.setAttribute('aria-describedby', 'offline-instruction offline-status');
+  }
 }
 
 // Move focus to the recovery heading on load so assistive technology announces
 // the failure and keyboard users can Tab straight to Retry.
-const headingElement = document.getElementById('offline-heading');
 if (headingElement && typeof headingElement.focus === 'function') {
   try {
     headingElement.focus({ preventScroll: true });
@@ -81,7 +86,14 @@ function clearRetryTimer() {
   retryTimer = null;
 }
 
+function clearOnlineRetryTimer() {
+  if (onlineRetryTimer === null) return;
+  if (typeof clearTimeout === 'function') clearTimeout(onlineRetryTimer);
+  onlineRetryTimer = null;
+}
+
 function markNavigationPending() {
+  clearOnlineRetryTimer();
   if (!retryPending) return;
   navigationPending = true;
   clearRetryTimer();
@@ -94,6 +106,8 @@ if (typeof window.addEventListener === 'function') {
     // Restoring this page from the back/forward cache must not leave Retry
     // stuck busy from a previous attempt.
     if (!event?.persisted || !retryPending) return;
+    clearRetryTimer();
+    clearOnlineRetryTimer();
     setRetryBusy(false);
     navigationPending = false;
     if (status) status.textContent = '';
@@ -112,6 +126,7 @@ function handleRetryTimeout() {
 }
 
 function triggerRetry() {
+  clearOnlineRetryTimer();
   if (retryPending) return;
   setRetryBusy(true);
   navigationPending = false;
@@ -134,7 +149,21 @@ function triggerRetry() {
   window.location.href = 'https://nexachat.io.vn/social/';
 }
 
+function scheduleOnlineRetry() {
+  if (retryPending || navigationPending) return;
+  clearOnlineRetryTimer();
+  if (typeof setTimeout === 'function') {
+    onlineRetryTimer = setTimeout(() => {
+      onlineRetryTimer = null;
+      triggerRetry();
+    }, ONLINE_RETRY_DEBOUNCE_MS);
+    return;
+  }
+  triggerRetry();
+}
+
 retryButton.addEventListener('click', triggerRetry);
 if (typeof window.addEventListener === 'function') {
-  window.addEventListener('online', triggerRetry);
+  window.addEventListener('online', scheduleOnlineRetry);
+  window.addEventListener('offline', clearOnlineRetryTimer);
 }

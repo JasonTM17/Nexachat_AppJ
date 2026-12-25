@@ -668,4 +668,52 @@ describe('FeedPage workflow', () => {
     await waitFor(() => expect(screen.queryByText('1 selected')).toBeNull());
     expect(screen.getByRole('checkbox', { name: 'Select all' })).not.toBeChecked();
   });
+
+  it('keeps FeedPage assignment dialog open on non-conflict errors and ignores stale ReportCasePanel addNote results', async () => {
+    const user = userEvent.setup();
+    const r1 = feedReport({ id: '11111111-1111-4111-8111-111111111111', assignmentRevision: 0 });
+    const r2 = feedReport({ id: '22222222-2222-4222-8222-222222222222', authorName: 'Binh' });
+    let resolveNote!: () => void;
+    let r2TimelineCalls = 0;
+    apiMock.mockImplementation((path: string, opts?: { method?: string }) => {
+      const me = meRoute(adminMe)(path);
+      if (me) return me;
+      if (path === '/api/v1/admin/feed/assignees') return Promise.resolve([mod2]);
+      if (path.startsWith('/api/v1/admin/feed/reports?')) return Promise.resolve(feedPage([r1, r2]));
+      if (path.endsWith('/assignment') && opts?.method === 'PATCH') {
+        return Promise.reject(new ApiException(500, 'INTERNAL', 'boom'));
+      }
+      if (path.endsWith('/timeline')) {
+        if (path.includes(r2.id)) r2TimelineCalls += 1;
+        return Promise.resolve({ events: [], notes: [] });
+      }
+      if (path.endsWith('/notes') && opts?.method === 'POST') {
+        return new Promise<void>((resolve) => { resolveNote = resolve; });
+      }
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
+    });
+    renderWith(<FeedPage />, '/feed');
+    await screen.findByText('Binh');
+
+    const r1Row = document.querySelector(`[data-report-id="${r1.id}"]`) as HTMLElement;
+    await user.click(within(r1Row).getByRole('button', { name: 'Assign report' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Assign report' });
+    await user.selectOptions(within(dialog).getByLabelText('Assignee'), mod2.userId);
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('NexaChat could not complete the request.');
+    expect(screen.getByRole('alertdialog', { name: 'Assign report' })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    await user.click(within(r1Row).getByRole('button', { name: 'Case' }));
+    await user.type(await screen.findByLabelText('Add a note'), 'first report note');
+    await user.click(screen.getByRole('button', { name: 'Add note' }));
+    await waitFor(() => expect(resolveNote).toBeTypeOf('function'));
+
+    const r2Row = document.querySelector(`[data-report-id="${r2.id}"]`) as HTMLElement;
+    await user.click(within(r2Row).getByRole('button', { name: 'Case' }));
+    await waitFor(() => expect(r2TimelineCalls).toBe(1));
+    resolveNote();
+    await Promise.resolve();
+    expect(r2TimelineCalls).toBe(1);
+  });
 });

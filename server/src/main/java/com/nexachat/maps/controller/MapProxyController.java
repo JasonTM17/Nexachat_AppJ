@@ -46,7 +46,11 @@ public class MapProxyController {
                                        @PathVariable int x,
                                        @PathVariable int y) {
         if (!props.enabled()) return ResponseEntity.notFound().build();
-        UUID userId = admit(principal, "tiles", props.tileRatePerMinute());
+        requireUserId(principal);
+        if (!MapProxyService.isValidTile(z, x, y)) {
+            return ResponseEntity.badRequest().build();
+        }
+        admit(principal, "tiles", props.tileRatePerMinute());
         try {
             byte[] png = service.fetchTile(z, x, y);
             return ResponseEntity.ok()
@@ -63,6 +67,10 @@ public class MapProxyController {
                                     @RequestParam String q,
                                     @RequestParam(required = false) Integer limit) {
         if (!props.enabled()) return ResponseEntity.notFound().build();
+        requireUserId(principal);
+        if (!MapProxyService.isValidSearchQuery(q)) {
+            return ResponseEntity.badRequest().build();
+        }
         admit(principal, "search", props.geoRatePerMinute());
         try {
             List<Map<String, Object>> results = service.search(q, limit);
@@ -77,6 +85,10 @@ public class MapProxyController {
                                      @RequestParam double lat,
                                      @RequestParam double lon) {
         if (!props.enabled()) return ResponseEntity.notFound().build();
+        requireUserId(principal);
+        if (!MapProxyService.isValidCoordinate(lat, lon)) {
+            return ResponseEntity.badRequest().build();
+        }
         admit(principal, "reverse", props.geoRatePerMinute());
         try {
             return noStore(Map.of("address", service.reverse(lat, lon)));

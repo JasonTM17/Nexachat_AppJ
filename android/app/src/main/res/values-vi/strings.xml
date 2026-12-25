@@ -114,6 +114,7 @@
     <string name="archive_media_description">%1$s, từ %2$s, %3$s</string>
     <string name="archive_link_unsafe">Chỉ mở được liên kết HTTPS an toàn</string>
     <string name="archive_open_failed">Không mở được nội dung này</string>
+    <string name="archive_downloading">Đang tải tệp…</string>
     <string name="inbox_preview_photo">Ảnh</string>
     <string name="inbox_preview_voice">Tin nhắn thoại</string>
     <string name="inbox_preview_file">Tệp</string>
@@ -1085,6 +1086,7 @@
     <string name="notification_health_battery">Tối ưu pin chạy nền: %1$s</string>
     <string name="notification_health_channels">Kênh tin nhắn &amp; cuộc gọi: %1$s</string>
     <string name="notification_health_open_settings">Cài đặt hệ thống</string>
+    <string name="inbox_notifications_off_message">Thông báo đang tắt. Hãy bật để nhận thông báo tin nhắn mới.</string>
     <string name="notification_fullscreen_prompt_title">Cho phép báo cuộc gọi toàn màn hình</string>
     <string name="notification_fullscreen_prompt_message">Để hiện cuộc gọi đến trên màn hình khóa khi NexaChat đã đóng, hãy cho phép thông báo toàn màn hình trong Cài đặt hệ thống.</string>
     <string name="notification_fullscreen_prompt_open">Mở cài đặt</string>

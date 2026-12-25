@@ -248,6 +248,11 @@ public class CallService {
         if (!current.calleeId().equals(actorId) || current.state() != CallState.RINGING) {
             throw CallException.invalidState();
         }
+        // Lock both participant user rows in canonical UUID order before checking
+        // group-call leases or blocks, matching invite() and GroupCallController.join().
+        List<UUID> orderedParticipants = Stream.of(current.callerId(), current.calleeId())
+                .distinct().sorted().toList();
+        userRepository.lockForNoKeyUpdateSorted(orderedParticipants);
         if (blockRepository.existsBetweenEitherDirection(current.callerId(), current.calleeId())) {
             registry.terminateBlocked(signal.callId(), conversationId, actorId, registry.now())
                     .ifPresent(transition -> {

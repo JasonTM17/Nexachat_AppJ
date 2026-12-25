@@ -7,6 +7,7 @@ import {
   isRecord,
   malformedResponse,
 } from '../lib/shape';
+import { UUID_RE } from '../lib/url-state';
 import { Chip, Empty, ErrorBlock, Loading, fmtClock, fmtTime } from './ui';
 
 type ActivityKind = 'POST' | 'COMMENT' | 'MESSAGE' | 'FRIEND_REQUEST' | 'REPORT' | 'SAFETY_SIGNAL';
@@ -34,7 +35,6 @@ const KINDS: KindFilter[] = [
   'SAFETY_SIGNAL',
 ];
 const PAGE_SIZE = 25;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const KIND_KEYS: Record<KindFilter, StringKey> = {
   ALL: 'activity.kind.ALL',

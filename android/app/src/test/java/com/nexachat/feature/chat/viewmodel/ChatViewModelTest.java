@@ -813,6 +813,19 @@ public final class ChatViewModelTest {
     }
 
     @Test
+    public void incomingMessageWhileHostStoppedStaysUnreadUntilResumed() {
+        viewModel.onHostStopped();
+        Mockito.clearInvocations(messageRepository);
+
+        messagesFlow.onNext(List.of(message("m-bg", 11L, false)));
+        verify(messageRepository, never()).sendRead(CONVERSATION_ID, 11L);
+
+        viewModel.onHostResumed();
+        verify(messageRepository).resumeConversation(CONVERSATION_ID);
+        verify(messageRepository).sendRead(CONVERSATION_ID, 11L);
+    }
+
+    @Test
     public void observesMappedMessageHistoryOnlyOnceForUiAndReadMarking() {
         verify(messageRepository, times(1)).messagesFlow(CONVERSATION_ID);
     }
@@ -2358,5 +2371,91 @@ public final class ChatViewModelTest {
         order.verify(trustStore).state("me-1", CONVERSATION_ID);
         assertEquals(ChatViewModel.KeysetPause.CHANGED,
                 vm.getUiState().getValue().getKeysetPause());
+    }
+
+    @Test
+    public void sendCompletionDoesNotClearPersistedDraftWhenUserTypedNewText() {
+        ComposerDraftRepository drafts = Mockito.mock(ComposerDraftRepository.class);
+        when(drafts.load(anyString())).thenReturn(Maybe.empty());
+        when(drafts.save(anyString(), any())).thenReturn(Completable.complete());
+        when(drafts.clear(anyString())).thenReturn(Completable.complete());
+        CompletableSubject sendGate = CompletableSubject.create();
+        when(messageRepository.send(anyString(), eq("first message"), any(), anyString(), any()))
+                .thenReturn(sendGate);
+        ChatViewModel vm = new ChatViewModel(
+                new SavedStateHandle(Map.of("conversationId", CONVERSATION_ID)),
+                messageRepository, conversationRepository, attachmentRepository,
+                session, tokenStore, null, null, null, null, null, drafts);
+        viewModelStore.put("chat-" + (++viewModelCount), vm);
+
+        vm.onComposerDraftChange(MentionDraft.empty("first message"));
+        vm.send();
+        vm.onComposerDraftChange(MentionDraft.empty("next draft"));
+        sendGate.onComplete();
+
+        verify(drafts, never()).clear(CONVERSATION_ID);
+        assertEquals("next draft", vm.getUiState().getValue().getInput());
+    }
+
+    @Test
+    public void staleAiOptOutLoadDoesNotOverwriteInFlightOrCompletedSave() {
+        SingleSubject<Result<Boolean>> getSubject = SingleSubject.create();
+        SingleSubject<Result<Boolean>> setSubject = SingleSubject.create();
+        when(conversationRepository.getAiOptOut(CONVERSATION_ID)).thenReturn(getSubject);
+        when(conversationRepository.setAiOptOut(CONVERSATION_ID, true)).thenReturn(setSubject);
+
+        viewModel.loadAiOptOut();
+        viewModel.setAiOptOut(true);
+
+        // Even if the stale GET completes before or after save, it must not overwrite optOut/error.
+        getSubject.onSuccess(new Result.Success<>(Boolean.FALSE));
+        ChatViewModel.AiOptOutState saving = viewModel.getAiOptOutState().getValue();
+        assertTrue(saving.isSaving());
+        assertFalse(saving.isLoading());
+        assertTrue(saving.getOptOut());
+
+        setSubject.onSuccess(new Result.Success<>(Boolean.TRUE));
+        ChatViewModel.AiOptOutState done = viewModel.getAiOptOutState().getValue();
+        assertFalse(done.isSaving());
+        assertTrue(done.getOptOut());
+        assertNull(done.getError());
+    }
+
+    @Test
+    public void withMessagesIncludesOnlySendingAndFailedInPendingList() {
+        ChatMessage sending = messageWithStatus("m-sending", DeliveryStatus.SENDING);
+        ChatMessage failed = messageWithStatus("m-failed", DeliveryStatus.FAILED);
+        ChatMessage sent = messageWithStatus("m-sent", DeliveryStatus.SENT);
+        ChatMessage delivered = messageWithStatus("m-delivered", DeliveryStatus.DELIVERED);
+        ChatMessage read = messageWithStatus("m-read", DeliveryStatus.READ);
+
+        messagesFlow.onNext(List.of(sending, failed, sent, delivered, read));
+
+        List<ChatMessage> pending = viewModel.getUiState().getValue().getSending();
+        assertEquals(List.of("m-sending", "m-failed"),
+                pending.stream().map(ChatMessage::getId).toList());
+    }
+
+    @Test
+    public void backgroundedChatClosesConversationAndResumeReopensIt() {
+        Mockito.clearInvocations(messageRepository);
+
+        viewModel.onHostStopped();
+        verify(messageRepository).closeConversation(CONVERSATION_ID);
+
+        viewModel.onHostResumed();
+        verify(messageRepository).resumeConversation(CONVERSATION_ID);
+        verify(messageRepository, times(1)).openConversation(CONVERSATION_ID);
+
+        viewModel.onHostResumed();
+        verify(messageRepository, times(1)).resumeConversation(CONVERSATION_ID);
+        verify(messageRepository, times(1)).openConversation(CONVERSATION_ID);
+    }
+
+    private static ChatMessage messageWithStatus(String id, DeliveryStatus status) {
+        return new ChatMessage(
+                id, CONVERSATION_ID, 1L, "me-1", "Me", MessageDto.TYPE_TEXT, "hi",
+                null, null, null, 1_700_000_000_000L, null, status, true,
+                List.of(), List.of(), null, null);
     }
 }

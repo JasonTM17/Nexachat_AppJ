@@ -329,19 +329,30 @@ public class GoogleHttpFcmGatewayTest {
     }
 
     @Test
-    public void tokenEndpointFailureReturnsFailure() throws Exception {
+    public void tokenEndpointFailureReturnsFailureAfterBoundedRetries() throws Exception {
         servers.setTokenStatus(500);
-        GoogleHttpFcmGateway freshGateway = newGateway(properties);
-        gateway = freshGateway;
+        gateway = newGateway(properties);
 
         PushResult result = send(DEVICE_TOKEN);
 
         assertThat(result.success()).isFalse();
         assertThat(result.errorCode()).isEqualTo("TOKEN_UNAVAILABLE");
+        assertThat(servers.tokenRequestBodies()).hasSize(3);
     }
 
     @Test
-    public void malformedTokenResponseReturnsFailure() throws Exception {
+    public void tokenEndpointTransientFailureIsRetriedWithinBounds() throws Exception {
+        servers.setTokenFailures(1);
+
+        PushResult result = send(DEVICE_TOKEN);
+
+        assertThat(result.success()).isTrue();
+        assertThat(servers.tokenRequestBodies()).hasSize(2);
+        assertThat(servers.fcmRequests()).hasSize(1);
+    }
+
+    @Test
+    public void malformedTokenResponseReturnsFailureWithoutRetry() throws Exception {
         servers.setTokenSuccessBody("not-json");
         gateway = newGateway(properties);
 
@@ -349,6 +360,21 @@ public class GoogleHttpFcmGatewayTest {
 
         assertThat(result.success()).isFalse();
         assertThat(result.errorCode()).isEqualTo("TOKEN_UNAVAILABLE");
+        assertThat(servers.tokenRequestBodies()).hasSize(1);
+    }
+
+    @Test
+    public void tokenRefreshAfter401RetriesTransientRefreshFailure() throws Exception {
+        servers.setUnauthorizedResponses(1);
+        servers.setTokenFailuresAfter(1, 1);
+
+        PushResult result = send(DEVICE_TOKEN);
+
+        assertThat(result.success()).isTrue();
+        assertThat(servers.tokenRequestBodies()).hasSize(3);
+        assertThat(servers.fcmRequests()).hasSize(2);
+        assertThat(servers.fcmRequests().get(1).authorization())
+                .isEqualTo("Bearer test-access-token-2");
     }
 
     @Test

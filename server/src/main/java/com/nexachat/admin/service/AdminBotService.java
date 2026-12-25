@@ -192,19 +192,7 @@ public class AdminBotService {
                 FROM bots b
                 JOIN users u ON u.id = b.id
                 LEFT JOIN users o ON o.id = b.owner_id
-                LEFT JOIN users adm ON adm.id = b.admin_disabled_by
                 LEFT JOIN bot_dispatch_config d ON d.bot_id = b.id
-                LEFT JOIN LATERAL (
-                    SELECT count(*) FILTER (
-                               WHERE u.state IN ('READY', 'CLAIMED') AND u.expires_at > now()
-                           ) AS pending_count,
-                           count(*) FILTER (
-                               WHERE u.state = 'CLAIMED' AND u.expires_at > now()
-                                 AND u.lease_until > now()
-                           ) AS in_flight_count
-                    FROM bot_updates u
-                    WHERE u.bot_id = b.id
-                ) up ON TRUE
                 """;
         Long counted = jdbc.queryForObject(
                 "SELECT count(*) " + from + where, Long.class, args.toArray());
@@ -492,7 +480,7 @@ public class AdminBotService {
         return clean;
     }
 
-    private static String requireReason(String raw) {
+    public static String requireReason(String raw) {
         if (raw == null) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "A reason between 1 and 500 characters is required");

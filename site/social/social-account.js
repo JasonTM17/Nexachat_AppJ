@@ -127,6 +127,7 @@ const ACCOUNT_TEXT = {
     loadingProfile: 'Loading account profile…',
     loadingLinks: 'Loading Google connection…', failedLinks: 'Could not load Google connection.',
     retryProfile: 'Retry',
+    dialogRetryBtn: 'Retry',
     profileLoadError: 'Could not load your account profile.',
     profileSection: 'Public profile',
     profileNameLabel: 'Display name',
@@ -670,8 +671,12 @@ export function initSocialAccount({
         return;
       }
       if (!requiresPassword && !(error instanceof SocialApiError)) {
-        const key = error?.message === 'GOOGLE_POPUP_BLOCKED' ? 'errGooglePopupBlocked' : 'errGoogleFailed';
-        setMsg(els.emailStatus, key);
+        const key = error?.message === 'GOOGLE_POPUP_BLOCKED'
+          ? 'errGooglePopupBlocked'
+          : error?.message === 'GOOGLE_CANCELLED'
+            ? 'errGoogleCancelled'
+            : 'errGoogleFailed';
+        setMsg(els.emailStatus, key, {}, key === 'errGoogleCancelled' ? 'info' : '');
         return;
       }
       const code = error instanceof SocialApiError ? error.payload?.error?.code : null;

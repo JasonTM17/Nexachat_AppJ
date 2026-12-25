@@ -56,6 +56,7 @@ public final class ChatComposerController {
             .subscribe();
     private boolean restoringComposerDraft;
     private boolean composerDraftMayBePersisted;
+    private long draftGeneration;
 
     public ChatComposerController(
             String conversationId,
@@ -96,6 +97,7 @@ public final class ChatComposerController {
     }
 
     public void onInputChange(String value) {
+        draftGeneration++;
         ui.update(state -> state.withInput(value));
         savedStateHandle.set(KEY_INPUT, value);
         typing.onInputChange(value);
@@ -220,6 +222,7 @@ public final class ChatComposerController {
         savedStateHandle.set(KEY_INPUT, "");
         clearMentionDraft();
         ui.update(current -> current.withInput("").withReplyTarget(null));
+        long sendDraftGeneration = draftGeneration;
         io.reactivex.rxjava3.core.Completable send = draft.getMentions().isEmpty() && !draft.isMentionAll()
                 ? messageRepository.send(conversationId, text, replyToId, MessageDto.TYPE_TEXT, List.of())
                 : messageRepository.send(conversationId, text, replyToId, MessageDto.TYPE_TEXT,
@@ -228,7 +231,9 @@ public final class ChatComposerController {
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(() -> {
                     ui.clearError(ErrorOperation.SEND, null, null);
-                    clearPersistedComposerDraft();
+                    if (sendDraftGeneration == draftGeneration && ui.current().getInput().isEmpty()) {
+                        clearPersistedComposerDraft();
+                    }
                 },
                         error -> {
                             boolean queued = error instanceof MessageRepository.QueuedForDeliveryException;
@@ -243,6 +248,7 @@ public final class ChatComposerController {
     }
 
     private void restoreComposerDraft(@NonNull MentionDraft draft, @Nullable ReplyTarget replyTarget) {
+        draftGeneration++;
         savedStateHandle.set(KEY_INPUT, draft.getContent());
         savedStateHandle.set(KEY_MENTIONS, MessageMentionCodec.encode(draft.getMentions()));
         savedStateHandle.set(KEY_MENTION_ALL_OFFSET, draft.getMentionAllOffset());
@@ -257,6 +263,7 @@ public final class ChatComposerController {
      * post-send clearing exactly.
      */
     public void clearComposerDraft() {
+        draftGeneration++;
         typing.clearOwnTypingSignal();
         savedStateHandle.set(KEY_INPUT, "");
         clearMentionDraft();

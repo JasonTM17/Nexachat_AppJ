@@ -108,16 +108,18 @@ public final class ProfileViewModel extends ViewModel {
         return seenSave.updates;
     }
 
+    /** Whether the shared POST_NOTIFICATIONS runtime-prompt cooldown has elapsed. */
+    public boolean shouldPromptNotificationPermission() {
+        return settingsRepository.shouldPromptNotificationPermission();
+    }
+
     /**
-     * Consumes one shared POST_NOTIFICATIONS runtime-prompt slot: records the
-     * prompt in the SettingsRepository cooldown ledger only when it is due.
+     * Records the completed runtime-prompt attempt in the shared cooldown
+     * ledger. Called from the ActivityResult callback, not before launch, so a
+     * swiped or interrupted OS dialog stays eligible to be offered again.
      */
-    public boolean consumeNotificationPermissionPrompt() {
-        if (!settingsRepository.shouldPromptNotificationPermission()) {
-            return false;
-        }
+    public void recordNotificationPermissionPrompt() {
         settingsRepository.recordNotificationPermissionPrompt();
-        return true;
     }
 
     public void load() {

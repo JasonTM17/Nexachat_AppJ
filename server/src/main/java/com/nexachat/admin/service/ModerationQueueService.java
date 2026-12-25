@@ -61,6 +61,9 @@ public class ModerationQueueService {
                                                     int slaHours, int page, int size) {
         List<Source> sources = parseSources(rawSources);
         String status = parseStatus(rawStatus);
+        if (from != null && to != null && from.isAfter(to)) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "from must not be after to");
+        }
         int pageNumber = Math.max(0, page);
         int pageSize = size < 1 ? DEFAULT_PAGE_SIZE : Math.min(size, MAX_PAGE_SIZE);
         int safeSla = slaHours <= 0 ? DEFAULT_SLA_HOURS : Math.min(slaHours, MAX_SLA_HOURS);

@@ -162,7 +162,7 @@ public final class DebugPushInjectionTest {
         NotificationWorkRequest fromFcm = enqueueOnce(fcm);
         assertEquals(fromFcm.toData().getKeyValueMap(), fromInjection.toData().getKeyValueMap());
         assertEquals(
-                "msg:" + RECIPIENT_ID + ":" + SESSION_EPOCH + ":message-1",
+                "dmsg:" + RECIPIENT_ID + ":message-1",
                 fromInjection.uniqueWorkName());
     }
 

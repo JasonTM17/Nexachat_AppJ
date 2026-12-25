@@ -94,4 +94,17 @@ public class MapProxyControllerTest {
         MapProxyController controller = new MapProxyController(service, props(true), allowed());
         assertThat(controller.tile(principal(), 1, 1, 1).getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
     }
+
+    @Test
+    public void invalidParamsReturnBadRequestBeforeConsumingRateLimit() {
+        RateLimitService rl = mock(RateLimitService.class);
+        MapProxyService service = mock(MapProxyService.class);
+        MapProxyController controller = new MapProxyController(service, props(true), rl);
+        assertThat(controller.tile(principal(), 25, 0, 0).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(controller.tile(principal(), 2, 4, 0).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(controller.search(principal(), "   ", null).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(controller.reverse(principal(), 91.0, 0.0).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(controller.reverse(principal(), Double.NaN, 0.0).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        verifyNoInteractions(rl, service);
+    }
 }

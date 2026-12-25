@@ -1144,3 +1144,39 @@ it('hides the safety signals browser from moderators', async () => {
   await screen.findByText('send me your password');
   expect(screen.queryByText('Browse safety signals')).toBeNull();
 });
+
+it('does not reopen the alert drawer when a mutation settles after closing', async () => {
+  const user = userEvent.setup();
+  let resolvePatch!: () => void;
+  apiMock.mockImplementation((path: string, opts?: { method?: string }) => {
+    if (path === '/api/v1/admin/me') return Promise.resolve(me);
+    if (path.startsWith('/api/v1/admin/alerts/assignees')) return Promise.resolve([]);
+    if (path.startsWith('/api/v1/admin/alerts?')) return Promise.resolve(page([alert()]));
+    if (path === '/api/v1/admin/alerts/a1' && (!opts?.method || opts.method === 'GET')) {
+      return Promise.resolve(detail());
+    }
+    if (path === '/api/v1/admin/alerts/a1' && opts?.method === 'PATCH') {
+      return new Promise<void>((resolve) => { resolvePatch = resolve; });
+    }
+    return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
+  });
+  renderPage();
+  await user.click(await screen.findByText('send me your password'));
+  const drawer = await screen.findByRole('dialog');
+  await user.click(within(drawer).getByRole('button', { name: 'Acknowledge' }));
+  const dialog = await screen.findByRole('alertdialog');
+  await user.type(within(dialog).getByLabelText(/Reason/), 'checking');
+  await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+  await waitFor(() => expect(resolvePatch).toBeTypeOf('function'));
+
+  const detailCallsBefore = apiMock.mock.calls.filter(([p, o]) => p === '/api/v1/admin/alerts/a1' && !o?.method).length;
+  // While ConfirmDialog is open the Drawer is inert; clicking the hidden Close
+  // button via fireEvent matches the URL-driven close caused by browser Back.
+  fireEvent.click(within(drawer).getByRole('button', { name: 'Close', hidden: true }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+  resolvePatch();
+  await waitFor(() => expect(screen.queryByText('Alert updated')).not.toBeNull());
+  expect(apiMock.mock.calls.filter(([p, o]) => p === '/api/v1/admin/alerts/a1' && !o?.method).length).toBe(detailCallsBefore);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});

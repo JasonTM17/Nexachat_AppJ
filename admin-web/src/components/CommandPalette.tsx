@@ -42,7 +42,7 @@ function navEntries(t: Translate, isAdmin: boolean, rawQuery: string): PaletteEn
     });
 }
 
-function idEntries(t: Translate, rawQuery: string): PaletteEntry[] {
+function idEntries(t: Translate, isAdmin: boolean, rawQuery: string): PaletteEntry[] {
   const query = rawQuery.trim();
   if (!query) return [];
   const prefixed = /^(user|bot|alert|report|feed|feedreport|feed-report):\s*(.*)$/i.exec(query);
@@ -61,6 +61,7 @@ function idEntries(t: Translate, rawQuery: string): PaletteEntry[] {
       }];
     }
     if (kind === 'bot') {
+      if (!isAdmin) return [];
       return [{
         id: `bot:${id}`,
         to: `/bots?bot=${id}`,
@@ -107,13 +108,15 @@ function idEntries(t: Translate, rawQuery: string): PaletteEntry[] {
       hint: t('nav.users'),
       icon: 'users',
     },
-    {
-      id: `bot:${id}`,
-      to: `/bots?bot=${id}`,
-      label: t('palette.openBot', { id }),
-      hint: t('nav.bots'),
-      icon: 'bots',
-    },
+    ...(isAdmin
+      ? [{
+          id: `bot:${id}`,
+          to: `/bots?bot=${id}`,
+          label: t('palette.openBot', { id }),
+          hint: t('nav.bots'),
+          icon: 'bots' as NavIconName,
+        }]
+      : []),
     {
       id: `alert:${id}`,
       to: `/alerts?alert=${id}`,
@@ -157,7 +160,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
 
   useModalLayer(onClose, dialogRef, inputRef);
 
-  const results = [...navEntries(t, isAdmin, query), ...idEntries(t, query)];
+  const results = [...navEntries(t, isAdmin, query), ...idEntries(t, isAdmin, query)];
   const activeIndex = results.length === 0 ? -1 : Math.min(Math.max(active, 0), results.length - 1);
 
   useEffect(() => {

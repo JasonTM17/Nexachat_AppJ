@@ -262,7 +262,7 @@ public final class NotificationAdmission {
         }
         if (error instanceof ApiError.Unknown unknown) {
             int status = unknown.getHttpStatus();
-            return status < 0 || status == 408 || status == 425
+            return status < 0 || status == 401 || status == 408 || status == 425
                     || status == 429 || status >= 500;
         }
         return false;

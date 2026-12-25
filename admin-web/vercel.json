@@ -13,7 +13,7 @@
   "framework": "vite",
   "rewrites": [
     { "source": "/admin/:path*", "destination": "/:path*" },
-    { "source": "/(.*)", "destination": "/index.html" }
+    { "source": "/((?!assets/).*)", "destination": "/index.html" }
   ],
   "headers": [
     {

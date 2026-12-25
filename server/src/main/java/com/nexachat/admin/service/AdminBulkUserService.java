@@ -373,7 +373,7 @@ public class AdminBulkUserService {
         return active;
     }
 
-    private static BulkAction parseAction(String raw) {
+    public static BulkAction parseAction(String raw) {
         if (raw == null || raw.isBlank()) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "action is required");
         }
@@ -385,7 +385,7 @@ public class AdminBulkUserService {
         }
     }
 
-    private static List<UUID> validateTargets(List<UUID> userIds) {
+    public static List<UUID> validateTargets(List<UUID> userIds) {
         if (userIds == null || userIds.isEmpty() || userIds.size() > MAX_TARGETS) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "userIds must contain between 1 and " + MAX_TARGETS + " unique user ids");
@@ -404,7 +404,7 @@ public class AdminBulkUserService {
         return List.copyOf(userIds);
     }
 
-    private static String validateReason(BulkAction action, String rawReason) {
+    public static String validateReason(BulkAction action, String rawReason) {
         AdminText.rejectNul(rawReason, "reason");
         boolean required = action == BulkAction.SUSPEND || action == BulkAction.WARN;
         if (rawReason == null) {

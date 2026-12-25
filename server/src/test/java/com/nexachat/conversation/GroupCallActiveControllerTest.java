@@ -185,6 +185,12 @@ class GroupCallActiveControllerTest {
         // 0 -> 1 emits started=true
         mvc.perform(post(joinPath).contentType(MediaType.APPLICATION_JSON).content("{\"video\":true}"))
                 .andExpect(status().isOk());
+        org.mockito.InOrder joinLockOrder = org.mockito.Mockito.inOrder(jdbc);
+        joinLockOrder.verify(jdbc).queryForList(
+                contains("FROM users WHERE id=? FOR NO KEY UPDATE"),
+                ArgumentMatchers.eq(UUID.class), ArgumentMatchers.eq(user));
+        joinLockOrder.verify(jdbc).query(contains("FOR NO KEY UPDATE OF c"),
+                ArgumentMatchers.<ResultSetExtractor<Boolean>>any(), any(), any());
         // 1 -> 2 emits started=false
         mvc.perform(post(joinPath).contentType(MediaType.APPLICATION_JSON).content("{\"video\":false}"))
                 .andExpect(status().isOk());

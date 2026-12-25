@@ -6,9 +6,53 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
-- **Web floating notifications (mobile inbox)**: keep browser notifications
-  active when an incoming message targets the last-open conversation while the
-  narrow-viewport inbox is displayed (thread pane collapsed).
+## [1.2.118] - 2026-12-25
+
+- **Production performance**: enabled `stomp-batch` (`enforce`) on the primary
+  Azure profile to eliminate per-subscriber outbound DB N+1 queries and duplicate
+  JSON parses, enabled `deduplicate-watermarks`, added Hikari keepalive and
+  Hibernate JDBC batching / `in_clause_parameter_padding`, added `V103` archive
+  partial/tie-breaker indexes, eliminated bot command N+1 queries and double
+  webhook DNS lookups, split the Admin Web bundle with `React.lazy` (**736.5 kB
+  → 412.2 kB** entry), and preloaded `/social/` webfonts with async chat image
+  decoding.
+- **Security, reliability and bug fixes across all 5 surfaces**:
+  - **Desktop**: fail-closed permission origin validation (including
+    `embeddingOrigin`), `will-frame-navigate` / `will-attach-webview` guards,
+    stricter IPC frame checks, `cancelActive()` return state, window-replacement
+    races, OAuth payload/settlement guards, `'system'` theme handling, atomic
+    preferences write, responsive `AbortSignal`, tray/second-instance focus,
+    offline accessibility/debounce and non-macOS Maximize/Restore labels.
+  - **Admin Web**: drawer navigation/Back races (including `BotsPage` confirm
+    dialog cleanup), clipboard secret cleanup in `finally`, localized `OpsPage`
+    enums/tones and post-save refresh, URL UUID checks (`E2eePage`,
+    `AuditPage`), non-ADMIN palette gating, `AuditPanels` sequence guards,
+    `ReportCasePanel` note preservation, `ReportVideoPreview` localized error
+    mapping, responsive grid reflow and route-level code splitting.
+  - **Web Social & Public site**: chat attachment retry keeps lightbox trigger
+    and focus, feed media/video/shorts retry focus and retryable album tiles,
+    eager Group Info archive loading, lightbox race/error handling,
+    conversation-bots focus/retry/i18n/ARIA, slash-command combobox ARIA,
+    HTTP-date `Retry-After`, mobile inbox last-open conversation alert, and
+    expanded UX/legal/accessibility polish from the 2026-12-25 polish wave.
+  - **Server**: bounded retries for transient FCM OAuth token failures
+    (including 401 token refresh), direct vs group call mutual exclusion, sorted
+    E2EE peer locks, step-up pre-validation before token consumption, unified
+    `assignee` filter parsing, DNS outside `@Transactional`, quota ordering
+    fixes, `SecretAction.CLEAR` state guard, `DeviceTokenService` lock and
+    `Locale.ROOT`, `unhidePost` soft-delete guard and live-role audit recording.
+  - **Android**: closed-app durable deferred notification work with dedupe and
+    12-attempt cap, backgrounded-chat unread preservation and initial-open read
+    receipt guard, per-account/conversation sequence monotonicity and bounded
+    cold-conversation hydration, OS-result permission cooldown and Inbox
+    notifications-off notice, `messages_v2` channel migration preserving legacy
+    settings, quiet-channel health warnings, serialized shortcut writes,
+    `ShortVideoFragment.confirmLastClip` guard, `InboxViewModel` disposal guard,
+    `ChatEditController` stale/mention fixes, draft-safe send clear,
+    `IncomingCallActivity` started-state ringtone check, `loadAiOptOut` saving
+    guard, `LabelDialogFragment` state restore, bounded `QuickReplyReceiver`
+    timeouts, archive download guard, `PopupMenu` cleanup, lifecycle fixes, and
+    2026-12-25 UI/UX polish.
 
 ## [1.2.117] - 2026-12-25
 

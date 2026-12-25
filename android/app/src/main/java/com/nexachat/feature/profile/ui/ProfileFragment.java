@@ -127,7 +127,10 @@ public final class ProfileFragment extends Fragment {
                 new ActivityResultContracts.RequestPermission(),
                 // The first tap only asked for the permission; whichever way the
                 // user answered, continue into the settings screen they wanted.
-                granted -> openNotificationSettings());
+                granted -> {
+                    if (viewModel != null) viewModel.recordNotificationPermissionPrompt();
+                    openNotificationSettings();
+                });
     }
 
     @Nullable @Override public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle state) {
@@ -563,13 +566,14 @@ public final class ProfileFragment extends Fragment {
 
     private void openNotificationSettings() {
         // Share the same 3-day prompt ledger as the Inbox entry so a denial in
-        // either screen silences the runtime dialog in the other one; after a
-        // prompt (or an earlier denial) this row goes straight to settings.
+        // either screen silences the runtime dialog in the other one. Record
+        // the prompt only when the OS dialog actually returns so a swiped or
+        // interrupted dialog does not consume the cooldown.
         if (Build.VERSION.SDK_INT >= 33
                 && ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.POST_NOTIFICATIONS)
                         != android.content.pm.PackageManager.PERMISSION_GRANTED
                 && viewModel != null
-                && viewModel.consumeNotificationPermissionPrompt()) {
+                && viewModel.shouldPromptNotificationPermission()) {
             notificationPermissionRequest.launch(Manifest.permission.POST_NOTIFICATIONS);
             return;
         }

@@ -519,7 +519,7 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
     }
 
     private void showPostMenu(@NonNull FeedRepository.Post post, @NonNull View anchor) {
-        PopupMenu menu = new PopupMenu(requireContext(), anchor);
+        PopupMenu menu = dialogTracker.track(new PopupMenu(requireContext(), anchor));
         int order = 0;
         if (post.mine()) {
             menu.getMenu().add(Menu.NONE, MENU_EDIT, order++, R.string.action_edit);
@@ -569,7 +569,7 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
     }
 
     private void showCommentMenu(@NonNull FeedRepository.Comment comment, @NonNull View anchor) {
-        PopupMenu menu = new PopupMenu(requireContext(), anchor);
+        PopupMenu menu = dialogTracker.track(new PopupMenu(requireContext(), anchor));
         int order = 0;
         if (comment.mine()) {
             menu.getMenu().add(Menu.NONE, MENU_EDIT, order++, R.string.action_edit);

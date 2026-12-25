@@ -47,4 +47,24 @@ public final class ViewDialogTrackerTest {
         verify(detached).dismiss();
         verify(next).dismiss();
     }
+
+    @Test
+    public void dismissAllDismissesPlatformAndAppCompatPopupsAndSwallowsErrors() {
+        ViewDialogTracker tracker = new ViewDialogTracker();
+        android.widget.PopupMenu platformPopup = mock(android.widget.PopupMenu.class);
+        androidx.appcompat.widget.PopupMenu appCompatPopup =
+                mock(androidx.appcompat.widget.PopupMenu.class);
+        doThrow(new IllegalArgumentException("detached")).when(platformPopup).dismiss();
+
+        assertSame(platformPopup, tracker.track(platformPopup));
+        assertSame(appCompatPopup, tracker.track(appCompatPopup));
+
+        tracker.dismissAll();
+        verify(platformPopup).dismiss();
+        verify(appCompatPopup).dismiss();
+
+        tracker.dismissAll();
+        verify(platformPopup).dismiss();
+        verify(appCompatPopup).dismiss();
+    }
 }

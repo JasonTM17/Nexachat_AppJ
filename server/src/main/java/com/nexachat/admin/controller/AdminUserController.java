@@ -31,6 +31,9 @@ import com.nexachat.admin.service.AdminBulkUserService;
 import com.nexachat.admin.service.AdminStepUpService;
 import com.nexachat.admin.service.AdminUserService;
 import com.nexachat.admin.support.AdminGuard;
+import com.nexachat.admin.support.AdminText;
+import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.common.error.ApiException;
 /**
  * Account administration REST surface ({@code /api/v1/admin/users**}).
  * Role gate ({@code ADMIN|MODERATOR}) is applied by the security filter chain;
@@ -117,11 +120,17 @@ public class AdminUserController {
     public AdminBulkUserService.BulkResult bulk(@Valid @RequestBody BulkRequest body,
                                                 HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireStaff();
+        AdminText.rejectNul(body.action(), "action");
+        AdminText.rejectNul(body.reason(), "reason");
+        AdminText.rejectNul(body.category(), "category");
+        AdminText.rejectNul(body.message(), "message");
+        AdminBulkUserService.BulkAction parsedAction = AdminBulkUserService.parseAction(body.action());
+        AdminBulkUserService.validateTargets(body.userIds());
+        AdminBulkUserService.validateReason(parsedAction, body.reason());
         // Bulk suspension that reaches any staff account requires the same
         // fresh re-authentication as single-target staff suspension.
-        String action = body.action() == null ? "" : body.action().trim();
         if (AdminGuard.role() == User.Role.ADMIN
-                && "SUSPEND".equalsIgnoreCase(action)
+                && parsedAction == AdminBulkUserService.BulkAction.SUSPEND
                 && bulkService.requiresSuspendStepUp(body.userIds(), actor.userId())) {
             stepUpService.require(request, actor, AdminStepUpService.PURPOSE_USER_SUSPEND);
         }
@@ -136,6 +145,11 @@ public class AdminUserController {
                         @Valid @RequestBody ReasonRequest body,
                         HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireStaff();
+        AdminText.rejectNul(body.reason(), "reason");
+        if (body.reason() != null && body.reason().trim().length() > 500) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "A reason between 1 and 500 characters is required");
+        }
         // Suspending any staff account is a dangerous action requiring fresh
         // step-up from the ADMIN actor; plain-account suspensions keep their
         // existing moderation flow. Self-suspension falls through to the
@@ -172,13 +186,20 @@ public class AdminUserController {
                                                 @Valid @RequestBody RoleRequest body,
                                                 HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireStaff();
+        AdminText.rejectNul(body.role(), "role");
+        AdminText.rejectNul(body.reason(), "reason");
+        if (body.reason() == null || body.reason().isBlank() || body.reason().trim().length() > 500) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "A reason between 1 and 500 characters is required");
+        }
+        User.Role targetRole = parseRole(body.role());
         // Only an ADMIN can change roles; require step-up before the mutation.
         // Non-admin callers fall through to the service's NOT_ADMIN denial and
         // self-changes fall through to its self-guard.
         if (AdminGuard.role() == User.Role.ADMIN && !actor.userId().equals(userId)) {
             stepUpService.require(request, actor, AdminStepUpService.PURPOSE_ROLE_CHANGE);
         }
-        service.changeRole(userId, parseRole(body.role()), body.reason(),
+        service.changeRole(userId, targetRole, body.reason(),
                 actor.userId(), AdminGuard.role(), clientIp(request));
         return service.detail(userId);
     }

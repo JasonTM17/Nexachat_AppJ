@@ -335,7 +335,8 @@ public final class SyncEngine {
                     }
                     if (result instanceof ApiResult.HttpError<?> http) {
                         int status = http.getStatus();
-                        if (status == 408 || status == 425 || status == 429 || status >= 500) {
+                        if (status == 401 || status == 408 || status == 425
+                                || status == 429 || status >= 500) {
                             return Single.error(new IOException("message hydration failed"));
                         }
                         return Single.just(false);
