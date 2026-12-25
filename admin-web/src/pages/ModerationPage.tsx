@@ -159,6 +159,7 @@ export default function ModerationPage() {
   const [assignees, setAssignees] = useState<FeedAssignee[]>([]);
   const [assigneesFailed, setAssigneesFailed] = useState(false);
   const [assigneesError, setAssigneesError] = useState<unknown>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [rescanOpen, setRescanOpen] = useState(false);
   const [rescanType, setRescanType] = useState<RescanTargetType>('POST');
   const [rescanTargetId, setRescanTargetId] = useState('');
@@ -285,8 +286,14 @@ export default function ModerationPage() {
 
   const targetInvalid = rescanTargetId.trim().length > 0 && !UUID_RE.test(rescanTargetId.trim());
   const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
-  const filtered = sources.length > 0 || status !== '' || assigneeFilter !== ''
-    || fromValue !== '' || toValue !== '' || overdue || slaHours !== '';
+  const activeFilterCount = (sources.length > 0 ? 1 : 0)
+    + (status !== '' ? 1 : 0)
+    + (assigneeFilter !== '' ? 1 : 0)
+    + (fromValue !== '' ? 1 : 0)
+    + (toValue !== '' ? 1 : 0)
+    + (overdue ? 1 : 0)
+    + (slaHours !== '' ? 1 : 0);
+  const filtered = activeFilterCount > 0;
 
   return (
     <>
@@ -296,7 +303,35 @@ export default function ModerationPage() {
         refreshing={refreshing}
         stale={stale}
       />
-      <div className="filters">
+      <div className="filters-bar">
+        <button
+          type="button"
+          className="btn ghost filters-toggle"
+          aria-expanded={filtersOpen}
+          aria-controls="moderation-filters"
+          onClick={() => setFiltersOpen((open) => !open)}
+        >
+          {activeFilterCount > 0
+            ? t('filters.toggleCount', { n: activeFilterCount })
+            : t('filters.toggle')}
+        </button>
+        {canRescan && (
+          <button
+            type="button"
+            className="btn ghost filters-rescan"
+            onClick={() => {
+              setRescanError(null);
+              setRescanOpen(true);
+            }}
+          >
+            {t('rescan.action')}
+          </button>
+        )}
+      </div>
+      <div
+        id="moderation-filters"
+        className={filtersOpen ? 'filters' : 'filters filters-collapsed'}
+      >
         <fieldset className="filter-field moderation-sources">
           <legend>{t('moderation.filter.sources')}</legend>
           <div className="moderation-source-row">
@@ -390,18 +425,6 @@ export default function ModerationPage() {
             onChange={(e) => updateUrl({ slaHours: e.target.value, page: '0' })}
           />
         </label>
-        {canRescan && (
-          <button
-            type="button"
-            className="btn ghost"
-            onClick={() => {
-              setRescanError(null);
-              setRescanOpen(true);
-            }}
-          >
-            {t('rescan.action')}
-          </button>
-        )}
         {dateRangeInvalid && (
           <span className="form-error" id="moderation-date-range-error" role="alert">
             {t('alerts.filter.dateInvalid')}
@@ -458,13 +481,13 @@ export default function ModerationPage() {
               </button>
             </div>
           )}
-          <div className="table-wrap responsive-cards" aria-busy={refreshing || undefined}>
+          <div className="table-wrap responsive-cards moderation-table" aria-busy={refreshing || undefined}>
             <table>
               <thead>
                 <tr>
                   <th scope="col">{t('moderation.col.source')}</th>
-                  <th scope="col" className="col-lo">{t('moderation.col.kind')}</th>
-                  <th scope="col" className="col-lo">{t('moderation.col.category')}</th>
+                  <th scope="col" className="col-lo col-opt">{t('moderation.col.kind')}</th>
+                  <th scope="col" className="col-lo col-opt">{t('moderation.col.category')}</th>
                   <th scope="col">{t('moderation.col.summary')}</th>
                   <th scope="col" className="col-lo">{t('moderation.col.status')}</th>
                   <th scope="col" className="col-lo">{t('alerts.assignee')}</th>
@@ -483,10 +506,10 @@ export default function ModerationPage() {
                       <td data-label={t('moderation.col.source')}>
                         <Chip>{t(SOURCE_KEY[item.source] ?? 'moderation.col.source')}</Chip>
                       </td>
-                      <td data-label={t('moderation.col.kind')} className="col-lo">
+                      <td data-label={t('moderation.col.kind')} className="col-lo col-opt">
                         {item.kind}
                       </td>
-                      <td data-label={t('moderation.col.category')} className="col-lo">
+                      <td data-label={t('moderation.col.category')} className="col-lo col-opt">
                         {(() => {
                           if (!item.category) return '—';
                           const key = ALERT_CATEGORY_KEYS[item.category]

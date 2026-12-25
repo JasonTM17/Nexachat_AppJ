@@ -483,6 +483,40 @@ th.col-actions { position: sticky; right: 0; z-index: 1; box-shadow: -10px 0 12p
 .filters > .btn { align-self: flex-end; }
 .filters .btn[aria-pressed='true'] { background: var(--container); color: var(--on-container); border-color: var(--primary); }
 
+/* Phone-width filter disclosure: the toggle is hidden on wide screens where
+   the filters stay expanded; the active-filter count stays readable while
+   the panel is collapsed. */
+.filters-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.filters-toggle { display: none; }
+.filters-rescan { margin-inline-start: auto; }
+.filters-toggle::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin-inline-start: 2px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform 0.15s ease;
+}
+.filters-toggle[aria-expanded='true']::after { transform: rotate(-135deg); }
+@media (min-width: 721px) {
+  .filters-bar:not(:has(.filters-rescan)) { display: none; }
+}
+@media (max-width: 720px) {
+  .filters-toggle { display: inline-flex; }
+  .filters.filters-collapsed { display: none; }
+}
+
+/* Inline row links (author, reporter, owner, user) keep a 24px+ pointer
+   target (WCAG 2.2 SC 2.5.8) without changing text size or row density. */
+.row-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.625rem;
+  max-width: 100%;
+}
+
 .filter-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; }
 .filter-field > span:first-child {
   font-size: 0.6875rem;
@@ -875,6 +909,42 @@ a.kpi-link:hover { border-color: var(--primary); background: var(--surface-2); }
   font-size: 0.8125rem;
   word-break: break-word;
   margin-top: 8px;
+}
+
+/* Queue row actions (Feed, Reports): a compact two-up button grid keeps every
+   action visible without a tall single-file button stack, and the primary
+   decision spans the row. Cards inherit the same grid. */
+.feed-table td.col-actions .action-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 8px;
+  align-items: stretch;
+  max-width: 24rem;
+}
+.feed-table td.col-actions .action-row .btn { width: 100%; justify-content: center; }
+.feed-table td.col-actions .action-row .btn.primary,
+.feed-table td.col-actions .action-row .btn:only-child { grid-column: 1 / -1; }
+@media (min-width: 1025px) {
+  .feed-table td.col-actions { min-width: 15rem; }
+}
+
+/* Narrow-desktop tables (1025–1279px, after the tablet card reflow and before
+   full desktop width): compact queue tables tighten cell padding and let
+   timestamps wrap, while lowest-priority columns (.col-opt) drop out so rows
+   never scroll sideways or stretch tall from squeezed action columns. Cards
+   at <=1024px and wide desktops at >=1280px keep every column. */
+@media (min-width: 1025px) {
+  .feed-table th, .feed-table td,
+  .moderation-table th, .moderation-table td,
+  .e2ee-table th, .e2ee-table td,
+  .bots-table th, .bots-table td { padding-inline: 10px; }
+  .feed-table td.col-time,
+  .moderation-table td.col-time,
+  .e2ee-table td.col-time,
+  .bots-table td.col-time { white-space: normal; }
+}
+@media (min-width: 1025px) and (max-width: 1279px) {
+  .col-opt { display: none; }
 }
 
 /* Responsive cards already surface .col-lo cells individually at <= 720px. */
