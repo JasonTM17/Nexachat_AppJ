@@ -101,7 +101,7 @@
                     android:layout_height="wrap_content"
                     android:contentDescription="@string/cd_delete_account_code"
                     android:imeOptions="actionDone"
-                    android:inputType="numberPassword"
+                    android:inputType="number"
                     android:maxLength="6"
                     android:saveEnabled="false" />
             </com.google.android.material.textfield.TextInputLayout>

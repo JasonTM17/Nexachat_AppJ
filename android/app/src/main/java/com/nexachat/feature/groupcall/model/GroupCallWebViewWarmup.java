@@ -1,5 +1,6 @@
 package com.nexachat.feature.groupcall.model;
 
+import android.annotation.SuppressLint;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
@@ -15,11 +16,21 @@ import java.lang.ref.WeakReference;
  * <p>The first {@link WebView} created in a process loads the WebView APK,
  * Chromium native library and provider on the calling (main) thread. On slow
  * devices that can exceed the 5 s input-dispatch budget. This helper creates
- * one throwaway, never-navigated WebView with the application context after
- * the host's first frame and an idle gap, then destroys it immediately. It
- * never loads a URL, enables JavaScript, grants file access, attaches a
- * JavaScript interface, or touches WebView debugging; failures are logged and
- * never crash the app.
+ * one never-navigated WebView with the application context after the host's
+ * first frame and an idle gap. It never loads a URL, enables JavaScript,
+ * grants file access, attaches a JavaScript interface, or touches WebView
+ * debugging; failures are logged and never crash the app.
+ *
+ * <p>The warmed view is parked for the lifetime of the process and never
+ * destroyed here. Destroying the last {@link WebView} in a process makes
+ * Chromium run {@code AwContentsLifecycleNotifier.onLastWebViewDestroyed} on
+ * the main thread, which synchronously calls
+ * {@code ConnectivityManager.unregisterNetworkCallback()}. That binder call
+ * can stall for tens of seconds on a busy device or emulator, blocking the
+ * main looper long enough to time out JobScheduler's
+ * {@code SystemJobService.onStartJob} (and trigger an ANR) right after cold
+ * start. Keeping the locked-down, unattached warm view parked avoids that
+ * last-WebView teardown path for the whole process.
  *
  * <p>{@link GroupCallActivity} also shows a lightweight loading screen and
  * defers its own WebView until window focus has settled, so the first call
@@ -37,6 +48,12 @@ public final class GroupCallWebViewWarmup {
     private static final Runnable WARM_RUNNABLE = GroupCallWebViewWarmup::warmNow;
     @Nullable private static Handler mainHandler;
     @Nullable private static WeakReference<Context> appContext;
+    /**
+     * Locked-down warm view (application context, never attached, never navigated) kept
+     * until process death so Chromium skips its last-WebView network-callback teardown.
+     */
+    @SuppressLint("StaticFieldLeak") // deliberate process-lifetime park; destroying it is the ANR (OPS-01)
+    @Nullable private static WebView parkedView;
 
     private GroupCallWebViewWarmup() {
     }
@@ -112,9 +129,11 @@ public final class GroupCallWebViewWarmup {
     }
 
     /**
-     * Creates, locks down and destroys one throwaway WebView. Package-visible
-     * with an injectable factory so JVM tests can prove the settings, the
-     * unconditional destroy, and that no navigation is ever started.
+     * Creates, locks down and parks one WebView for the process lifetime.
+     * Package-visible with an injectable factory so JVM tests can prove the
+     * lockdown settings, that the warm view is never destroyed (which would run
+     * Chromium's main-thread network-callback teardown), and that no navigation
+     * is ever started.
      */
     @VisibleForTesting
     @SuppressWarnings("deprecation") // setDatabaseEnabled is deprecated but still honored by WebView.
@@ -135,13 +154,18 @@ public final class GroupCallWebViewWarmup {
             }
         } finally {
             if (webView != null) {
-                try {
-                    webView.destroy();
-                } catch (RuntimeException ignored) {
-                    // Best-effort cleanup; the throwaway view is never attached to a window.
-                }
+                // Never destroy the warm view: Chromium's last-WebView teardown unregisters its
+                // network callback through a main-thread binder call that can ANR the process.
+                parkedView = webView;
             }
         }
+    }
+
+    /** The parked warm view, or {@code null} before warmup has created one. */
+    @VisibleForTesting
+    @Nullable
+    static WebView parkedViewForTests() {
+        return parkedView;
     }
 
     @Nullable

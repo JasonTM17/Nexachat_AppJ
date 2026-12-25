@@ -142,11 +142,22 @@ public final class ChatMenuPolicyTest {
     }
 
     @Test
-    public void askStaysOnToolbarForNonEncryptedChatsAcrossWidths() {
-        assertTrue(ChatToolbarPolicy.askToolbarAvailable(false, 320));
-        assertTrue(ChatToolbarPolicy.askToolbarAvailable(false, 399));
-        assertTrue(ChatToolbarPolicy.askToolbarAvailable(false, 400));
+    public void askMovesToOverflowOnPhonesSoTheTitleStaysReadable() {
+        // UX-01: Ask is demoted to the overflow menu whenever keeping its 48dp toolbar
+        // slot would truncate the conversation title (phones, compact and large type).
+        assertFalse(ChatToolbarPolicy.askToolbarAvailable(false, 320));
+        assertFalse(ChatToolbarPolicy.askToolbarAvailable(false, 399));
+        assertFalse(ChatToolbarPolicy.askToolbarAvailable(false, 400));
+        assertFalse(ChatToolbarPolicy.askToolbarAvailable(false, 411));
         assertFalse(ChatToolbarPolicy.askToolbarAvailable(true, 480));
+        assertTrue(ChatToolbarPolicy.askToolbarAvailable(false, 480));
+        assertTrue(ChatToolbarPolicy.askToolbarAvailable(false, 640));
+        assertTrue("the overflow still carries Ask for non-encrypted chats",
+                ChatMenuPolicy.items(
+                        ChatMenuPolicy.resolve(null, false, false, false, NOW),
+                        new ChatMenuPolicy.Controls(false, true, null, false),
+                        true, true, LocalInbox.VISIBLE)
+                        .contains(new ChatMenuPolicy.Item(R.string.chat_ask_ai, Action.ASK)));
     }
 
     @Test

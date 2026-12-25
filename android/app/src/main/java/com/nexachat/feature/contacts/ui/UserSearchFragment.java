@@ -1,5 +1,6 @@
 package com.nexachat.feature.contacts.ui;
 
+import android.content.Context;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -7,6 +8,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
@@ -153,6 +155,24 @@ public final class UserSearchFragment extends Fragment {
                                 this, R.id.searchFragment, R.id.chatFragment, args);
                     }
                 });
+        // UX-07: typing is the only action on this screen, so focus the field and raise
+        // the IME once after the first layout/transition. Skipped on view recreation
+        // (rotation / return from a chat) so the keyboard is never forced back open.
+        if (state == null) {
+            binding.searchInput.post(this::focusSearchOnOpen);
+        }
+    }
+
+    private void focusSearchOnOpen() {
+        if (binding == null || !isAdded() || getView() == null) {
+            return;
+        }
+        binding.searchInput.requestFocus();
+        InputMethodManager imm = (InputMethodManager) requireContext()
+                .getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.showSoftInput(binding.searchInput, InputMethodManager.SHOW_IMPLICIT);
+        }
     }
 
     @Override

@@ -107,14 +107,19 @@
             android:visibility="gone"
             app:layout_scrollFlags="scroll|enterAlways|snap" />
 
-        <LinearLayout
+        <!-- ChipGroup wraps the author chip under "My posts" when a long name or large
+             font would otherwise push its close icon past the right edge. -->
+        <com.google.android.material.chip.ChipGroup
             android:id="@+id/feedAuthorFilterRow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="@dimen/space_md"
+            android:paddingStart="@dimen/space_md"
+            android:paddingEnd="@dimen/space_md"
             android:paddingBottom="@dimen/space_sm"
+            app:chipSpacingHorizontal="@dimen/space_sm"
+            app:chipSpacingVertical="@dimen/space_xs"
+            app:singleLine="false"
+            app:singleSelection="false"
             app:layout_scrollFlags="scroll|enterAlways|snap">
 
             <com.google.android.material.chip.Chip
@@ -128,7 +133,6 @@
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/feedAuthorFilterChip"
-                android:layout_marginStart="@dimen/space_sm"
                 android:ellipsize="end"
                 android:minHeight="@dimen/min_touch_target"
                 android:visibility="gone"
@@ -143,7 +147,7 @@
                 app:closeIconTint="?attr/colorOnPrimaryContainer"
                 app:closeIconVisible="true"
                 android:textColor="?attr/colorOnPrimaryContainer" />
-        </LinearLayout>
+        </com.google.android.material.chip.ChipGroup>
         <FrameLayout
             android:id="@+id/feedNotes"
             android:layout_width="match_parent"

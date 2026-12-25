@@ -8,7 +8,8 @@
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/activityToolbar"
         android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
+        android:layout_height="wrap_content"
+        android:minHeight="@dimen/app_bar_min_height"
         android:background="?attr/colorSurface"
         app:navigationContentDescription="@string/cd_back"
         app:navigationIcon="@drawable/ic_arrow_back"
@@ -23,6 +24,7 @@
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="@dimen/space_md"
         android:layout_marginTop="@dimen/space_xs"
+        android:layout_marginBottom="@dimen/space_xs"
         android:minHeight="@dimen/min_touch_target"
         android:text="@string/people_find_friends" />
 
@@ -54,16 +56,10 @@
                 android:clipToPadding="false"
                 android:paddingVertical="@dimen/space_xs" />
 
-            <TextView
+            <com.nexachat.core.ui.components.EmptyStateView
                 android:id="@+id/activityEmpty"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:gravity="center"
-                android:padding="@dimen/space_lg"
-                android:text="@string/activity_empty"
-                android:textAppearance="?attr/textAppearanceBodyLarge"
-                android:textColor="?attr/colorOnSurfaceVariant"
+                android:layout_height="match_parent"
                 android:visibility="gone" />
 
             <com.nexachat.core.ui.components.LoadingStateView

@@ -245,10 +245,16 @@ public final class UiUxRegressionContractTest {
     }
 
     @Test
-    public void videoCallAlwaysStaysOnToolbarAcrossWidths() throws Exception {
-        String policy = read("java/com/nexachat/feature/chat/model/ChatToolbarPolicy.java");
-        assertTrue(policy.contains("static boolean videoCallInOverflow(int widthDp, float fontScale)"));
-        assertTrue(policy.contains("return false;"));
+    public void videoCallYieldsToReadableTitleAndStaysReachableInOverflow() throws Exception {
+        // UX-01: video is the first action demoted after the title budget; the overflow
+        // menu always exposes VIDEO_CALL when the policy moves it off the bar.
+        assertTrue(com.nexachat.feature.chat.model.ChatToolbarPolicy.videoCallInOverflow(411, 1f));
+        assertTrue(com.nexachat.feature.chat.model.ChatToolbarPolicy.videoCallInOverflow(360, 1f));
+        assertFalse(com.nexachat.feature.chat.model.ChatToolbarPolicy.videoCallInOverflow(480, 1f));
+        assertTrue(com.nexachat.feature.chat.model.ChatToolbarPolicy.videoCallToolbarAvailable(480, 1f));
+        String menu = read("java/com/nexachat/feature/chat/model/ChatMenuPolicy.java");
+        assertTrue(menu.contains("if (videoInOverflow) {")
+                && menu.contains("new Item(R.string.cd_video_call, Action.VIDEO_CALL)"));
     }
 
     @Test

@@ -86,7 +86,7 @@ public final class InboxScrollSubmissionContractTest {
         String source = readUtf8(locateJavaFile(
                 "com/nexachat/feature/inbox/ui/InboxFragment.java"));
         int methodStart = source.indexOf("private void expandAppBarForKeyboardTraversal(");
-        int methodEnd = source.indexOf("private void applyFilterChipRowLayout(", methodStart);
+        int methodEnd = source.indexOf("private static void revealFilter(", methodStart);
         String method = source.substring(methodStart, methodEnd);
 
         // A fully-collapsed header is pruned from the focus tree: DPAD_UP on
@@ -126,7 +126,7 @@ public final class InboxScrollSubmissionContractTest {
         int methodStart = source.indexOf(
                 "private void expandAppBarForKeyboardTraversal(");
         int methodEnd = source.indexOf(
-                "private void applyFilterChipRowLayout(", methodStart);
+                "private static void revealFilter(", methodStart);
         String method = source.substring(methodStart, methodEnd);
 
         // On the verified platform build the directional focus search never
