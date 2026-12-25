@@ -38,6 +38,8 @@ public final class FakeGoogleServers implements AutoCloseable {
     private final AtomicInteger unauthorizedResponsesLeft = new AtomicInteger();
     private final AtomicInteger serverErrorResponsesLeft = new AtomicInteger();
     private final AtomicInteger quotaResponsesLeft = new AtomicInteger();
+    private final AtomicInteger tokenFailuresLeft = new AtomicInteger();
+    private final AtomicInteger tokenSuccessesBeforeFailure = new AtomicInteger();
     private volatile int serverErrorStatus = 500;
     private volatile String fcmRetryAfter;
 
@@ -113,6 +115,18 @@ public final class FakeGoogleServers implements AutoCloseable {
 
     public void setTokenStatus(int status) {
         this.tokenStatus = status;
+    }
+
+    /** Fails the next {@code count} token exchanges with HTTP 503 before succeeding. */
+    public void setTokenFailures(int count) {
+        this.tokenSuccessesBeforeFailure.set(0);
+        this.tokenFailuresLeft.set(count);
+    }
+
+    /** Lets {@code successes} token exchanges pass, then fails the next {@code count} with HTTP 503. */
+    public void setTokenFailuresAfter(int successes, int count) {
+        this.tokenSuccessesBeforeFailure.set(successes);
+        this.tokenFailuresLeft.set(count);
     }
 
     public void setTokenErrorBody(String body) {
@@ -195,6 +209,12 @@ public final class FakeGoogleServers implements AutoCloseable {
         }
 
         int status = tokenStatus;
+        if (status == 200) {
+            boolean pass = tokenSuccessesBeforeFailure.getAndUpdate(n -> n > 0 ? n - 1 : 0) > 0;
+            if (!pass && tokenFailuresLeft.getAndUpdate(n -> Math.max(0, n - 1)) > 0) {
+                status = 503;
+            }
+        }
         byte[] payload;
         if (status == 200 && tokenSuccessBody == null) {
             String token = "test-access-token-" + tokenCounter.incrementAndGet();

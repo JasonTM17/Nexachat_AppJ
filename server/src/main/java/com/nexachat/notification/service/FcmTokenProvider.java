@@ -106,7 +106,7 @@ public final class FcmTokenProvider {
                     .POST(HttpRequest.BodyPublishers.ofString(form, StandardCharsets.UTF_8))
                     .build();
         } catch (IllegalArgumentException ex) {
-            throw new FcmTokenException("FCM token endpoint request could not be built");
+            throw new FcmTokenException("FCM token endpoint request could not be built", false);
         }
 
         HttpResponse<String> response;
@@ -114,7 +114,7 @@ public final class FcmTokenProvider {
             response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-            throw new FcmTokenException("FCM token endpoint request was interrupted");
+            throw new FcmTokenException("FCM token endpoint request was interrupted", false);
         } catch (Exception ex) {
             throw new FcmTokenException("FCM token endpoint request failed: " + ex.getClass().getSimpleName());
         }
@@ -122,7 +122,9 @@ public final class FcmTokenProvider {
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
             // The response body is deliberately not included: it can carry the
             // request assertion or provider-specific details.
-            throw new FcmTokenException("FCM token endpoint returned HTTP " + response.statusCode());
+            int status = response.statusCode();
+            boolean retryable = status == 408 || status == 425 || status == 429 || status >= 500;
+            throw new FcmTokenException("FCM token endpoint returned HTTP " + status, retryable);
         }
         return parseTokenResponse(response.body());
     }
@@ -132,14 +134,14 @@ public final class FcmTokenProvider {
         try {
             root = objectMapper.readTree(body);
         } catch (Exception ex) {
-            throw new FcmTokenException("FCM token endpoint returned a malformed response");
+            throw new FcmTokenException("FCM token endpoint returned a malformed response", false);
         }
         if (root == null || !root.isObject()) {
-            throw new FcmTokenException("FCM token endpoint returned a malformed response");
+            throw new FcmTokenException("FCM token endpoint returned a malformed response", false);
         }
         JsonNode tokenNode = root.get("access_token");
         if (tokenNode == null || !tokenNode.isTextual() || tokenNode.asText().isBlank()) {
-            throw new FcmTokenException("FCM token endpoint response has no access_token");
+            throw new FcmTokenException("FCM token endpoint response has no access_token", false);
         }
         long expiresIn = DEFAULT_EXPIRES_IN_SECONDS;
         JsonNode expiresNode = root.get("expires_in");
@@ -180,7 +182,7 @@ public final class FcmTokenProvider {
             signature.update(signingInput.getBytes(StandardCharsets.US_ASCII));
             return signingInput + "." + base64Url(signature.sign());
         } catch (Exception ex) {
-            throw new FcmTokenException("FCM JWT assertion could not be signed");
+            throw new FcmTokenException("FCM JWT assertion could not be signed", false);
         }
     }
 
