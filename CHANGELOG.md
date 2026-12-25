@@ -6,6 +6,10 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+- **Web floating notifications (mobile inbox)**: keep browser notifications
+  active when an incoming message targets the last-open conversation while the
+  narrow-viewport inbox is displayed (thread pane collapsed).
+
 ## [1.2.117] - 2026-12-25
 
 - **Desktop release build**: made the application menu/tray language test

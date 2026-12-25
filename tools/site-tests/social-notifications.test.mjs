@@ -36,6 +36,43 @@ test('notification click focuses existing window and rejects stale sessions or r
   assert.equal(actions.length, 4);
 });
 
+test('mobile inbox after backing out of a thread still receives floating notifications', () => {
+  const state = {
+    enabled: true, sessionEpoch: 2, account: { id: 'me' }, conversations: [{ id: 'one' }],
+    activeView: 'chat', activeConversationId: 'one', mobileView: 'inbox', pageForeground: true,
+  };
+  const shown = [];
+  class Notification {
+    static permission = 'granted';
+    constructor(title, options) { shown.push({ title, options }); }
+  }
+  const notifications = createNotifications({
+    state,
+    win: { Notification, focus: () => {} },
+    doc: { hidden: false },
+    els: {},
+    presenter: { conversationTitle: () => 'Chat', humanizeSharedText: text => text },
+    setActiveView: () => {},
+    isThreadVisible: () => false,
+  });
+  notifications.announceNewMessage('one', { senderId: 'peer', content: 'inbox alert' });
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0].options.body, 'inbox alert');
+
+  state.mobileView = 'thread';
+  const visible = createNotifications({
+    state,
+    win: { Notification, focus: () => {} },
+    doc: { hidden: false },
+    els: {},
+    presenter: { conversationTitle: () => 'Chat', humanizeSharedText: text => text },
+    setActiveView: () => {},
+    isThreadVisible: () => true,
+  });
+  visible.announceNewMessage('one', { senderId: 'peer', content: 'open thread' });
+  assert.equal(shown.length, 1, 'the visible open thread stays silent');
+});
+
 test('notifications re-alert repeat messages and report/request browser permission', async () => {
   const state = {
     enabled: true, sessionEpoch: 3, account: { id: 'me' }, conversations: [{ id: 'one' }],
