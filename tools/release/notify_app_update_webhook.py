@@ -66,14 +66,31 @@ def extract_release_summary(notes_path: Path, max_len: int = 500) -> str:
     )
     section = vi_match.group(1) if vi_match else raw
     bullets: list[str] = []
+    current_bullet: list[str] = []
+    in_bullet = False
     for line in section.splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
+            if current_bullet:
+                cleaned = _strip_markdown(" ".join(current_bullet))
+                if cleaned:
+                    bullets.append(cleaned)
+                current_bullet = []
+            in_bullet = False
             continue
         if stripped.startswith(("- ", "* ")):
-            cleaned = _strip_markdown(stripped[2:])
-            if cleaned:
-                bullets.append(cleaned)
+            if current_bullet:
+                cleaned = _strip_markdown(" ".join(current_bullet))
+                if cleaned:
+                    bullets.append(cleaned)
+            current_bullet = [stripped[2:]]
+            in_bullet = True
+        elif in_bullet:
+            current_bullet.append(stripped)
+    if current_bullet:
+        cleaned = _strip_markdown(" ".join(current_bullet))
+        if cleaned:
+            bullets.append(cleaned)
     summary = " ".join(bullets) if bullets else _strip_markdown(section)
     if len(summary) <= max_len:
         return summary
