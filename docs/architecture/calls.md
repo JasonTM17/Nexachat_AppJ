@@ -58,8 +58,11 @@ memory-only: nothing is persisted or registered.
   chosen ACCEPT object in `payload.e2ee` of `CALL_ACCEPTED` to both sides.
 - In a text-E2EE conversation the server forces `required=true` and rejects an
   INVITE without `e2ee`; an ACCEPT without a matching `e2ee` is rejected with
-  `CALL_STATE_INVALID` (the call stays `RINGING`). In normal conversations an
-  ACCEPT without `e2ee` is a transport-secure (DTLS-SRTP) fallback.
+  `CALL_STATE_INVALID` (the call stays `RINGING`). The server re-reads the
+  conversation's E2EE flag at ACCEPT, so enabling E2EE while a call is still
+  ringing also blocks a plaintext answer. In normal conversations an ACCEPT
+  without `e2ee` is a transport-secure (DTLS-SRTP) fallback; a call already
+  ACTIVE when E2EE is switched on is not upgraded mid-call.
 - An `e2ee` field on `SDP`, `ICE`, `REJECT`, `CANCEL`, or `END` fails
   `VALIDATION_FAILED`; invalid keys, versions, duplicate/unknown modes, or an
   unoffered ACCEPT mode also fail `VALIDATION_FAILED`.
@@ -68,9 +71,15 @@ memory-only: nothing is persisted or registered.
   Android native 1:1 call has no common frame format and runs transport-secure
   only outside E2EE conversations (inside one it fails closed). Each client
   shows an E2EE badge/SAS only when its own expected leg negotiated E2EE.
-- Rollout order: deploy the server first, then Web/Android clients. An older
-  server drops the unknown `e2ee` field, so updated E2EE clients fail closed in
-  E2EE conversations and fall back to transport security in normal ones.
+- Rollout order: deploy the server first, then Web/Android clients. The server
+  is authoritative for required E2EE. Updated Web and Android clients also fail
+  closed locally in E2EE conversations (Web from the cached/conversation flag;
+  Android passes the chat's E2EE state on outgoing calls and decodes
+  `e2eeEnabled` on `CALL_INVITE`, deferring a push-woken ACCEPT until the
+  invite reveals the offer). An older server that predates this feature cannot
+  enforce required E2EE and may omit the flag, so it is unsupported; clients
+  fall back to transport security only in normal conversations when the peer
+  omits `e2ee`.
 
 ### Key schedule
 
@@ -110,12 +119,18 @@ memory-only: nothing is persisted or registered.
 - Ciphers are per track and directional (`sendKey` / `receiveKey`).
 - Group call mesh: each session/rejoin generates one ephemeral identity; peers
   exchange a symmetric `e2ee` hello as the first queued signal per peer and
-  derive pairwise keys once both public keys are present. New peers start with
-  locked ciphers (frames dropped in both directions) and unlock atomically; a
-  peer that sends no hello within 5 s falls back to transport-only for that leg
-  (for older clients) and never shows E2EE state. A valid hello that cannot be
-  derived fails closed (ciphers stay locked and the leg is marked failed rather
-  than downgraded). Legacy peers without the hello keep working. Before applying
+  derive pairwise keys once both public keys are present. The same offer is
+  repeated on every later signal while the leg has not fallen back, so a lost
+  or throttled hello POST is recovered from the next flags/description/candidate
+  batch without downgrading either side. New peers start with locked ciphers
+  (frames dropped in both directions) and unlock atomically. The legacy grace
+  timer (5 s) is armed only when a peer actually sends its first non-hello
+  signal; a silent/slow E2EE joiner therefore stays locked (never asymmetrically
+  falls back) until it speaks. A peer that sends no valid hello within 5 s of
+  its first signal falls back to transport-only for that leg and stops
+  advertising E2EE; a valid hello that cannot be derived fails closed (ciphers
+  stay locked and the leg is marked failed rather than downgraded). Legacy peers
+  without the hello keep working and ignore the additive field. Before applying
   a remote offer, any offer m-line kind without a local transceiver gets a
   pre-bound receive-only receiver (Chrome-matched through a transient local
   dummy track added then removed, with `addTransceiver('video', {direction:
@@ -126,7 +141,10 @@ memory-only: nothing is persisted or registered.
   identity so fresh pairwise keys are derived. The room badge reads
   `Mã hóa đầu cuối` only when every live peer leg is E2EE-active and falls back
   to `Mã hóa vận chuyển` (or `Không thể mã hóa đầu cuối`) when any leg is
-  transport-only or failed.
+  transport-only or failed. Each active remote tile shows its pairwise SAS pill
+  (`XXXX-XXXX`, accessible label `Mã xác minh` / `Verification code`); the pill
+  is hidden while pending, on transport fallback, and on failure. Users compare
+  the matching pills on both sides, just like the 1:1 code.
 - 1:1 lifecycle: the caller includes an `e2ee` offer on `INVITE`; the callee
   includes the selected `e2ee` on `ACCEPT`; the caller validates it on
   `CALL_ACCEPTED`. Deriving keys before PeerConnection setup lets both sides
@@ -151,21 +169,38 @@ memory-only: nothing is persisted or registered.
   emulator instrumented test), so the engine enforces fail-closed by always
   attaching cryptors and failing the call on any setup error instead of relying
   on that flag. No private keys or SAS values are logged; the SAS is shown only
-  in the call UI badge.
+  in the call UI badge. A push-woken Android ACCEPT is deferred (up to the
+  normal 10 s accept-delivery window) until the STOMP `CALL_INVITE` arrives so it
+  can carry the e2ee answer instead of silently falling back; outgoing calls
+  launched from an E2EE chat pass `required=true` in the offer, and an invite
+  whose event carries `e2eeEnabled=true` requires E2EE even if the offer flag is
+  missing, failing closed with `E2EE_FAILED` when it cannot be honored.
 
 ### Trust model and limitations
 
 - **TOFU with visible SAS.** The authenticated signaling server relays ephemeral
   public keys. Without an out-of-band identity binding, a malicious signaling
   server could substitute its own keys on both sides; comparing the displayed SAS
-  over a trusted channel detects that substitution. This is not an independent
-  cryptographic audit or production certification.
+  over a trusted channel detects that substitution. The SAS is 32 bits
+  (`XXXX-XXXX`), so an unverified comparison has a 2^-32 false-accept chance if
+  a user guesses; both Web and Android 1:1 calls and every active group-call
+  tile display it. This is not an independent cryptographic audit or production
+  certification.
 - The application layer protects media payloads from a compromised TURN relay or
   a signaling server that only observes traffic; call metadata (participants,
   timing, IP addresses, RTP headers) is not hidden.
+- Authentication failures drop the affected frame/track and never emit plaintext;
+  they do not renegotiate or change an active E2EE badge, so a persistent key
+  mismatch appears as missing media rather than a downgrade. The frame layer has
+  no separate anti-replay window and relies on DTLS-SRTP/RTP ordering; a
+  malicious peer replaying its own captured frames inside the same call is not
+  prevented by this layer.
 - Web ↔ Android native 1:1 calls cannot negotiate a common mode yet and are
   transport-only outside E2EE conversations; in E2EE conversations they fail
-  closed. Group calls remain Web/WebView-only in this increment.
+  closed. A callee that cannot satisfy the handshake ignores the invite locally
+  (so another device of the account can answer), which means the caller may wait
+  until the normal ring timeout rather than seeing an E2EE-specific rejection.
+  Group calls remain Web/WebView-only in this increment.
 - Group E2EE is pairwise per mesh leg (not a group sender-key scheme). A peer
   leg that receives no hello within 5 s falls back to transport encryption for an
   older client and is marked `Mã hóa vận chuyển`; a leg that accepted a valid
@@ -287,8 +322,7 @@ Server events are delivered to the authenticated participant's own
     "sdp": null,
     "candidate": null,
     "reason": "COMPLETED|REJECTED|CANCELLED|MISSED|BUSY|FAILED",
-    "durationSeconds": 0,
-    "e2ee": null
+    "durationSeconds": 0
   }
 }
 ```
