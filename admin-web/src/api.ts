@@ -3,6 +3,7 @@
 
 import { broadcastSessionEnd, rememberSessionBaseline } from './lib/sessionSync';
 import { isStaffRole, type AdminRole, type StaffRole } from './lib/roles';
+import { safeStorageGet, safeStorageRemove, safeStorageSet } from './lib/storage';
 import {
   isWebAuthnSupported,
   mapWebAuthnError,
@@ -96,36 +97,30 @@ let sessionGeneration = 0;
 // sessionStorage.clear() (unlike the token keys), letting a later 401 expire
 // the shell instead of stranding it with me set but no credentials. Seed it
 // from storage so a page reload that restored a session is covered too.
-let hadSession = (() => {
-  try {
-    return Boolean(
-      sessionStorage.getItem(ACCESS_KEY)
-      || sessionStorage.getItem(REFRESH_KEY)
-      || sessionStorage.getItem(PROOF_KEY),
-    );
-  } catch {
-    return false;
-  }
-})();
+let hadSession = Boolean(
+  safeStorageGet('session', ACCESS_KEY)
+  || safeStorageGet('session', REFRESH_KEY)
+  || safeStorageGet('session', PROOF_KEY),
+);
 
 function writeTokens(access: string, refresh: string) {
-  sessionStorage.setItem(ACCESS_KEY, access);
+  safeStorageSet('session', ACCESS_KEY, access);
   if (refresh.startsWith(COOKIE_PREFIX)) {
-    sessionStorage.removeItem(REFRESH_KEY);
-    sessionStorage.setItem(PROOF_KEY, refresh.slice(COOKIE_PREFIX.length));
+    safeStorageRemove('session', REFRESH_KEY);
+    safeStorageSet('session', PROOF_KEY, refresh.slice(COOKIE_PREFIX.length));
   } else {
-    sessionStorage.removeItem(PROOF_KEY);
-    sessionStorage.setItem(REFRESH_KEY, refresh);
+    safeStorageRemove('session', PROOF_KEY);
+    safeStorageSet('session', REFRESH_KEY, refresh);
   }
 }
 
 export const tokenStore = {
   get access() {
-    return sessionStorage.getItem(ACCESS_KEY);
+    return safeStorageGet('session', ACCESS_KEY);
   },
   get refresh() {
-    const proof = sessionStorage.getItem(PROOF_KEY);
-    return proof ? COOKIE_PREFIX + proof : sessionStorage.getItem(REFRESH_KEY);
+    const proof = safeStorageGet('session', PROOF_KEY);
+    return proof ? COOKIE_PREFIX + proof : safeStorageGet('session', REFRESH_KEY);
   },
   get generation() {
     return sessionGeneration;
@@ -134,9 +129,9 @@ export const tokenStore = {
     sessionGeneration += 1;
     hadSession = true;
     clearStepUpTokens();
-    sessionStorage.removeItem(IDEMPOTENCY_KEY);
+    safeStorageRemove('session', IDEMPOTENCY_KEY);
     // A fresh login invalidates any stale "session expired" notice.
-    sessionStorage.removeItem(SESSION_EXPIRED_KEY);
+    safeStorageRemove('session', SESSION_EXPIRED_KEY);
     writeTokens(access, refresh);
     rememberSessionBaseline();
   },
@@ -144,10 +139,10 @@ export const tokenStore = {
     sessionGeneration += 1;
     hadSession = false;
     clearStepUpTokens();
-    sessionStorage.removeItem(ACCESS_KEY);
-    sessionStorage.removeItem(PROOF_KEY);
-    sessionStorage.removeItem(REFRESH_KEY);
-    sessionStorage.removeItem(IDEMPOTENCY_KEY);
+    safeStorageRemove('session', ACCESS_KEY);
+    safeStorageRemove('session', PROOF_KEY);
+    safeStorageRemove('session', REFRESH_KEY);
+    safeStorageRemove('session', IDEMPOTENCY_KEY);
   },
 };
 
@@ -488,7 +483,7 @@ function newUuidV4(): string | null {
 }
 
 function idempotencyKeyFor(refresh: string): string | null {
-  const stored = sessionStorage.getItem(IDEMPOTENCY_KEY);
+  const stored = safeStorageGet('session', IDEMPOTENCY_KEY);
   if (stored) {
     try {
       const saved = JSON.parse(stored) as { key?: string; refreshHash?: string };
@@ -504,10 +499,11 @@ function idempotencyKeyFor(refresh: string): string | null {
   // header rather than sending a non-UUID the server would reject with 400.
   const key = newUuidV4();
   if (!key) {
-    sessionStorage.removeItem(IDEMPOTENCY_KEY);
+    safeStorageRemove('session', IDEMPOTENCY_KEY);
     return null;
   }
-  sessionStorage.setItem(
+  safeStorageSet(
+    'session',
     IDEMPOTENCY_KEY,
     JSON.stringify({ key, refreshHash: refreshHash(refresh) }),
   );
@@ -548,7 +544,7 @@ let refreshing: { generation: number; result: Promise<RefreshOutcome> } | null =
 function expireSession(generation: number) {
   if (generation !== sessionGeneration) return;
   tokenStore.clear();
-  sessionStorage.setItem(SESSION_EXPIRED_KEY, '1');
+  safeStorageSet('session', SESSION_EXPIRED_KEY, '1');
   window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
   broadcastSessionEnd('expired');
 }
@@ -606,7 +602,7 @@ async function tryRefresh(generation: number): Promise<RefreshOutcome> {
       }
       writeTokens(body.accessToken, next);
       // The attempt is answered; a later 401 mints its own key.
-      sessionStorage.removeItem(IDEMPOTENCY_KEY);
+      safeStorageRemove('session', IDEMPOTENCY_KEY);
       return 'ok';
     } catch {
       return 'transient';

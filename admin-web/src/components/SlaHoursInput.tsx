@@ -17,6 +17,7 @@ export function SlaHoursInput({
 }) {
   const { t } = useI18n();
   const errorId = useId();
+  const hintId = useId();
   const [draft, setDraft] = useState(value);
 
   useEffect(() => {
@@ -25,6 +26,11 @@ export function SlaHoursInput({
 
   const trimmed = draft.trim();
   const invalid = trimmed !== '' && !isValidSla(trimmed);
+  // While an invalid draft is being typed the previously committed filter is
+  // still what the URL/query applies: say so explicitly instead of leaving the
+  // field and the results silently out of sync. Leaving the field restores the
+  // applied value so display and query agree again.
+  const pendingHint = invalid && value !== '';
 
   return (
     <label className="filter-field">
@@ -38,7 +44,9 @@ export function SlaHoursInput({
         placeholder="24"
         aria-label={t('reports.filter.slaHours')}
         aria-invalid={invalid || undefined}
-        aria-describedby={invalid ? errorId : undefined}
+        aria-describedby={invalid
+          ? (pendingHint ? `${errorId} ${hintId}` : errorId)
+          : undefined}
         value={draft}
         onChange={(e) => {
           const next = e.target.value;
@@ -48,10 +56,24 @@ export function SlaHoursInput({
             onCommit(nextTrimmed);
           }
         }}
+        onBlur={() => {
+          if (invalid) setDraft(value);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && invalid) {
+            e.preventDefault();
+            setDraft(value);
+          }
+        }}
       />
       {invalid && (
         <span id={errorId} className="form-error filter-field-hint" role="alert">
           {t('reports.filter.slaHoursInvalid')}
+        </span>
+      )}
+      {pendingHint && (
+        <span id={hintId} className="filter-field-hint">
+          {t('reports.filter.slaHoursPending', { hours: value })}
         </span>
       )}
     </label>

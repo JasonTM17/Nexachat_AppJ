@@ -200,6 +200,68 @@ describe('OverviewPage', () => {
     expect(screen.getByText('5 active devices · 2 encrypted chats')).toBeInTheDocument();
   });
 
+  it('keeps the last good E2EE card when an E2EE refresh fails', async () => {
+    sessionStorage.setItem('admin.accessToken', 'tok');
+    let failE2ee = false;
+    const snapshot: E2eeAdminSnapshot = {
+      settings: {
+        revision: 1,
+        activationEnabled: true,
+        activationOverride: null,
+        envActivationDefault: true,
+        requireV2: false,
+        settingsUiEnabled: false,
+        settingsUiOverride: null,
+        maxActiveDevices: 10,
+        updatedBy: null,
+        updatedAt: null,
+      },
+      overview: {
+        activeDevices: 5,
+        v2CapableDevices: 5,
+        revokedDevices: 0,
+        usersWithActiveDevice: 4,
+        enabledConversations: 2,
+        v2Conversations: 2,
+        v1Conversations: 0,
+        overCapUsers: 0,
+      },
+    };
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') {
+        return Promise.resolve({ userId: 'admin-1', role: 'ADMIN', displayName: 'Root' });
+      }
+      if (path === '/api/v1/admin/overview') return Promise.resolve(overview());
+      if (path === '/api/v1/admin/e2ee') {
+        return failE2ee
+          ? Promise.reject(new ApiException(503, 'DOWN', 'down'))
+          : Promise.resolve(snapshot);
+      }
+      return Promise.reject(new Error(`unstubbed ${path}`));
+    });
+    render(
+      <MemoryRouter>
+        <I18nProvider>
+          <SessionProvider>
+            <OverviewPage />
+          </SessionProvider>
+        </I18nProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('5 active devices · 2 encrypted chats')).toBeInTheDocument();
+
+    failE2ee = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() =>
+      expect(apiMock.mock.calls.filter(([p]) => p === '/api/v1/admin/e2ee')).toHaveLength(2),
+    );
+    await act(async () => {
+      for (let i = 0; i < 6; i += 1) await Promise.resolve();
+    });
+    expect(screen.getByText('5 active devices · 2 encrypted chats')).toBeInTheDocument();
+    expect(screen.getByText('End-to-end encryption')).toBeInTheDocument();
+  });
+
   it('deep-links the open-alerts KPI to /alerts while keeping the tile look', async () => {
     apiMock.mockResolvedValue(overview());
     renderPage();

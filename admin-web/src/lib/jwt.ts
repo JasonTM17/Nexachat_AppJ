@@ -1,7 +1,9 @@
 // Access tokens are opaque to the console except for their `exp` claim, which
-// drives the header session countdown and the clean expiry sign-out. Every
-// helper tolerates missing/malformed tokens so legacy or test fixtures with
-// non-JWT access tokens simply render no countdown instead of crashing.
+// drives the header countdown to the next token rotation. It never ends the
+// session by itself: api.ts refreshes on 401 and only a rejected refresh or a
+// server revocation signs the operator out. Every helper tolerates
+// missing/malformed tokens so legacy or test fixtures with non-JWT access
+// tokens simply render no countdown instead of crashing.
 
 function decodeBase64Url(segment: string): string | null {
   if (!segment) return null;

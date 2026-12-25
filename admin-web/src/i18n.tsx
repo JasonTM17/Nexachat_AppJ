@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from 'react';
 import { setTimeLang } from './lib/locale';
+import { safeStorageGet, safeStorageSet } from './lib/storage';
 
 export type Lang = 'en' | 'vi';
 
@@ -814,6 +815,10 @@ export const STRINGS = {
     'session.idle.body': 'You will be signed out in {seconds}s because of inactivity.',
     'session.idle.stay': 'Stay signed in',
     'session.idle.signOut': 'Sign out now',
+    'unsaved.title': 'Discard unsaved changes?',
+    'unsaved.body': 'Your unsaved edits will be lost if you leave this page.',
+    'unsaved.stay': 'Keep editing',
+    'unsaved.leave': 'Discard changes',
     'login.notice.idle': 'You were signed out automatically after a period of inactivity.',
     'palette.trigger': 'Search or jump to…',
     'palette.title': 'Command palette',
@@ -847,6 +852,7 @@ export const STRINGS = {
     'reports.filter.overdue': 'Overdue only',
     'reports.filter.slaHours': 'SLA hours',
     'reports.filter.slaHoursInvalid': 'Enter a whole number from 1 to 720.',
+    'reports.filter.slaHoursPending': 'Still filtering by {hours}h until this is valid.',
     'reports.overdue': 'Overdue',
     'reports.slaDue': 'Due {time}',
     'reports.error.resolutionConflict': 'This report changed or was already resolved. The queue was refreshed; review it again.',
@@ -877,11 +883,15 @@ export const STRINGS = {
     'bulk.error.FORBIDDEN': 'Not permitted',
     'bulk.error.NOT_ADMIN': 'Admin role required',
     'bulk.error.LAST_ADMIN': 'Cannot suspend the last admin',
+    'bulk.error.REPORT_RESOLUTION_CONFLICT': 'Already resolved or changed',
+    'bulk.error.REPORT_ASSIGNMENT_CONFLICT': 'Assignment changed elsewhere',
     'case.open': 'Case',
     'case.close': 'Hide case',
     'case.timeline': 'Case timeline',
     'case.events.empty': 'No events yet.',
     'case.event.kind': 'Event',
+    'case.event.RESOLVED': 'Resolved',
+    'case.event.NOTE': 'Note',
     'case.notes': 'Notes',
     'case.notes.empty': 'No notes yet.',
     'case.note.label': 'Add a note',
@@ -972,6 +982,8 @@ export const STRINGS = {
     'userTools.deletion.actual': 'Actual',
     'audit.filter.purpose': 'Purpose',
     'audit.page.cursor': 'Cursor page {n}',
+    'audit.cursor.invalid': 'That page link was invalid, so the audit log started from the first page.',
+    'audit.cursor.reset': 'Start from first page',
     'audit.exports.title': 'Async exports',
     'audit.exports.create': 'New export',
     'audit.exports.queued': 'Export queued.',
@@ -2326,6 +2338,10 @@ export const STRINGS = {
     'session.idle.body': 'Bạn sẽ bị đăng xuất sau {seconds} giây do không hoạt động.',
     'session.idle.stay': 'Tiếp tục phiên',
     'session.idle.signOut': 'Đăng xuất ngay',
+    'unsaved.title': 'Bỏ thay đổi chưa lưu?',
+    'unsaved.body': 'Các chỉnh sửa chưa lưu sẽ bị mất nếu bạn rời trang này.',
+    'unsaved.stay': 'Tiếp tục chỉnh sửa',
+    'unsaved.leave': 'Bỏ thay đổi',
     'login.notice.idle': 'Bạn đã được đăng xuất tự động sau một thời gian không hoạt động.',
     'palette.trigger': 'Tìm kiếm hoặc chuyển nhanh…',
     'palette.title': 'Bảng lệnh',
@@ -2359,6 +2375,7 @@ export const STRINGS = {
     'reports.filter.overdue': 'Chỉ quá hạn',
     'reports.filter.slaHours': 'Giờ SLA',
     'reports.filter.slaHoursInvalid': 'Nhập số nguyên từ 1 đến 720.',
+    'reports.filter.slaHoursPending': 'Vẫn đang lọc theo {hours} giờ cho đến khi giá trị hợp lệ.',
     'reports.overdue': 'Quá hạn',
     'reports.slaDue': 'Hạn {time}',
     'reports.error.resolutionConflict': 'Báo cáo đã thay đổi hoặc đã được xử lý. Hàng đợi đã được làm mới; vui lòng xem lại.',
@@ -2389,11 +2406,15 @@ export const STRINGS = {
     'bulk.error.FORBIDDEN': 'Không có quyền',
     'bulk.error.NOT_ADMIN': 'Cần quyền quản trị viên',
     'bulk.error.LAST_ADMIN': 'Không thể khóa quản trị viên cuối cùng',
+    'bulk.error.REPORT_RESOLUTION_CONFLICT': 'Đã được xử lý hoặc đã thay đổi',
+    'bulk.error.REPORT_ASSIGNMENT_CONFLICT': 'Phân công đã thay đổi ở nơi khác',
     'case.open': 'Hồ sơ',
     'case.close': 'Ẩn hồ sơ',
     'case.timeline': 'Dòng thời gian hồ sơ',
     'case.events.empty': 'Chưa có sự kiện.',
     'case.event.kind': 'Sự kiện',
+    'case.event.RESOLVED': 'Đã xử lý',
+    'case.event.NOTE': 'Ghi chú',
     'case.notes': 'Ghi chú',
     'case.notes.empty': 'Chưa có ghi chú.',
     'case.note.label': 'Thêm ghi chú',
@@ -2484,6 +2505,8 @@ export const STRINGS = {
     'userTools.deletion.actual': 'Thực tế',
     'audit.filter.purpose': 'Mục đích',
     'audit.page.cursor': 'Trang con trỏ {n}',
+    'audit.cursor.invalid': 'Liên kết trang không hợp lệ nên nhật ký kiểm toán đã bắt đầu lại từ trang đầu tiên.',
+    'audit.cursor.reset': 'Bắt đầu từ trang đầu tiên',
     'audit.exports.title': 'Xuất bất đồng bộ',
     'audit.exports.create': 'Tạo bản xuất',
     'audit.exports.queued': 'Đã xếp hàng xuất.',
@@ -3117,7 +3140,7 @@ function initialLang(stored: string | null): Lang {
 
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(() => {
-    const initial = initialLang(localStorage.getItem('admin.lang'));
+    const initial = initialLang(safeStorageGet('local', 'admin.lang'));
     setTimeLang(initial);
     return initial;
   });
@@ -3131,7 +3154,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     () => ({
       lang,
       setLang: (next: Lang) => {
-        localStorage.setItem('admin.lang', next);
+        safeStorageSet('local', 'admin.lang', next);
         setTimeLang(next);
         setLangState(next);
       },

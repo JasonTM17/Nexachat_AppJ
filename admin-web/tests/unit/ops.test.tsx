@@ -354,6 +354,109 @@ describe('OpsPage', () => {
     await waitFor(() => expect(within(region).getByText(/Revision: 5/)).toBeInTheDocument());
   });
 
+  it('merges Ops pipeline conflict reloads per field, clears the stale reason, and retries with the new revision', async () => {
+    const user = userEvent.setup();
+    const putBodies: unknown[] = [];
+    let server = pipeline({ revision: 2, enabled: true, dryRun: false, referenceOnly: true });
+    stub({
+      pipelineGet: () => Promise.resolve(server),
+      pipelinePut: (body) => {
+        putBodies.push(body);
+        if ((body as { expectedRevision: number }).expectedRevision !== server.revision) {
+          return Promise.reject(new ApiException(409, 'ADMIN_OPS_SETTINGS_CONFLICT', 'stale'));
+        }
+        return Promise.resolve(pipeline({ revision: 8, enabled: false, dryRun: true, referenceOnly: true }));
+      },
+    });
+    renderPage();
+    const region = await screen.findByRole('region', { name: 'Runtime alert pipeline' });
+    await waitFor(() => expect(within(region).getByText(/Revision: 2/)).toBeInTheDocument());
+
+    // Local edit: turn dry-run on. Another admin disables the pipeline and
+    // saves first, bumping the revision.
+    await user.click(within(region).getByRole('checkbox', { name: 'Dry run' }));
+    const reason = within(region).getByLabelText('Reason');
+    await user.type(reason, 'maintenance window');
+    server = pipeline({ revision: 7, enabled: false, dryRun: false, referenceOnly: true });
+    await user.click(within(region).getByRole('button', { name: 'Save' }));
+
+    expect(await within(region).findByRole('alert')).toHaveTextContent(
+      'Settings changed elsewhere. Reloaded the latest values; review and try again.',
+    );
+    await waitFor(() => expect(within(region).getByText(/Revision: 7/)).toBeInTheDocument());
+    // The untouched field adopts the server value; the operator's edit stays.
+    expect(within(region).getByRole('checkbox', { name: 'Enabled' })).not.toBeChecked();
+    expect(within(region).getByRole('checkbox', { name: 'Dry run' })).toBeChecked();
+    expect(within(region).getByRole('checkbox', { name: 'Reference only' })).toBeChecked();
+    expect(reason).toHaveValue('');
+
+    await user.click(within(region).getByRole('button', { name: 'Save' }));
+    expect(await within(region).findByRole('alert')).toHaveTextContent('A reason is required');
+    await user.type(reason, 'retry after conflict');
+    await user.click(within(region).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(putBodies).toHaveLength(2));
+    expect(putBodies[1]).toEqual({
+      enabled: false,
+      dryRun: true,
+      referenceOnly: true,
+      expectedRevision: 7,
+      reason: 'retry after conflict',
+    });
+  });
+
+  it('merges Ops release-expectation conflict reloads per field and clears the stale reason', async () => {
+    const user = userEvent.setup();
+    const putBodies: unknown[] = [];
+    const firstSha = 'abcdef1234567890abcdef1234567890abcdef12';
+    const otherSha = '1111111111111111111111111111111111111111';
+    let server = expectation({ revision: 1, sha: firstSha, version: '1.2.3', tag: 'v1.2.3' });
+    stub({
+      expectationGet: () => Promise.resolve(server),
+      expectationPut: (body) => {
+        putBodies.push(body);
+        if ((body as { expectedRevision: number }).expectedRevision !== server.revision) {
+          return Promise.reject(new ApiException(409, 'ADMIN_OPS_SETTINGS_CONFLICT', 'stale'));
+        }
+        return Promise.resolve(expectation({
+          revision: 5,
+          sha: otherSha,
+          version: '1.2.3',
+          tag: 'v1.2.4',
+        }));
+      },
+    });
+    renderPage();
+    const region = await screen.findByRole('region', { name: 'Expected release' });
+    await waitFor(() => expect(within(region).getByText(/Revision: 1/)).toBeInTheDocument());
+    const tag = within(region).getByLabelText('Tag');
+    const reason = within(region).getByLabelText('Reason');
+    await user.clear(tag);
+    await user.type(tag, 'v1.2.4');
+    await user.type(reason, 'cut release');
+    server = expectation({ revision: 4, sha: otherSha, version: '1.2.3', tag: 'v1.2.3' });
+    await user.click(within(region).getByRole('button', { name: 'Save' }));
+
+    expect(await within(region).findByRole('alert')).toHaveTextContent(
+      'Settings changed elsewhere. Reloaded the latest values; review and try again.',
+    );
+    await waitFor(() => expect(within(region).getByText(/Revision: 4/)).toBeInTheDocument());
+    expect(tag).toHaveValue('v1.2.4');
+    expect(within(region).getByLabelText('Release SHA')).toHaveValue('1111111111111111111111111111111111111111');
+    expect(within(region).getByLabelText('Version')).toHaveValue('1.2.3');
+    expect(reason).toHaveValue('');
+
+    await user.type(reason, 'retry tag');
+    await user.click(within(region).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(putBodies).toHaveLength(2));
+    expect(putBodies[1]).toEqual({
+      sha: otherSha,
+      version: '1.2.3',
+      tag: 'v1.2.4',
+      expectedRevision: 4,
+      reason: 'retry tag',
+    });
+  });
+
   it('validates and saves the expected release with a revision guard and reloads on conflict', async () => {
     const user = userEvent.setup();
     let putBody: unknown = null;

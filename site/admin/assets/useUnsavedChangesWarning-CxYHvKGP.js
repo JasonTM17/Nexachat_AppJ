@@ -1,1 +1,0 @@
-import{r as t}from"./index-TEinl1Zr.js";function a(e){t.useEffect(()=>{if(!e)return;const n=r=>{r.preventDefault(),r.returnValue=""};return window.addEventListener("beforeunload",n),()=>window.removeEventListener("beforeunload",n)},[e])}export{a as u};

@@ -200,7 +200,8 @@ export default function OverviewPage() {
     });
     if (isAdmin) {
       latestE2ee(api<E2eeAdminSnapshot>('/api/v1/admin/e2ee'), (snap) => {
-        setE2eeStats(snap);
+        // A failed refresh must not wipe the last good E2EE summary card.
+        if (snap) setE2eeStats(snap);
       });
     }
   }, [latest, latestE2ee, days, isAdmin]);
