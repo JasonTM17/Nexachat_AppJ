@@ -147,6 +147,15 @@ public class ReportService {
      * dedupe re-read on a concurrent duplicate.
      */
     public Result submit(UUID userId, CreateReportRequest request) {
+        // Run cheap non-DB syntactic guards before consuming quota; keep DB
+        // target existence checks after quota to prevent unthrottled probing.
+        String details = normalizeOptional(request.details());
+        if (request.targetType() == Report.TargetType.NOTE && request.expectedNoteVersion() == null) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "expectedNoteVersion is required for Note reports");
+        }
+        if (request.targetType() == Report.TargetType.USER && userId.equals(request.targetId())) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Cannot report yourself");
+        }
         RateLimitService.Consumption consumption = quotaStore != null
                 ? quotaStore.tryConsume("report:submit:" + userId, SUBMIT_LIMIT, SUBMIT_WINDOW)
                 : rateLimitService.tryConsume("report:submit:" + userId, SUBMIT_LIMIT, SUBMIT_WINDOW);
@@ -156,15 +165,12 @@ public class ReportService {
         }
 
         if (request.targetType() == Report.TargetType.NOTE) {
-            if (request.expectedNoteVersion() == null) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "expectedNoteVersion is required for Note reports");
-            }
             Integer[] resolvedRevision = new Integer[1];
             try {
                 return new TransactionTemplate(transactionManagers.getObject()).execute(status -> {
                     NotesService.ReportTarget target = notes.reportTarget(userId, request.targetId(), request.expectedNoteVersion());
                     resolvedRevision[0] = target.revision();
-                    return saveOnce(userId, request, new Snapshot(target.text(), false,
+                    return saveOnce(userId, request, details, new Snapshot(target.text(), false,
                             target.authorId(), target.revision()));
                 });
             } catch (DataIntegrityViolationException concurrentDuplicate) {
@@ -179,9 +185,6 @@ public class ReportService {
 
         Snapshot snapshot = switch (request.targetType()) {
             case USER -> {
-                if (userId.equals(request.targetId())) {
-                    throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Cannot report yourself");
-                }
                 User target = userRepository.findById(request.targetId())
                         .filter(u -> u.getDeletedAt() == null)
                         .orElseThrow(() -> ApiException.of(
@@ -210,7 +213,7 @@ public class ReportService {
         };
 
         try {
-            return saveOnce(userId, request, snapshot);
+            return saveOnce(userId, request, details, snapshot);
         } catch (DataIntegrityViolationException concurrentDuplicate) {
             // The partial unique index refused the row; the winning report is a valid retry result.
             return reportRepository.findOpen(userId, request.targetType(), request.targetId())
@@ -219,7 +222,8 @@ public class ReportService {
         }
     }
 
-    private Result saveOnce(UUID userId, CreateReportRequest request, Snapshot snapshot) {
+    private Result saveOnce(UUID userId, CreateReportRequest request, String normalizedDetails,
+                            Snapshot snapshot) {
         Optional<Report> open = snapshot.noteRevision() == null
                 ? reportRepository.findOpen(userId, request.targetType(), request.targetId())
                 : reportRepository.findOpenNote(userId, request.targetId(), snapshot.noteRevision());
@@ -229,7 +233,7 @@ public class ReportService {
 
         Report report = reportRepository.saveAndFlush(Report.create(
                 userRepository.getReferenceById(userId), request.targetType(),
-                request.targetId(), request.reason(), normalizeOptional(request.details()), snapshot.body(),
+                request.targetId(), request.reason(), normalizedDetails, snapshot.body(),
                 snapshot.reporterProvided(), clock.instant(), snapshot.noteAuthorId(),
                 snapshot.noteRevision()));
         log.info("Report {} filed by {} on {} {}", report.getId(), userId,

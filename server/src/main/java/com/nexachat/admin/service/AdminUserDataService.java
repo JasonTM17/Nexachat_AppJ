@@ -73,8 +73,6 @@ public class AdminUserDataService {
         AdminLiveRole.requireActiveAdmin(jdbc, actorId);
         String reason = AdminAuditRequests.requireReason(request == null ? null : request.reason());
         String purpose = AdminAuditRequests.optionalPurpose(request == null ? null : request.purpose());
-        consume("admin-user-data-export:" + actorId, DATA_EXPORT_PER_MINUTE,
-                "Too many user data exports");
 
         List<Map<String, Object>> profiles = jdbc.query("""
                 SELECT id, phone, display_name, avatar_url, email, role, suspended_at,
@@ -98,6 +96,8 @@ public class AdminUserDataService {
         if (profiles.isEmpty()) {
             throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
         }
+        consume("admin-user-data-export:" + actorId, DATA_EXPORT_PER_MINUTE,
+                "Too many user data exports");
 
         Map<String, Object> counts = new LinkedHashMap<>();
         counts.put("activeSessions", count("""
@@ -198,8 +198,6 @@ public class AdminUserDataService {
     public DeletionStatus deletionStatus(UUID actorId, UUID userId, String rawPurpose, String ip) {
         AdminLiveRole.requireActiveAdmin(jdbc, actorId);
         String purpose = AdminAuditRequests.optionalPurpose(rawPurpose);
-        consume("admin-user-deletion-status:" + actorId, DELETION_STATUS_PER_MINUTE,
-                "Too many deletion status checks");
 
         List<ProfileState> rows = jdbc.query("""
                 SELECT deleted_at, phone, email, display_name, avatar_url, cover_url, bio
@@ -215,6 +213,8 @@ public class AdminUserDataService {
         if (rows.isEmpty()) {
             throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
         }
+        consume("admin-user-deletion-status:" + actorId, DELETION_STATUS_PER_MINUTE,
+                "Too many deletion status checks");
         ProfileState profile = rows.getFirst();
         boolean deleted = profile.deletedAt() != null;
         List<DeletionCheck> checks = new ArrayList<>();

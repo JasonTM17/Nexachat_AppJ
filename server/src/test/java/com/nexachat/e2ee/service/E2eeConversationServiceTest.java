@@ -314,4 +314,29 @@ public class E2eeConversationServiceTest {
         assertThat(res.serverManagedActivation()).isTrue();
         verify(conversation).setE2eeVersion(2);
     }
+
+    @Test
+    void setEnabledLocksAllParticipantsSortedBeforeConversationRow() {
+        properties.setV1ActivationEnabled(true);
+        UUID low = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        UUID high = UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff");
+        Conversation conversation = directConversation(false);
+        when(conversationRepository.findByIdForUpdate(conversationId))
+                .thenReturn(Optional.of(conversation));
+        when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, high))
+                .thenReturn(true);
+        when(memberRepository.findMemberUserIds(conversationId))
+                .thenReturn(List.of(high, low));
+        when(deviceService.allMembersHaveDevices(anyList())).thenReturn(false);
+
+        assertThatThrownBy(() -> service.setEnabled(high, conversationId, true))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(ApiErrorCode.E2EE_PEER_NOT_READY);
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(memberRepository, userRepository, conversationRepository);
+        order.verify(memberRepository).findMemberUserIds(conversationId);
+        order.verify(userRepository).lockForKeyShareSorted(List.of(low, high));
+        order.verify(conversationRepository).findByIdForUpdate(conversationId);
+    }
 }

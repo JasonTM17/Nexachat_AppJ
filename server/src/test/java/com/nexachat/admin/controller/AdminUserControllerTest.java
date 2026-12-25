@@ -120,6 +120,27 @@ class AdminUserControllerTest {
                 actorId, User.Role.ADMIN, "127.0.0.1");
     }
 
+    @Test
+    void syntacticAndEnumErrorsDoNotBurnStepUpToken() {
+        signIn(User.Role.ADMIN);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> controller.changeRole(
+                targetId, new AdminUserController.RoleRequest("SUPERADMIN", "valid reason"), request))
+                .isInstanceOf(com.nexachat.common.error.ApiException.class)
+                .extracting(e -> ((com.nexachat.common.error.ApiException) e).getCode())
+                .isEqualTo(com.nexachat.common.error.ApiErrorCode.VALIDATION_FAILED);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> controller.suspend(
+                targetId, new AdminUserController.ReasonRequest("bad\0reason"), request))
+                .isInstanceOf(com.nexachat.common.error.ApiException.class)
+                .extracting(e -> ((com.nexachat.common.error.ApiException) e).getCode())
+                .isEqualTo(com.nexachat.common.error.ApiErrorCode.VALIDATION_FAILED);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> controller.bulk(
+                new AdminUserController.BulkRequest("UNKNOWN", List.of(targetId), "reason", null, null), request))
+                .isInstanceOf(com.nexachat.common.error.ApiException.class)
+                .extracting(e -> ((com.nexachat.common.error.ApiException) e).getCode())
+                .isEqualTo(com.nexachat.common.error.ApiErrorCode.VALIDATION_FAILED);
+        verifyNoInteractions(stepUpService, userService, bulkService);
+    }
+
     private void signIn(User.Role role) {
         principal = new JwtPrincipal(actorId);
         SecurityContextHolder.getContext().setAuthentication(

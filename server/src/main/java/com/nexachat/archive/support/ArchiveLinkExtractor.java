@@ -121,9 +121,26 @@ public final class ArchiveLinkExtractor {
 
     /**
      * Removes sentence punctuation glued to the end of a URL and closes only
-     * unbalanced brackets. Balanced pairs are URL content and stay.
+     * unbalanced brackets in a single linear pass. Balanced pairs stay.
      */
     private static String trimTrailing(String value) {
+        int openParen = 0;
+        int closeParen = 0;
+        int openBracket = 0;
+        int closeBracket = 0;
+        int openBrace = 0;
+        int closeBrace = 0;
+        for (int i = 0; i < value.length(); i++) {
+            switch (value.charAt(i)) {
+                case '(' -> openParen++;
+                case ')' -> closeParen++;
+                case '[' -> openBracket++;
+                case ']' -> closeBracket++;
+                case '{' -> openBrace++;
+                case '}' -> closeBrace++;
+                default -> { }
+            }
+        }
         int end = value.length();
         while (end > 0) {
             char last = value.charAt(end - 1);
@@ -131,34 +148,24 @@ public final class ArchiveLinkExtractor {
                 end--;
                 continue;
             }
-            if (last == ')' && isUnbalanced(value, end, '(', ')')) {
+            if (last == ')' && closeParen > openParen) {
+                closeParen--;
                 end--;
                 continue;
             }
-            if (last == ']' && isUnbalanced(value, end, '[', ']')) {
+            if (last == ']' && closeBracket > openBracket) {
+                closeBracket--;
                 end--;
                 continue;
             }
-            if (last == '}' && isUnbalanced(value, end, '{', '}')) {
+            if (last == '}' && closeBrace > openBrace) {
+                closeBrace--;
                 end--;
                 continue;
             }
             break;
         }
         return value.substring(0, end);
-    }
-
-    private static boolean isUnbalanced(String value, int end, char open, char close) {
-        int balance = 0;
-        for (int i = 0; i < end; i++) {
-            char c = value.charAt(i);
-            if (c == open) {
-                balance++;
-            } else if (c == close) {
-                balance--;
-            }
-        }
-        return balance < 0;
     }
 
     /**

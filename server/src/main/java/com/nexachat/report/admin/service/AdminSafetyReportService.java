@@ -351,10 +351,10 @@ public class AdminSafetyReportService {
         }
         Report.Status expected = parseExpectedStatus(expectedStatus);
         validateExpectedRevision(expectedRevision);
-        requireLiveActor(actorId, actorRole);
+        User.Role liveRole = requireLiveActor(actorId, actorRole);
         LockedResolution report = lockResolution(reportId);
         requireResolvable(report.status(), report.resolutionRevision(), expectedRevision, expected);
-        applyResolution(actorId, actorRole, "SAFETY_REPORT_RESOLVE", reportId, report.type(),
+        applyResolution(actorId, liveRole, "SAFETY_REPORT_RESOLVE", reportId, report.type(),
                 report.status(), report.resolutionRevision(), target, cleanReason, ip);
         log.info("Safety report {} ({}) resolved as {} by {}",
                 reportId, report.type(), target, actorId);
@@ -374,7 +374,7 @@ public class AdminSafetyReportService {
         }
         Report.Status expected = parseExpectedStatus(expectedStatus);
         validateExpectedRevision(expectedRevision);
-        requireLiveActor(actorId, actorRole);
+        User.Role liveRole = requireLiveActor(actorId, actorRole);
         List<LockedResolution> locked = named.query("""
                 SELECT id, target_type, status, assignee_id, assignment_revision, resolution_revision
                 FROM reports WHERE id IN (:ids) AND target_type IN """ + SAFETY_TARGETS + """
@@ -404,7 +404,7 @@ public class AdminSafetyReportService {
                         "The report changed. Reload and try again"));
                 continue;
             }
-            applyResolution(actorId, actorRole, "SAFETY_REPORT_RESOLVE", id, report.type(),
+            applyResolution(actorId, liveRole, "SAFETY_REPORT_RESOLVE", id, report.type(),
                     report.status(), report.resolutionRevision(), target, cleanReason, ip);
             results.add(ReportBulkResult.Item.succeeded(id, "RESOLVED"));
             log.info("Safety report {} ({}) bulk-resolved as {} by {}",
@@ -548,9 +548,9 @@ public class AdminSafetyReportService {
     public ReportTimelineResponse.Note addNote(UUID actorId, User.Role actorRole,
                                                UUID reportId, String body, String ip) {
         ReportWorkflowSupport.cleanNoteBody(body);
-        requireLiveActor(actorId, actorRole);
+        User.Role liveRole = requireLiveActor(actorId, actorRole);
         return ReportWorkflowSupport.addNote(jdbc, auditService, SAFETY_TARGETS,
-                "SAFETY_REPORT_NOTE", actorId, actorRole, reportId, body, ip);
+                "SAFETY_REPORT_NOTE", actorId, liveRole, reportId, body, ip);
     }
 
     /**
@@ -559,7 +559,7 @@ public class AdminSafetyReportService {
      * node could otherwise still assign or resolve reports for up to its TTL.
      * Locks the actor row FOR SHARE before any report row lock.
      */
-    private void requireLiveActor(UUID actorId, User.Role claimedRole) {
+    private User.Role requireLiveActor(UUID actorId, User.Role claimedRole) {
         if (actorId == null) {
             throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
         }
@@ -579,6 +579,7 @@ public class AdminSafetyReportService {
         if (claimedRole == User.Role.ADMIN && live != User.Role.ADMIN) {
             throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Admin role required");
         }
+        return live;
     }
 
     private static Report.Status parseStatus(String raw) {

@@ -204,4 +204,38 @@ class AdminE2eeControllerTest {
         verify(settingsService).adminRevokeAllDevices(
                 targetId, "lost laptop", actorId, User.Role.ADMIN, "203.0.113.9");
     }
+
+    @Test
+    void invalidReasonOrDeviceLimitDoesNotConsumeStepUp() {
+        signIn("ADMIN");
+        E2eeSettingsService settingsService = mock(E2eeSettingsService.class);
+        AdminStepUpService stepUp = mock(AdminStepUpService.class);
+        AdminE2eeController controller = new AdminE2eeController(
+                settingsService, stepUp, mock(ClientIpResolver.class));
+        HttpServletRequest req = mock(HttpServletRequest.class);
+        UUID id = UUID.randomUUID();
+
+        assertThatThrownBy(() -> controller.updateSettings(
+                new AdminE2eeController.UpdateSettingsRequest(1L, true, true, true, 99, "ok"), req))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        assertThatThrownBy(() -> controller.disableConversation(
+                id, new AdminE2eeController.ReasonRequest("bad\0reason"), req))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        assertThatThrownBy(() -> controller.revokeAllDevices(
+                id, new AdminE2eeController.ReasonRequest("   "), req))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        assertThatThrownBy(() -> controller.revokeDevice(
+                id, new AdminE2eeController.ReasonRequest("x".repeat(501)), req))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+
+        verifyNoInteractions(stepUp, settingsService);
+    }
 }

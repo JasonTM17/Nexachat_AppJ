@@ -112,6 +112,7 @@ public class BotPollingService {
     private final long cleanupIntervalNanos;
     private final ConcurrentHashMap<UUID, Waiter> waiters = new ConcurrentHashMap<>();
     private final Object waiterLock = new Object();
+    private final AtomicBoolean refreshQueued = new AtomicBoolean(false);
     private volatile long lastCleanupNanos;
 
     @Autowired
@@ -221,12 +222,16 @@ public class BotPollingService {
     }
 
     void notifyWaiters() {
-        if (waiters.isEmpty()) {
+        if (waiters.isEmpty() || !refreshQueued.compareAndSet(false, true)) {
             return;
         }
         try {
-            scheduler.execute(this::refreshAllWaiters);
+            scheduler.execute(() -> {
+                refreshQueued.set(false);
+                refreshAllWaiters();
+            });
         } catch (RejectedExecutionException shuttingDown) {
+            refreshQueued.set(false);
             log.debug("Bot poll notifier skipped during shutdown");
         }
     }

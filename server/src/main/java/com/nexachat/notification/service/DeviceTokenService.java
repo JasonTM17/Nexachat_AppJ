@@ -43,7 +43,7 @@ public class DeviceTokenService {
         UserDeviceToken.Platform platform = parsePlatform(request.platform());
         String deviceLabel = request.deviceLabel() != null ? request.deviceLabel().strip() : null;
 
-        User user = userRepository.findById(userId)
+        User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
         if (user.isBot()) {
             throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
@@ -110,7 +110,7 @@ public class DeviceTokenService {
             return UserDeviceToken.Platform.ANDROID;
         }
         try {
-            return UserDeviceToken.Platform.valueOf(raw.strip().toUpperCase());
+            return UserDeviceToken.Platform.valueOf(raw.strip().toUpperCase(java.util.Locale.ROOT));
         } catch (IllegalArgumentException ex) {
             return UserDeviceToken.Platform.ANDROID;
         }

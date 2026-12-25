@@ -25,7 +25,7 @@ server:
   shutdown: graceful
   compression:
     enabled: true
-    mime-types: application/json,application/xml,text/html,text/xml,text/plain,application/javascript
+    mime-types: application/json,application/problem+json,application/xml,text/html,text/xml,text/plain,application/javascript,text/css,image/svg+xml
     min-response-size: 1024
 
 logging:
@@ -44,6 +44,14 @@ spring:
     timeout-per-shutdown-phase: 20s
   jpa:
     open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          batch_size: 50
+        order_inserts: true
+        order_updates: true
+        query:
+          in_clause_parameter_padding: true
   flyway:
     validate-on-migrate: true
     # Migrations run on a dedicated direct connection with session timeouts
@@ -74,6 +82,7 @@ spring:
       connection-timeout: 30000
       validation-timeout: 5000
       max-lifetime: 1800000
+      keepalive-time: 300000
       leak-detection-threshold: 60000
       # Bound runaway statements and lock waits on every pooled connection so
       # one pathological query cannot pin the small pool. Retention jobs set a
@@ -92,6 +101,14 @@ management:
         include: health
 
 nexachat:
+  sync:
+    deduplicate-watermarks: ${NEXACHAT_SYNC_DEDUPLICATE_WATERMARKS:true}
+  hardening:
+    p3:
+      stomp-batch:
+        # Eliminates per-subscriber STOMP outbound N+1 DB lookups and duplicate
+        # JSON parses on the primary Azure VM (already enforced on Render).
+        mode: ${HARDEN_P3_STOMP_BATCH_MODE:enforce}
   jwt:
     secret: ${JWT_SECRET}
     access-ttl-seconds: 900

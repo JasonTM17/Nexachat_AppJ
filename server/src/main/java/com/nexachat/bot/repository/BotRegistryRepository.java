@@ -226,6 +226,33 @@ public class BotRegistryRepository {
                 rs.getInt("position")), botId);
     }
 
+    /** Batch-loads stored commands for multiple bots in a single query. */
+    public java.util.Map<UUID, List<StoredCommand>> commandsByBotIds(Collection<UUID> botIds) {
+        List<UUID> distinct = botIds == null ? List.of()
+                : botIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (distinct.isEmpty()) {
+            return java.util.Map.of();
+        }
+        String placeholders = String.join(",", Collections.nCopies(distinct.size(), "?"));
+        java.util.Map<UUID, List<StoredCommand>> byBot = new java.util.LinkedHashMap<>();
+        jdbc.query("""
+                SELECT bot_id, command, description, usage_suffix, position
+                FROM bot_commands
+                WHERE bot_id IN (""" + placeholders + """
+                )
+                ORDER BY bot_id, position, command
+                """, rs -> {
+            UUID botId = rs.getObject("bot_id", UUID.class);
+            byBot.computeIfAbsent(botId, ignored -> new ArrayList<>())
+                    .add(new StoredCommand(
+                            rs.getString("command"),
+                            rs.getString("description"),
+                            rs.getString("usage_suffix"),
+                            rs.getInt("position")));
+        }, distinct.toArray());
+        return byBot;
+    }
+
     /** Wire command DTOs derived from stored rows: "/command@username" + suffix. */
     public List<BotCatalog.BotCommandDto> commandDtos(String username, List<StoredCommand> commands) {
         return commands.stream()

@@ -59,7 +59,7 @@ public class ModerationQueueController {
                         overdue, slaHours, page, size));
     }
 
-    static UUID parseAssignee(String filter, UUID actorId) {
+    public static UUID parseAssignee(String filter, UUID actorId) {
         String clean = safeTrim(filter);
         if (clean == null || clean.isEmpty() || "UNASSIGNED".equalsIgnoreCase(clean)) {
             return null;
@@ -78,7 +78,11 @@ public class ModerationQueueController {
         throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Unknown assignee filter");
     }
 
-    private static String safeTrim(String value) {
+    public static boolean isUnassigned(String filter) {
+        return "UNASSIGNED".equalsIgnoreCase(safeTrim(filter));
+    }
+
+    public static String safeTrim(String value) {
         return value == null ? null : value.trim();
     }
 }

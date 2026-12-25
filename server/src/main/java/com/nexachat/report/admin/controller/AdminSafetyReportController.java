@@ -1,7 +1,9 @@
 package com.nexachat.report.admin.controller;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.nexachat.admin.controller.ModerationQueueController;
 import com.nexachat.admin.support.AdminGuard;
+import com.nexachat.admin.support.AdminText;
 import com.nexachat.admin.service.AdminStepUpService;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
@@ -97,10 +99,11 @@ public class AdminSafetyReportController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size) {
         JwtPrincipal actor = AdminGuard.requireStaff();
-        boolean unassigned = "UNASSIGNED".equals(assignee);
+        boolean unassigned = ModerationQueueController.isUnassigned(assignee);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(service.reports(status, targetType, assigneeId(assignee, actor.userId()),
+                .body(service.reports(status, targetType,
+                        ModerationQueueController.parseAssignee(assignee, actor.userId()),
                         unassigned, overdue, slaHours, page, size));
     }
 
@@ -141,7 +144,7 @@ public class AdminSafetyReportController {
     public ResponseEntity<ReportTimelineResponse.Note> addNote(@PathVariable UUID reportId,
                                                                @Valid @RequestBody NoteRequest body,
                                                                HttpServletRequest request) {
-        JwtPrincipal actor = AdminGuard.requireStaff();
+        JwtPrincipal actor = AdminGuard.requireOperator();
         ReportTimelineResponse.Note note = service.addNote(actor.userId(), AdminGuard.role(),
                 reportId, body.body(), clientIpResolver.rateLimitClientIp(request));
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -152,7 +155,7 @@ public class AdminSafetyReportController {
     @PostMapping("/bulk/assign")
     public ResponseEntity<ReportBulkResult> bulkAssign(@Valid @RequestBody BulkAssignRequest body,
                                                        HttpServletRequest request) {
-        JwtPrincipal actor = AdminGuard.requireStaff();
+        JwtPrincipal actor = AdminGuard.requireOperator();
         if (body.release() && body.assigneeId() != null) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "release cannot be combined with assigneeId");
@@ -169,7 +172,7 @@ public class AdminSafetyReportController {
     @PostMapping("/bulk/resolve")
     public ResponseEntity<ReportBulkResult> bulkResolve(@Valid @RequestBody BulkResolveRequest body,
                                                         HttpServletRequest request) {
-        JwtPrincipal actor = AdminGuard.requireStaff();
+        JwtPrincipal actor = AdminGuard.requireOperator();
         ReportBulkResult result = service.bulkResolve(actor.userId(), AdminGuard.role(),
                 body.reportIds(), body.status(), body.reason(), body.expectedRevision(),
                 body.expectedStatus(), clientIpResolver.rateLimitClientIp(request));
@@ -186,6 +189,7 @@ public class AdminSafetyReportController {
             @PathVariable UUID reportId, @Valid @RequestBody EvidenceRequest body,
             HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireStaff();
+        validateEvidenceRequest(body);
         if (AdminGuard.role() == User.Role.ADMIN) {
             stepUpService.require(request, actor, AdminStepUpService.PURPOSE_CONTENT_REVEAL);
         }
@@ -197,21 +201,20 @@ public class AdminSafetyReportController {
                 .body(evidence);
     }
 
-    private static UUID assigneeId(String filter, UUID actorId) {
-        if (filter == null || filter.isBlank() || "UNASSIGNED".equals(filter)) {
-            return null;
+    private static void validateEvidenceRequest(EvidenceRequest body) {
+        if (body == null) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Request body is required");
         }
-        if ("ME".equals(filter)) {
-            return actorId;
+        AdminText.rejectNul(body.purpose(), "purpose");
+        AdminText.rejectNul(body.reason(), "reason");
+        if (body.purpose() == null || !java.util.Set.of(
+                "FRAUD", "IMPERSONATION", "HARASSMENT", "SECURITY").contains(body.purpose())) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Unknown evidence purpose");
         }
-        try {
-            UUID id = UUID.fromString(filter);
-            if (id.toString().equalsIgnoreCase(filter)) {
-                return id;
-            }
-        } catch (IllegalArgumentException ignored) {
-            // Same validation envelope for malformed and non-canonical ids.
+        String cleanReason = body.reason() == null ? "" : body.reason().strip();
+        if (cleanReason.isEmpty() || cleanReason.length() > 500) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "A reason between 1 and 500 characters is required");
         }
-        throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Unknown assignee filter");
     }
 }

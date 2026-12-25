@@ -126,6 +126,9 @@ public class GroupCallController {
                                        @PathVariable UUID conversationId, @RequestBody Join body) {
         UUID user = principal.userId();
         rateLimiter.checkJoin(user);
+        // Canonical lock order: user -> conversation -> membership -> session.
+        // Serializes join against CallService invite/accept on single-node DBs.
+        db.queryForList("SELECT id FROM users WHERE id=? FOR NO KEY UPDATE", UUID.class, user);
         // Lock the group before the membership, matching group mutations. Only members
         // may acquire a seat lock. Recheck membership after waiting for the lock.
         lockGroupMembership(conversationId, user);
@@ -521,34 +524,105 @@ public class GroupCallController {
                 group, user, user, user);
     }
 
+    @Transactional
     @Scheduled(
             fixedDelayString = "${nexachat.group-call.cleanup-interval-ms:30000}",
             initialDelayString = "${nexachat.group-call.cleanup-interval-ms:30000}")
     public void expireSessions() {
-        List<UUID> expired = db.queryForList(
-                "DELETE FROM group_call_sessions WHERE expires_at<=now() RETURNING conversation_id",
-                UUID.class);
-        db.update("DELETE FROM group_call_signals WHERE expires_at<=now()");
-        if (expired != null && !expired.isEmpty()) {
-            Set<UUID> conversations = new LinkedHashSet<>(expired);
-            Instant now = Instant.now();
-            for (UUID convId : conversations) {
-                if (convId == null) {
-                    continue;
+        List<Map<String, Object>> candidates = db.queryForList("""
+                SELECT conversation_id, user_id FROM group_call_sessions
+                WHERE expires_at <= now()
+                ORDER BY conversation_id, user_id
+                """);
+        if (candidates != null && !candidates.isEmpty()) {
+            Set<UUID> candidateUsers = new LinkedHashSet<>();
+            Set<UUID> candidateConversations = new LinkedHashSet<>();
+            for (Map<String, Object> row : candidates) {
+                if (row.get("user_id") instanceof UUID uid) {
+                    candidateUsers.add(uid);
                 }
-                Active remaining = liveCallState(convId);
-                boolean ended = remaining.participants() == 0;
-                events.publishEvent(new GroupCallStateEvent(
-                        convId,
-                        groupTitle(convId),
-                        null,
-                        null,
-                        false,
-                        ended,
-                        !ended && remaining.video(),
-                        now));
+                if (row.get("conversation_id") instanceof UUID cid) {
+                    candidateConversations.add(cid);
+                }
+            }
+            if (!candidateUsers.isEmpty()) {
+                List<UUID> sortedUsers = candidateUsers.stream()
+                        .sorted(java.util.Comparator.comparing(UUID::toString)).toList();
+                String userPlaceholders = String.join(",", java.util.Collections.nCopies(sortedUsers.size(), "?"));
+                db.queryForList("SELECT id FROM users WHERE id IN (" + userPlaceholders
+                        + ") ORDER BY id FOR KEY SHARE", UUID.class, sortedUsers.toArray());
+            }
+            if (!candidateConversations.isEmpty()) {
+                List<UUID> sortedConvs = candidateConversations.stream()
+                        .sorted(java.util.Comparator.comparing(UUID::toString)).toList();
+                String convPlaceholders = String.join(",", java.util.Collections.nCopies(sortedConvs.size(), "?"));
+                db.queryForList("SELECT id FROM conversations WHERE id IN (" + convPlaceholders
+                        + ") ORDER BY id FOR NO KEY UPDATE", UUID.class, sortedConvs.toArray());
+                Map<UUID, Active> beforeByConv = new java.util.HashMap<>();
+                if (messageService != null) {
+                    for (UUID convId : sortedConvs) {
+                        beforeByConv.put(convId, liveCallState(convId));
+                    }
+                }
+                List<Map<String, Object>> expiredRows = db.queryForList(
+                        "DELETE FROM group_call_sessions WHERE expires_at <= now() AND conversation_id IN ("
+                                + convPlaceholders + ") RETURNING conversation_id, user_id",
+                        sortedConvs.toArray());
+                Map<UUID, List<UUID>> expiredUsersByConv = new java.util.LinkedHashMap<>();
+                for (Map<String, Object> row : expiredRows) {
+                    if (row.get("conversation_id") instanceof UUID cid) {
+                        List<UUID> owners = expiredUsersByConv.computeIfAbsent(cid, ignored -> new ArrayList<>());
+                        if (row.get("user_id") instanceof UUID uid && candidateUsers.contains(uid)) {
+                            owners.add(uid);
+                        }
+                    }
+                }
+                Instant now = Instant.now();
+                for (Map.Entry<UUID, List<UUID>> entry : expiredUsersByConv.entrySet()) {
+                    UUID convId = entry.getKey();
+                    Active remaining = liveCallState(convId);
+                    boolean ended = remaining.participants() == 0;
+                    if (ended && messageService != null) {
+                        UUID actor = firstCurrentMember(convId, entry.getValue());
+                        if (actor != null) {
+                            Active before = beforeByConv.get(convId);
+                            boolean hadVideo = before != null && before.video();
+                            messageService.postSystemMessage(
+                                    actor,
+                                    convId,
+                                    "CALL|COMPLETED|0|" + actor + (hadVideo ? "|VIDEO" : ""));
+                        }
+                    }
+                    events.publishEvent(new GroupCallStateEvent(
+                            convId,
+                            groupTitle(convId),
+                            null,
+                            null,
+                            false,
+                            ended,
+                            !ended && remaining.video(),
+                            now));
+                }
             }
         }
+        db.update("DELETE FROM group_call_signals WHERE expires_at<=now()");
+    }
+
+    private UUID firstCurrentMember(UUID conversationId, List<UUID> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return null;
+        }
+        String placeholders = String.join(",", java.util.Collections.nCopies(userIds.size(), "?"));
+        Object[] args = new Object[userIds.size() + 1];
+        args[0] = conversationId;
+        for (int i = 0; i < userIds.size(); i++) {
+            args[i + 1] = userIds.get(i);
+        }
+        List<UUID> members = db.queryForList(
+                "SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id IN ("
+                        + placeholders + ") ORDER BY user_id LIMIT 1",
+                UUID.class, args);
+        return members.isEmpty() ? null : members.getFirst();
     }
 
     private int countLiveSeats(UUID group) {

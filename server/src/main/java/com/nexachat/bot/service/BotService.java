@@ -79,8 +79,12 @@ public class BotService {
 
     @Transactional(readOnly = true)
     public List<BotCatalog.BotDto> catalog() {
-        return registry.listAvailable(BotRegistryRepository.MAX_PAGE_LIMIT).stream()
-                .map(profile -> dto(profile, false))
+        List<BotRegistryRepository.BotProfile> profiles =
+                registry.listAvailable(BotRegistryRepository.MAX_PAGE_LIMIT);
+        Map<UUID, List<BotRegistryRepository.StoredCommand>> commandsByBot =
+                loadCommands(profiles);
+        return profiles.stream()
+                .map(profile -> dto(profile, false, commandsByBot))
                 .toList();
     }
 
@@ -105,8 +109,10 @@ public class BotService {
             }
             throw invalid;
         }
+        Map<UUID, List<BotRegistryRepository.StoredCommand>> commandsByBot =
+                loadCommands(page.items());
         List<BotCatalog.BotDto> items = page.items().stream()
-                .map(profile -> dto(profile, false))
+                .map(profile -> dto(profile, false, commandsByBot))
                 .toList();
         return new BotPage(items, page.nextCursor());
     }
@@ -122,6 +128,7 @@ public class BotService {
     public BotCatalog.ConversationBotsDto setInstalled(UUID caller, UUID conversationId, String username, boolean install) {
         Conversation preRead = conversations.findById(conversationId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND));
+        requireRole(caller, conversationId);
         String normalized = username == null ? null : username.trim().toLowerCase(Locale.ROOT);
         BotRegistryRepository.BotProfile target = registry.findByUsername(normalized)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Unknown bot username"));
@@ -198,22 +205,45 @@ public class BotService {
 
     /** Complete installed set (including unavailable rows) plus available uninstalled built-ins. */
     private List<BotCatalog.BotDto> completeBots(UUID conversationId) {
-        Map<UUID, BotCatalog.BotDto> byId = new LinkedHashMap<>();
-        for (BotRegistryRepository.InstalledBot installed : registry.installed(conversationId)) {
-            BotRegistryRepository.BotProfile profile = installed.profile();
-            byId.put(profile.id(), dto(profile, true));
+        List<BotRegistryRepository.InstalledBot> installedBots = registry.installed(conversationId);
+        List<BotRegistryRepository.BotProfile> builtins = registry.availableBuiltins();
+        List<UUID> ids = new ArrayList<>(installedBots.size() + builtins.size());
+        for (BotRegistryRepository.InstalledBot installed : installedBots) {
+            ids.add(installed.profile().id());
         }
-        for (BotRegistryRepository.BotProfile builtin : registry.availableBuiltins()) {
-            byId.putIfAbsent(builtin.id(), dto(builtin, false));
+        for (BotRegistryRepository.BotProfile builtin : builtins) {
+            ids.add(builtin.id());
+        }
+        Map<UUID, List<BotRegistryRepository.StoredCommand>> commandsByBot =
+                registry.commandsByBotIds(ids);
+        Map<UUID, BotCatalog.BotDto> byId = new LinkedHashMap<>();
+        for (BotRegistryRepository.InstalledBot installed : installedBots) {
+            BotRegistryRepository.BotProfile profile = installed.profile();
+            byId.put(profile.id(), dto(profile, true, commandsByBot));
+        }
+        for (BotRegistryRepository.BotProfile builtin : builtins) {
+            byId.putIfAbsent(builtin.id(), dto(builtin, false, commandsByBot));
         }
         List<BotCatalog.BotDto> bots = new ArrayList<>(byId.values());
         bots.sort(DISPLAY_ORDER);
         return List.copyOf(bots);
     }
 
-    private BotCatalog.BotDto dto(BotRegistryRepository.BotProfile profile, boolean installed) {
-        List<BotCatalog.BotCommandDto> botCommands = registry.commandDtos(
-                profile.username(), registry.commands(profile.id()));
+    private Map<UUID, List<BotRegistryRepository.StoredCommand>> loadCommands(
+            List<BotRegistryRepository.BotProfile> profiles) {
+        if (profiles.isEmpty()) {
+            return Map.of();
+        }
+        return registry.commandsByBotIds(
+                profiles.stream().map(BotRegistryRepository.BotProfile::id).toList());
+    }
+
+    private BotCatalog.BotDto dto(BotRegistryRepository.BotProfile profile, boolean installed,
+                                  Map<UUID, List<BotRegistryRepository.StoredCommand>> commandsByBot) {
+        List<BotRegistryRepository.StoredCommand> stored =
+                commandsByBot.getOrDefault(profile.id(), List.of());
+        List<BotCatalog.BotCommandDto> botCommands =
+                registry.commandDtos(profile.username(), stored);
         return BotRegistryRepository.toDto(profile, installed, botCommands);
     }
 
@@ -258,8 +288,12 @@ public class BotService {
         if (fromBot) {
             return new BotCommandRouter.None();
         }
-        List<BotCommandRouter.InstalledBot> installed = registry.installed(conversation.getId()).stream()
-                .map(this::routedBot)
+        List<BotRegistryRepository.InstalledBot> installedRows = registry.installed(conversation.getId());
+        Map<UUID, List<BotRegistryRepository.StoredCommand>> commandsByBot =
+                registry.commandsByBotIds(installedRows.stream()
+                        .map(installedBot -> installedBot.profile().id()).toList());
+        List<BotCommandRouter.InstalledBot> installed = installedRows.stream()
+                .map(installedBot -> routedBot(installedBot, commandsByBot))
                 .toList();
         return router.route(new BotCommandRouter.Source(source.id(), source.senderId(),
                 source.createdAt(), source.content(), false), installed);
@@ -276,12 +310,15 @@ public class BotService {
         };
     }
 
-    private BotCommandRouter.InstalledBot routedBot(BotRegistryRepository.InstalledBot installed) {
+    private BotCommandRouter.InstalledBot routedBot(
+            BotRegistryRepository.InstalledBot installed,
+            Map<UUID, List<BotRegistryRepository.StoredCommand>> commandsByBot) {
         BotRegistryRepository.BotProfile profile = installed.profile();
         return new BotCommandRouter.InstalledBot(
                 profile.id(), profile.username(), profile.displayName(), profile.description(),
                 profile.kind(), profile.enabled(), profile.metadataVersion(),
-                registry.commandDtos(profile.username(), registry.commands(profile.id())));
+                registry.commandDtos(profile.username(),
+                        commandsByBot.getOrDefault(profile.id(), List.of())));
     }
 
     private static ApiException validation(String message, String field) {

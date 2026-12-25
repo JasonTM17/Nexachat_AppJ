@@ -100,9 +100,9 @@ public class E2eeDeviceService {
             throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
         }
         UUID userId = principal.userId();
-        consumeRegisterBudget(userId);
         byte[] key = decodePublicKey(publicKey);
         byte[] signingKey = decodeSigningKey(signingPublicKey);
+        consumeRegisterBudget(userId);
         // Lock the owner row before counting/inserting so two concurrent
         // registrations for the same user serialize on the device cap.
         User owner = userRepository.findByIdForUpdate(userId)

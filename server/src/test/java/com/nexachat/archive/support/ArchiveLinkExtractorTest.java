@@ -136,4 +136,18 @@ public class ArchiveLinkExtractorTest {
                 "https://b.example/2",
                 "https://c.example/3");
     }
+
+    @Test
+    public void singlePassBracketTrimHandlesMixedUnbalancedClosers() {
+        List<String> links = ArchiveLinkExtractor.extract(
+                "https://example.com/a(b)) https://example.com/a[1]] https://example.com/a{x}}} "
+                        + "https://example.com/)(a) https://example.com/a(b)c).");
+
+        assertThat(links).containsExactly(
+                "https://example.com/a(b)",
+                "https://example.com/a[1]",
+                "https://example.com/a{x}",
+                "https://example.com/)(a",
+                "https://example.com/a(b)c");
+    }
 }
