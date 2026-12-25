@@ -938,6 +938,7 @@ export default function UsersPage() {
                     key={'sessions-' + selected.user.id}
                     userId={selected.user.id}
                     onChanged={() => openDetail(selected.user.id, { silent: true })}
+                    onToast={toast.show}
                   />
                   <MessageMonitor key={'messages-' + selected.user.id} userId={selected.user.id} />
                 </>
@@ -949,11 +950,13 @@ export default function UsersPage() {
                     key={'e2ee-' + selected.user.id}
                     userId={selected.user.id}
                     onChanged={() => openDetail(selected.user.id, { silent: true })}
+                    onToast={toast.show}
                   />
                   <UserPushDevices
                     key={'push-devices-' + selected.user.id}
                     userId={selected.user.id}
                     onChanged={() => openDetail(selected.user.id, { silent: true })}
+                    onToast={toast.show}
                   />
                 </>
               )}

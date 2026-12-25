@@ -8,14 +8,17 @@ import { Chip, ConfirmDialog, ErrorBlock, Loading, Toast, fmtTime, useApiErrorMe
 export default function UserE2eeDevices({
   userId,
   onChanged,
+  onToast,
 }: {
   userId: string;
   onChanged?: () => void;
+  onToast?: (message: string) => void;
 }) {
   const { t } = useI18n();
   const formatError = useApiErrorMessage();
   const latest = useLatestRequest();
-  const toast = useToast();
+  const localToast = useToast();
+  const showToast = onToast ?? localToast.show;
   const [devices, setDevices] = useState<E2eeDeviceMetadata[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -55,7 +58,7 @@ export default function UserE2eeDevices({
         body: { reason },
       });
       setTarget(null);
-      toast.show(t('e2ee.devices.revokedSuccess'));
+      showToast(t('e2ee.devices.revokedSuccess'));
       load();
       onChanged?.();
     } catch (err) {
@@ -170,7 +173,7 @@ export default function UserE2eeDevices({
           <p className="mono micro-copy" style={{ overflowWrap: 'anywhere' }}>{target.fingerprint || target.id}</p>
         </ConfirmDialog>
       )}
-      <Toast message={toast.message} />
+      {!onToast && <Toast message={localToast.message} />}
     </section>
   );
 }

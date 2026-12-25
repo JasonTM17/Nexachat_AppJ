@@ -13,6 +13,7 @@ import { expectRecords } from '../lib/shape';
 import { enumParam, textParam, useUrlDraft, useUrlState } from '../lib/url-state';
 import { Chip, ConfirmDialog, Empty, ErrorBlock, Loading, Toast, useApiErrorMessage, useToast } from '../components/ui';
 import { useSession } from '../auth';
+import { useUnsavedChangesWarning } from '../hooks/useUnsavedChangesWarning';
 import { canOperate } from '../lib/roles';
 
 const SEVERITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
@@ -385,6 +386,9 @@ export default function RulesPage() {
     searchDraft.reset('');
     updateUrl({ q: '', category: '', type: '', enabled: '' }, { replace: true });
   };
+
+  const pendingEditBody = editing && editForm ? buildEditBody(editing, editForm) : null;
+  useUnsavedChangesWarning(pendingEditBody !== null && Object.keys(pendingEditBody).length > 0);
 
   if (loadError !== null && !rules) return <ErrorBlock onRetry={load} error={loadError} retrying={refreshing} />;
   if (!rules) return <Loading />;

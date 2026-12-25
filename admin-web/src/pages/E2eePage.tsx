@@ -27,6 +27,7 @@ import {
   type Page,
 } from '../api';
 import { useSession } from '../auth';
+import { useUnsavedChangesWarning } from '../hooks/useUnsavedChangesWarning';
 import { ROLE_KEYS, labelFromMap, useI18n } from '../i18n';
 import { expectPage, expectRecord, isRecord, malformedResponse } from '../lib/shape';
 import {
@@ -590,6 +591,14 @@ export default function E2eePage() {
     };
   }, [sessionLoading, isAdmin, convDetailId, loadConversationDetail]);
 
+  const hasUnsavedPolicy = snapshot
+    ? (activationMode !== toTriState(snapshot.settings.activationOverride)
+      || settingsUiMode !== toTriState(snapshot.settings.settingsUiOverride)
+      || requireV2 !== snapshot.settings.requireV2
+      || Number(maxActiveDevices) !== snapshot.settings.maxActiveDevices)
+    : false;
+  useUnsavedChangesWarning(hasUnsavedPolicy);
+
   if (sessionLoading) return <Loading />;
   if (!isAdmin) {
     return (
@@ -1028,7 +1037,11 @@ export default function E2eePage() {
           ) : conversations.items.length === 0 ? (
             <Empty
               title={t(hasConvFilters ? 'e2ee.conversations.emptyFiltered' : 'e2ee.conversations.empty')}
-              hint={hasConvFilters ? undefined : t('e2ee.conversations.blurb')}
+              hint={hasConvFilters ? t('common.empty.filtered') : t('e2ee.conversations.blurb')}
+              onClearFilters={hasConvFilters ? () => {
+                convSearchDraft.reset('');
+                updateUrl({ convState: 'ENABLED', convVersion: '', convQ: '', convPage: '0' });
+              } : undefined}
             />
           ) : (
             <>
@@ -1222,7 +1235,16 @@ export default function E2eePage() {
           ) : !devices ? (
             <Loading />
           ) : devices.items.length === 0 ? (
-            <Empty title={t('e2ee.roster.empty')} />
+            <Empty
+              title={t('e2ee.roster.empty')}
+              hint={Boolean(url.devStatus !== 'ACTIVE' || url.devV2 || debouncedDeviceUserId || debouncedDeviceId || debouncedDeviceSearch) ? t('common.empty.filtered') : undefined}
+              onClearFilters={Boolean(url.devStatus !== 'ACTIVE' || url.devV2 || debouncedDeviceUserId || debouncedDeviceId || debouncedDeviceSearch) ? () => {
+                deviceUserDraft.reset('');
+                deviceIdDraft.reset('');
+                deviceSearchDraft.reset('');
+                updateUrl({ devStatus: 'ACTIVE', devV2: '', devUser: '', devDevice: '', devQ: '', devPage: '0' });
+              } : undefined}
+            />
           ) : (
             <>
               <div className="table-wrap responsive-cards" aria-busy={deviceLoading || undefined}>
@@ -1352,6 +1374,11 @@ export default function E2eePage() {
           ) : overCap.items.length === 0 ? (
             <Empty
               title={t(debouncedOverSearch ? 'e2ee.overCap.emptyFiltered' : 'e2ee.overCap.empty')}
+              hint={debouncedOverSearch ? t('common.empty.filtered') : undefined}
+              onClearFilters={debouncedOverSearch ? () => {
+                overSearchDraft.reset('');
+                updateUrl({ overQ: '', overPage: '0' });
+              } : undefined}
             />
           ) : (
             <>
@@ -1545,11 +1572,17 @@ export default function E2eePage() {
           ) : (
             <>
               <section>
-                <h3>{t('e2ee.detail.type')}</h3>
+                <h3>{t('e2ee.detail.overview')}</h3>
                 <dl className="evidence-meta">
                   <div>
                     <dt>{t('e2ee.detail.type')}</dt>
-                    <dd>{convDetail.type || '—'}</dd>
+                    <dd>
+                      {convDetail.type === 'DIRECT'
+                        ? t('e2ee.detail.type.DIRECT')
+                        : convDetail.type === 'GROUP'
+                          ? t('e2ee.detail.type.GROUP')
+                          : (convDetail.type || '—')}
+                    </dd>
                   </div>
                   <div>
                     <dt>{t('e2ee.detail.conversationTitle')}</dt>
@@ -1593,9 +1626,9 @@ export default function E2eePage() {
                 <h3>{t('e2ee.detail.deviceSummary')}</h3>
                 <p>
                   {t('e2ee.detail.deviceSummaryValue', {
-                    active: convDetail.deviceSummary.activeDevices,
-                    revoked: convDetail.deviceSummary.revokedDevices,
-                    v2: convDetail.deviceSummary.v2CapableActiveDevices,
+                    active: fmtNum(convDetail.deviceSummary.activeDevices),
+                    revoked: fmtNum(convDetail.deviceSummary.revokedDevices),
+                    v2: fmtNum(convDetail.deviceSummary.v2CapableActiveDevices),
                   })}
                 </p>
                 <div className="action-row">

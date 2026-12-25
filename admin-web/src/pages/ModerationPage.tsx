@@ -14,6 +14,7 @@ import {
   type RescanTargetType,
 } from '../api';
 import { useSession } from '../auth';
+import { SlaHoursInput } from '../components/SlaHoursInput';
 import { canOperate } from '../lib/roles';
 import {
   ALERT_CATEGORY_KEYS,
@@ -337,7 +338,7 @@ export default function ModerationPage() {
             <option value="">{t('feed.assignment.anyone')}</option>
             <option value="ME">{t('feed.assignment.mine')}</option>
             <option value="UNASSIGNED">{t('feed.assignment.unassigned')}</option>
-            {assignees.map((person) => (
+            {assignees.filter((person) => person.userId !== me?.userId).map((person) => (
               <option key={person.userId} value={person.userId}>
                 {person.displayName || person.userId}
               </option>
@@ -376,20 +377,10 @@ export default function ModerationPage() {
           />
           <span>{t('reports.filter.overdue')}</span>
         </label>
-        <label className="filter-field">
-          <span>{t('reports.filter.slaHours')}</span>
-          <input
-            className="input"
-            style={{ width: 96 }}
-            type="number"
-            min={1}
-            max={720}
-            placeholder="24"
-            aria-label={t('reports.filter.slaHours')}
-            value={slaHours}
-            onChange={(e) => updateUrl({ slaHours: e.target.value, page: '0' })}
-          />
-        </label>
+        <SlaHoursInput
+          value={slaHours}
+          onCommit={(next) => updateUrl({ slaHours: next, page: '0' })}
+        />
         {canRescan && (
           <button
             type="button"
@@ -557,7 +548,9 @@ export default function ModerationPage() {
               onChange={(e) => setRescanType(e.target.value as RescanTargetType)}
             >
               {RESCAN_TYPES.map((type) => (
-                <option key={type} value={type}>{type}</option>
+                <option key={type} value={type}>
+                  {t(type === 'POST' ? 'feed.type.post' : type === 'COMMENT' ? 'feed.type.comment' : 'reports.type.message')}
+                </option>
               ))}
             </select>
           </label>

@@ -12,6 +12,7 @@ import {
 import { useSession } from '../auth';
 import { useI18n } from '../i18n';
 import { enumParam, useUrlState } from '../lib/url-state';
+import { useUnsavedChangesWarning } from '../hooks/useUnsavedChangesWarning';
 import {
   Chip,
   ConfirmDialog,
@@ -305,6 +306,17 @@ export default function SocialPage() {
       setPending(null);
     }
   };
+
+  const hasUnsavedSocial = state
+    ? (webEnabled !== state.webEnabled
+      || videoEnabled !== state.videoUploadsEnabled
+      || (state.shortVideosVisible !== undefined && shortVideosVisible !== state.shortVideosVisible)
+      || draftForm.titleVi.trim() !== (state.draft ?? EMPTY_DRAFT).titleVi.trim()
+      || draftForm.bodyVi.trim() !== (state.draft ?? EMPTY_DRAFT).bodyVi.trim()
+      || draftForm.titleEn.trim() !== (state.draft ?? EMPTY_DRAFT).titleEn.trim()
+      || draftForm.bodyEn.trim() !== (state.draft ?? EMPTY_DRAFT).bodyEn.trim())
+    : false;
+  useUnsavedChangesWarning(hasUnsavedSocial);
 
   if (sessionLoading) return <Loading />;
   if (!isAdmin) {
@@ -613,7 +625,7 @@ export default function SocialPage() {
           <div className="social-cms-actions">
             <button
               className="btn ghost"
-              disabled={!state.draft || settingsBusy || !emailStatus?.mailAvailable}
+              disabled={!state.draft || settingsBusy || draftDirty || !emailStatus?.mailAvailable}
               onClick={() => void sendTestEmail(true)}
             >
               {t('social.cms.testDraft')}
