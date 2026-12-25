@@ -5,6 +5,8 @@ import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -122,6 +124,18 @@ public final class ChatTranslationDialogs {
                 items.getFilter().filter(s);
             }
             @Override public void afterTextChanged(Editable s) { }
+        });
+        search.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId != EditorInfo.IME_ACTION_SEARCH) {
+                return false;
+            }
+            InputMethodManager imm = (InputMethodManager) context.getSystemService(
+                    Context.INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.hideSoftInputFromWindow(search.getWindowToken(), 0);
+            }
+            search.clearFocus();
+            return true;
         });
         dialogTracker.track(picker);
         picker.show();

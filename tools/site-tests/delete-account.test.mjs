@@ -735,3 +735,30 @@ test('the step, rate-limit and global error messages exist in both locales with 
 test('the checked-in page targets the production API over HTTPS without a trailing slash', () => {
   assert.match(HTML, /<meta name="nexachat-api-base" content="https:\/\/api\.nexachat\.io\.vn">/);
 });
+
+test('the phone format hint stays visible while only the alert error toggles', async () => {
+  const page = createHarness({ apiBase: BASE });
+  assert.equal(page.els.phoneHint.hidden, false);
+  assert.equal(page.els.phone.getAttribute('aria-describedby'), 'deletion-phone-hint deletion-phone-error');
+
+  type(page.els.phone, '   ');
+  page.els.sendButton.click();
+  await flush();
+  assert.equal(page.els.phoneError.hidden, false, 'validation error is shown');
+  assert.equal(page.els.phoneHint.hidden, false, 'format hint must not be hidden with the error');
+
+  type(page.els.phone, PHONE);
+  assert.equal(page.els.phoneError.hidden, true, 'typing clears the error');
+  assert.equal(page.els.phoneHint.hidden, false, 'format hint survives clearing the error');
+});
+
+test('success hides both locale forms and focuses the success block with its Home action', async () => {
+  const page = createHarness({ apiBase: BASE, bilingual: true, respond: (index) => (index === 0 ? 202 : 204) });
+  await requestCode(page);
+  await confirmDeletion(page);
+  for (const view of [page.els, page.vi]) {
+    assert.equal(view.form.hidden, true);
+    assert.equal(view.success.hidden, false);
+  }
+  assertFocused(page, page.els.success);
+});

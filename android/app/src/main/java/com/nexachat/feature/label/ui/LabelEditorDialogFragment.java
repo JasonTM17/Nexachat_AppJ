@@ -7,6 +7,7 @@ import android.os.Bundle;
 import android.text.InputType;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
 import android.widget.LinearLayout;
 import androidx.annotation.DimenRes;
 import androidx.annotation.NonNull;
@@ -96,6 +97,7 @@ public final class LabelEditorDialogFragment extends DialogFragment {
         nameInput = new TextInputEditText(nameLayout.getContext());
         nameInput.setSingleLine(true);
         nameInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        nameInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
         nameInput.setContentDescription(getString(R.string.label_name_hint));
         if (initialName != null) {
             nameInput.setText(initialName);
@@ -147,8 +149,17 @@ public final class LabelEditorDialogFragment extends DialogFragment {
         });
         editor.setOnShowListener(ignored -> {
             FormDialogs.resizeAboveIme(editor);
-            editor.getButton(AlertDialog.BUTTON_POSITIVE)
-                    .setOnClickListener(v -> submit());
+            android.widget.Button positive = editor.getButton(AlertDialog.BUTTON_POSITIVE);
+            positive.setOnClickListener(v -> submit());
+            if (nameInput != null) {
+                nameInput.setOnEditorActionListener((v, actionId, event) -> {
+                    if (actionId == EditorInfo.IME_ACTION_DONE) {
+                        positive.performClick();
+                        return true;
+                    }
+                    return false;
+                });
+            }
         });
         return editor;
     }

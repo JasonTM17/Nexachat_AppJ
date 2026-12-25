@@ -1087,7 +1087,8 @@ public final class ProfileFragment extends Fragment {
         if (confirm != null) confirm.addTextChangedListener(new SimpleTextWatcher(viewModel::onConfirmPasswordChange));
         dialog.setOnShowListener(ignored -> {
             FormDialogs.resizeAboveIme(dialog);
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            android.widget.Button positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            positive.setOnClickListener(v -> {
             String oldValue = old == null || old.getText() == null ? "" : old.getText().toString();
             String newValue = next == null || next.getText() == null ? "" : next.getText().toString();
             String confirmValue = confirm == null || confirm.getText() == null ? "" : confirm.getText().toString();
@@ -1118,6 +1119,17 @@ public final class ProfileFragment extends Fragment {
                 viewModel.submitPasswordChange();
             }
             });
+            // IME "Done" on the confirmation field submits, matching the phone and
+            // recovery-email dialogs instead of only dismissing the keyboard.
+            if (confirm != null) {
+                confirm.setOnEditorActionListener((v, actionId, event) -> {
+                    if (actionId == EditorInfo.IME_ACTION_DONE) {
+                        positive.performClick();
+                        return true;
+                    }
+                    return false;
+                });
+            }
         });
         dialog.show();
     }

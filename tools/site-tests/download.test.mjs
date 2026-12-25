@@ -519,3 +519,141 @@ test('ChromeOS and Android desktop-mode are not misdetected as Linux desktop', a
     }
   }
 });
+
+function statusHarness() {
+  const notices = ['vi', 'en'].map((lang) => {
+    const text = { textContent: '' };
+    return {
+      dataset: { downloadStatus: lang },
+      hidden: true,
+      querySelector: (selector) => (selector === '[data-download-status-text]' ? text : null),
+      text,
+    };
+  });
+  const retries = ['vi', 'en'].map((lang) => ({
+    dataset: { downloadRetry: lang },
+    attributes: {},
+    setAttribute(name, value) { this.attributes[name] = value; },
+  }));
+  const versions = ['vi', 'en'].map(() => ({ textContent: '' }));
+  const labels = ['vi', 'en'].map(() => ({ hidden: true }));
+  const links = ['vi', 'en'].map(() => ['apk', 'checksum', 'notes'].map((kind) => ({
+    dataset: { releaseLink: kind, releaseReadyLabel: kind === 'apk' ? 'Direct APK' : undefined },
+    href: FALLBACK[kind],
+    hidden: false,
+    textContent: 'Latest release',
+  })));
+  const selectors = {
+    '[data-download-status]': notices,
+    '[data-download-retry]': retries,
+    '[data-release-version]': versions,
+    '[data-release-version-label]': labels,
+    '[data-release-link], [data-desktop-android]': links.flat(),
+  };
+  const clicks = [];
+  return {
+    notices,
+    retries,
+    versions,
+    labels,
+    links,
+    clicks,
+    document: {
+      querySelectorAll: (selector) => selectors[selector] ?? [],
+      addEventListener: (type, handler) => { if (type === 'click') clicks.push(handler); },
+    },
+  };
+}
+
+async function runRetryPage(fetchRelease) {
+  const script = readFileSync(new URL('download.js', SITE), 'utf8');
+  const harness = statusHarness();
+  const requests = [];
+  await runInNewContext(script, {
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    navigator: { userAgent: '', platform: '' },
+    document: harness.document,
+    fetch(url, options) {
+      requests.push({ url, options });
+      return fetchRelease(url, options, requests.length);
+    },
+  });
+  const clickRetry = () => {
+    for (const handler of harness.clicks) {
+      handler({ target: { closest: (selector) => (selector === '[data-download-retry]' ? harness.retries[0] : null) } });
+    }
+  };
+  return { ...harness, requests, clickRetry };
+}
+
+test('a failed release check shows a notice and its Retry button re-fetches without reloading', async () => {
+  const tag = 'v4.0.0';
+  const page = await runRetryPage(async (_url, _options, call) => {
+    if (call === 1) return { ok: false, status: 503 };
+    return response(stableRelease(tag));
+  });
+  assert.equal(page.requests.length, 1);
+  for (const notice of page.notices) {
+    assert.equal(notice.hidden, false);
+    assert.match(notice.text.textContent, /Chưa kiểm tra được|Couldn't check/);
+  }
+  for (const retry of page.retries) {
+    assert.equal(retry.disabled, undefined, 'Retry is never disabled so focus stays on it');
+    assert.equal(retry.attributes['aria-disabled'], 'false');
+  }
+  assert.equal(page.clicks.length, 1, 'a delegated click listener drives Retry');
+
+  page.clickRetry();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(page.requests.length, 2);
+  for (const notice of page.notices) assert.equal(notice.hidden, true, 'success hides the notice');
+  for (const retry of page.retries) {
+    assert.equal(retry.attributes['aria-disabled'], 'false');
+  }
+  for (const version of page.versions) assert.equal(version.textContent, tag);
+  for (const label of page.labels) assert.equal(label.hidden, false);
+  for (const locale of page.links) {
+    assert.equal(locale[0].href, `${RELEASES}/download/${tag}/${APK}`);
+    assert.equal(locale[0].textContent, 'Direct APK');
+  }
+
+  // Unrelated clicks do not start another request.
+  for (const handler of page.clicks) handler({ target: { closest: () => null } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(page.requests.length, 2);
+});
+
+test('Retry announces progress, blocks duplicate clicks while pending and reports a second failure', async () => {
+  let finish;
+  const page = await runRetryPage(async (_url, _options, call) => {
+    if (call === 1) throw new TypeError('offline');
+    if (call === 2) return new Promise((resolve) => { finish = resolve; });
+    return { ok: false, status: 429 };
+  });
+  for (const notice of page.notices) {
+    assert.equal(notice.hidden, false);
+    assert.match(notice.text.textContent, /Chưa kiểm tra được|Couldn't check/);
+  }
+  page.clickRetry();
+  for (const notice of page.notices) {
+    assert.equal(notice.hidden, false);
+    assert.match(notice.text.textContent, /Đang kiểm tra bản mới nhất|Checking the latest release/);
+  }
+  for (const retry of page.retries) {
+    assert.equal(retry.attributes['aria-disabled'], 'true');
+    assert.equal(retry.disabled, undefined, 'busy Retry keeps focusable');
+  }
+  page.clickRetry();
+  assert.equal(page.requests.length, 2, 'clicks while a retry is pending are ignored');
+  finish({ ok: false, status: 503 });
+  await new Promise((resolve) => setImmediate(resolve));
+  for (const notice of page.notices) {
+    assert.equal(notice.hidden, false);
+    assert.match(notice.text.textContent, /Chưa kiểm tra được|Couldn't check/);
+  }
+  for (const retry of page.retries) {
+    assert.equal(retry.attributes['aria-disabled'], 'false');
+  }
+});

@@ -7,7 +7,6 @@ import com.nexachat.feature.inbox.adapter.ConversationPreferenceMenu;
 import com.nexachat.feature.inbox.model.InboxBadgeRules;
 import com.nexachat.feature.inbox.model.InboxFilter;
 import com.nexachat.feature.inbox.model.InboxFilterChipColourRules;
-import com.nexachat.feature.inbox.model.InboxFilterChipLayoutRules;
 import com.nexachat.feature.inbox.model.InboxFilterChipRules;
 import com.nexachat.feature.inbox.model.InboxFilterRules;
 import com.nexachat.feature.inbox.model.InboxIdentityRules;
@@ -448,7 +447,10 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
                 LayoutInflater.from(requireContext()),
                 requireContext());
 
-        applyFilterChipRowLayout();
+        // Filter and label chips always share one horizontally scrollable row
+        // (fade edge + revealFilter on selection). Wrapping them into stacked
+        // rows at large text pushed the conversation list into the lower half
+        // of the screen (UX-03), so the row is never switched to vertical.
         expandAppBarForHeaderFocus();
         expandAppBarForKeyboardTraversal();
         appBarOffsetListener = (appBarLayout, verticalOffset) -> {
@@ -731,7 +733,30 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
     private void openConversation(@NonNull String conversationId) {
         Bundle args = new Bundle();
         args.putString("conversationId", conversationId);
+        ConversationSummary row = findConversationRow(conversationId);
+        if (row != null) {
+            // UX-05: hand the tapped row's identity to the chat so its first toolbar
+            // frame shows the real name/avatar instead of a generic "Chat" placeholder.
+            args.putString(com.nexachat.feature.chat.ui.ChatFragment.ARG_SEED_TITLE,
+                    ConversationPreviewHelper.displayTitle(requireContext(), row, contactDirectory));
+            args.putString(com.nexachat.feature.chat.ui.ChatFragment.ARG_SEED_AVATAR,
+                    row.getDisplayAvatar());
+            args.putBoolean(com.nexachat.feature.chat.ui.ChatFragment.ARG_SEED_GROUP, row.isGroup());
+        }
         SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.chatFragment, args);
+    }
+
+    @Nullable
+    private ConversationSummary findConversationRow(@NonNull String conversationId) {
+        if (lastState == null) {
+            return null;
+        }
+        for (ConversationSummary row : lastState.getConversations()) {
+            if (conversationId.equals(row.getId())) {
+                return row;
+            }
+        }
+        return null;
     }
 
     private void ensureAdapter(@Nullable String currentUserId) {
@@ -1305,55 +1330,6 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
             chip.requestRectangleOnScreen(new android.graphics.Rect(
                     -gap, 0, chip.getWidth() + gap, chip.getHeight()), false);
         });
-    }
-
-    private void applyFilterChipRowLayout() {
-        if (binding == null || !InboxFilterChipLayoutRules.chipsWrapOntoMultipleRows(
-                getResources().getConfiguration().fontScale,
-                getResources().getConfiguration().screenWidthDp,
-                getResources().getConfiguration().screenHeightDp)) {
-            return;
-        }
-        WidthDrivenLayoutAction action = new WidthDrivenLayoutAction(
-                () -> binding == null ? 0 : binding.inboxFilterScroll.getWidth(),
-                this::wrapFilterChipRows);
-        binding.inboxFilterScroll.post(action::run);
-        binding.inboxFilterScroll.addOnLayoutChangeListener(
-                (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
-                    if (right - left != oldRight - oldLeft) {
-                        action.run();
-                    }
-                });
-    }
-
-    private void wrapFilterChipRows(int scrollWidth) {
-        if (binding == null) {
-            return;
-        }
-        int width = scrollWidth
-                - binding.inboxFilterScroll.getPaddingLeft()
-                - binding.inboxFilterScroll.getPaddingRight();
-        binding.inboxFilterRow.setOrientation(LinearLayout.VERTICAL);
-        wrapChipGroup(binding.inboxFilterChips, width);
-        wrapChipGroup(binding.labelFilterChips, width);
-        ViewGroup.MarginLayoutParams labelParams =
-                (ViewGroup.MarginLayoutParams) binding.labelFilterChips.getLayoutParams();
-        if (labelParams.getMarginStart() != 0) {
-            labelParams.topMargin = labelParams.getMarginStart();
-            labelParams.setMarginStart(0);
-            binding.labelFilterChips.setLayoutParams(labelParams);
-        }
-    }
-
-    private static void wrapChipGroup(@NonNull ChipGroup group, int widthPx) {
-        if (group.isSingleLine()) {
-            group.setSingleLine(false);
-        }
-        ViewGroup.LayoutParams params = group.getLayoutParams();
-        if (params.width != widthPx) {
-            params.width = widthPx;
-            group.setLayoutParams(params);
-        }
     }
 
     /** Keeps the brand on one line when the actions can take their own row. */

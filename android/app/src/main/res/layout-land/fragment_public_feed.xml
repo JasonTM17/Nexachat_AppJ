@@ -138,12 +138,15 @@
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:visibility="gone" />
 
-                    <LinearLayout
+                    <com.google.android.material.chip.ChipGroup
                         android:id="@+id/feedAuthorFilterRow"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/space_xs"
-                        android:orientation="vertical">
+                        app:chipSpacingHorizontal="@dimen/space_sm"
+                        app:chipSpacingVertical="@dimen/space_xs"
+                        app:singleLine="false"
+                        app:singleSelection="false">
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/feedMyPosts"
@@ -156,7 +159,6 @@
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/feedAuthorFilterChip"
-                            android:layout_marginTop="@dimen/space_xs"
                             android:ellipsize="end"
                             android:minHeight="@dimen/min_touch_target"
                             android:visibility="gone"
@@ -171,7 +173,7 @@
                             app:closeIconTint="?attr/colorOnPrimaryContainer"
                             app:closeIconVisible="true"
                             android:textColor="?attr/colorOnPrimaryContainer" />
-                    </LinearLayout>
+                    </com.google.android.material.chip.ChipGroup>
 
                     <FrameLayout
                         android:id="@+id/feedNotes"

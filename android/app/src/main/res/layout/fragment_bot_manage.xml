@@ -10,12 +10,14 @@
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/botManageToolbar"
         android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
+        android:layout_height="wrap_content"
+        android:minHeight="@dimen/app_bar_min_height"
         android:background="?attr/colorSurface"
         app:navigationContentDescription="@string/cd_back"
         app:navigationIcon="@drawable/ic_arrow_back"
         app:subtitleTextAppearance="?attr/textAppearanceBodyMedium"
-        app:titleTextAppearance="?attr/textAppearanceHeadlineSmall" />
+        app:titleTextAppearance="?attr/textAppearanceTitleLarge"
+        app:titleTextColor="?attr/colorOnSurface" />
 
     <com.google.android.material.tabs.TabLayout
         android:id="@+id/botManageTabs"
@@ -58,6 +60,7 @@
         android:paddingStart="@dimen/space_md"
         android:paddingTop="@dimen/space_sm"
         android:paddingEnd="@dimen/space_md"
+        android:accessibilityLiveRegion="polite"
         android:text="@string/bot_owner_loading_detail"
         android:textAppearance="@style/TextAppearance.NexaChat.BodyMedium"
         android:textColor="?attr/colorOnSurfaceVariant"
@@ -67,6 +70,7 @@
         android:id="@+id/botManageLoadError"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:accessibilityLiveRegion="polite"
         android:paddingStart="@dimen/space_md"
         android:paddingTop="@dimen/space_md"
         android:paddingEnd="@dimen/space_md"

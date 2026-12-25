@@ -9,10 +9,10 @@ import org.junit.Test;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 /**
- * The filter chip row stays a horizontal carousel, so it must always hint that more
- * chips sit off the edge and keep "Archived" discoverable at large font scales. When
- * the font scale makes the carousel unreliable the row wraps so every chip stays
- * reachable without a precise horizontal drag.
+ * The filter and label chip row stays ONE horizontally scrollable carousel at every
+ * font scale and width (UX-03: wrapping at 1.3x/1.5x previously produced five stacked
+ * rows and pushed the conversation list into the lower half). It must keep its edge
+ * fade, leave both chip groups single-line, and reveal selected chips by scrolling.
  */
 public final class InboxFilterScrollContractTest {
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";
@@ -42,15 +42,26 @@ public final class InboxFilterScrollContractTest {
     }
 
     @Test
-    public void chipRowWrapsOntoMultipleLinesAtLargeFontScales() throws Exception {
+    public void chipRowStaysOneScrollableLineAtLargeFontScalesAndNarrowWidths() throws Exception {
         Element row = requireId("inboxFilterRow");
         assertTrue("filter row must host the two chip groups",
                 "LinearLayout".equals(row.getTagName()));
+        String orientation = row.getAttributeNS(ANDROID, "orientation");
+        assertTrue("filter row must stay horizontal, was " + orientation,
+                orientation.isEmpty() || "horizontal".equals(orientation));
+        for (String groupId : new String[] {"inboxFilterChips", "labelFilterChips"}) {
+            Element group = requireId(groupId);
+            assertTrue(groupId + " must keep single-line mode so the header never grows rows",
+                    "true".equals(group.getAttributeNS("http://schemas.android.com/apk/res-auto",
+                            "singleLine")));
+        }
         String source = readSource();
-        assertTrue("filter rows must consult InboxFilterChipLayoutRules",
-                source.contains("InboxFilterChipLayoutRules"));
-        assertTrue("chips must leave single-line mode when the row wraps",
-                source.contains("setSingleLine(false)"));
+        assertTrue("selected chips must still be scrolled into view",
+                source.contains("revealFilter("));
+        assertTrue("InboxFragment must not switch the filter row to a stacked vertical layout",
+                !source.contains("inboxFilterRow.setOrientation(LinearLayout.VERTICAL)"));
+        assertTrue("InboxFragment must not turn the chip groups multi-line at large text",
+                !source.contains("group.setSingleLine(false)"));
     }
 
     private static int parseDimension(String length) {

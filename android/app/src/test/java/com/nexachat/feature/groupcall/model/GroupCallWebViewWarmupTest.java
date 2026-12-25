@@ -2,11 +2,11 @@ package com.nexachat.feature.groupcall.model;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -17,11 +17,11 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Test;
-/** JVM contract for the throwaway warmup WebView lifecycle and lockdown. */
+/** JVM contract for the warmup WebView lifecycle, parking and lockdown. */
 public final class GroupCallWebViewWarmupTest {
 
     @Test
-    public void warmLocksDownAndDestroysThrowawayWebViewWithoutNavigating() {
+    public void warmLocksDownAndParksWebViewWithoutDestroyingOrNavigating() {
         Context context = mock(Context.class);
         WebView webView = mock(WebView.class);
         WebSettings settings = mock(WebSettings.class);
@@ -42,7 +42,11 @@ public final class GroupCallWebViewWarmupTest {
         verify(settings).setDatabaseEnabled(false);
         verify(settings).setCacheMode(WebSettings.LOAD_NO_CACHE);
         verify(settings).setMediaPlaybackRequiresUserGesture(true);
-        verify(webView).destroy();
+        // OPS-01: destroying the last WebView runs Chromium's onLastWebViewDestroyed
+        // unregisterNetworkCallback binder call on the main thread and can ANR.
+        verify(webView, never()).destroy();
+        assertSame("the warm view must stay parked for the process lifetime",
+                webView, GroupCallWebViewWarmup.parkedViewForTests());
         verify(webView, never()).loadUrl(anyString());
         verify(webView, never()).loadUrl(anyString(), any());
         verify(webView, never()).loadData(anyString(), anyString(), anyString());
@@ -54,7 +58,7 @@ public final class GroupCallWebViewWarmupTest {
     }
 
     @Test
-    public void warmDestroysWebViewEvenWhenSettingsFail() {
+    public void warmParksWebViewEvenWhenSettingsFailWithoutDestroyingIt() {
         Context context = mock(Context.class);
         WebView webView = mock(WebView.class);
         when(webView.getSettings()).thenThrow(new RuntimeException("settings unavailable"));
@@ -65,20 +69,25 @@ public final class GroupCallWebViewWarmupTest {
         } catch (RuntimeException expected) {
             assertEquals("settings unavailable", expected.getMessage());
         }
-        verify(webView).destroy();
+        verify(webView, never()).destroy();
+        assertSame(webView, GroupCallWebViewWarmup.parkedViewForTests());
     }
 
     @Test
-    public void warmSwallowsDestroyFailureAndNeverLeaksThrowawayView() {
+    public void warmingAgainKeepsEveryWarmViewAliveSoTheLastOneIsNeverDestroyed() {
         Context context = mock(Context.class);
-        WebView webView = mock(WebView.class);
+        WebView first = mock(WebView.class);
+        WebView second = mock(WebView.class);
         WebSettings settings = mock(WebSettings.class);
-        when(webView.getSettings()).thenReturn(settings);
-        doThrow(new RuntimeException("already destroyed")).when(webView).destroy();
+        when(first.getSettings()).thenReturn(settings);
+        when(second.getSettings()).thenReturn(settings);
 
-        GroupCallWebViewWarmup.warm(context, passed -> webView);
+        GroupCallWebViewWarmup.warm(context, passed -> first);
+        GroupCallWebViewWarmup.warm(context, passed -> second);
 
-        verify(webView).destroy();
+        verify(first, never()).destroy();
+        verify(second, never()).destroy();
+        assertSame(second, GroupCallWebViewWarmup.parkedViewForTests());
     }
 
     @Test

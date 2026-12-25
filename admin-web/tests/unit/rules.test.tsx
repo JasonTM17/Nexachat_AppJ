@@ -80,6 +80,11 @@ describe('RulesPage', () => {
     // built-in marker resolves through i18n
     expect(screen.getByText('Built-in')).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/\b(rules|common)\.[a-z]/);
+    // The actions column header has no visible caption but must still expose
+    // an accessible name instead of shipping an empty <th>.
+    const actionsHeader = screen.getByRole('columnheader', { name: 'Actions' });
+    expect(actionsHeader).toHaveClass('col-actions');
+    expect(within(actionsHeader).getByText('Actions')).toHaveClass('sr-only');
   });
 
   it('shows the empty state', async () => {
