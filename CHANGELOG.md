@@ -6,6 +6,50 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.120] - 2026-12-25
+
+- **Performance & reliability**:
+  - **Server**: merged `AdminOverviewService` `users` and `reports` count
+    queries with `COUNT(*) FILTER (...)` (4 fewer SQL round-trips per cache
+    miss) and cached `pg_database_size` + `uploadsBytes` totals for 5 minutes.
+  - **Android**: added `MANAGE_MODE_PAYLOAD`, `LABELS_PAYLOAD`, and
+    `ALIAS_PAYLOAD` partial-bind updates to `PostAdapter` and
+    `ConversationListAdapter`, migrated `SlashCommandAdapter` and
+    `BotOwnerListAdapter` to `DiffUtil`, and reused a single main-thread
+    `Handler` in `VideoThumbnailLoader`.
+  - **Web Social**: coalesced chat action-menu scroll/resize repositioning with
+    `requestAnimationFrame` and added a `dispose()` lifecycle hook in
+    `thread.js`.
+  - **Ops & CI**: added subprocess timeouts to `tools/backup/backup.py` and
+    `restore.py`, explicit `timeout-minutes` to `android-release.yml` (45),
+    `desktop-release.yml` (45/15) and `publish-release.yml` (20), and joined
+    wrapped Markdown bullets in `notify_app_update_webhook.py`.
+- **UI/UX, accessibility & no-SMS clarity across all 5 surfaces**:
+  - **Shared theme**: darkened day-mode `teal` (`#00695c`), `green`
+    (`#236b27`), and `slate` (`#455a64`) fills for AA contrast across web and
+    Android.
+  - **Web Social & Public site**: explicit VI/EN notices that phone
+    registration and password reset do not send SMS (plus post-signup recovery
+    email reminder for phone accounts); responsive landing hero `srcset`,
+    hash-free invite language switch, download retry focus/checksum copy/44px
+    utility links, CLS fixes, bot quota/narrow layouts, AA contrast fixes,
+    `320×568` Settings popover bounds, `Enter`/`Escape` alias forms,
+    `group-info` language sync, report submit guard, and Desktop theme sync.
+  - **Admin Web**: collapsed mobile filters, compact actions, folded
+    low-priority table columns, card checkbox layout, unified drawer toasts,
+    `SlaHoursInput` validation, unsaved-change warnings (`SocialPage`,
+    `E2eePage`, `RulesPage`, `OpsPage`), `<form>` submit on `RulesPage`, and
+    localized units (`ms`/`h`/`d`), moderation kinds, push statuses, and bulk
+    outcomes/error codes.
+  - **Android**: darkened call contrast, dark chrome bars on media viewer and
+    camera capture, transparent stroke-only QR reticle, scrollable portrait
+    feed empty/error states, visible skeleton rows, large-type invite header
+    stacking, chat loading/overflow polish, narrow layouts for camera/bot
+    tabs/group detail, and normalized VI strings (`Xóa`/`Hủy`, `…`).
+  - **Desktop**: pre-paint offline theme/lang init (`offline-init.js`),
+    localized offline controls, HTTP `410` OAuth copy, macOS close menu and
+    fullscreen hide handling, and `ready-to-show` window reveal.
+
 ## [1.2.119] - 2026-12-25
 
 - **Android notification & call reliability**:
