@@ -81,17 +81,28 @@
     }
   }
 
+  // aria-describedby may list the format hint before the error message, so find
+  // the alert node instead of assuming the attribute holds a single id.
+  function describedError(input) {
+    var ids = (input.getAttribute('aria-describedby') || '').split(/\s+/);
+    for (var i = 0; i < ids.length; i++) {
+      if (!ids[i]) continue;
+      var node = document.getElementById(ids[i]);
+      if (node && node.getAttribute && node.getAttribute('role') === 'alert') {
+        return node;
+      }
+    }
+    return null;
+  }
+
   function clearFieldError(input) {
     if (!input) {
       return;
     }
     input.removeAttribute('aria-invalid');
-    var errId = input.getAttribute('aria-describedby');
-    if (errId) {
-      var err = document.getElementById(errId);
-      if (err) {
-        setHidden(err, true);
-      }
+    var err = describedError(input);
+    if (err) {
+      setHidden(err, true);
     }
   }
 
@@ -104,12 +115,9 @@
     } else {
       input.removeAttribute('aria-invalid');
     }
-    var errId = input.getAttribute('aria-describedby');
-    if (errId) {
-      var err = document.getElementById(errId);
-      if (err) {
-        setHidden(err, !show);
-      }
+    var err = describedError(input);
+    if (err) {
+      setHidden(err, !show);
     }
   }
 
