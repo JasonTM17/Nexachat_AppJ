@@ -1,10 +1,16 @@
 # Android APK release
 
 The `Android APK Release` workflow builds and signs the APK and AAB from a
-`vMAJOR.MINOR.PATCH` tag on `main`. It stores the signed files and SHA-256
-checksums as a workflow artifact. The repository owner verifies the artifact
-and publishes it to GitHub Releases. The tag supplies Android's `versionName`
-and `versionCode` through `tools/release/release-version.sh`.
+`vMAJOR.MINOR.PATCH` tag on `main` and stores the signed files and SHA-256
+checksums as a workflow artifact. The `Desktop Release` workflow
+(`.github/workflows/desktop-release.yml`) builds the macOS, Windows and Linux
+installers at the same tag. The unified publisher
+(`.github/workflows/publish-release.yml`, dispatched from `main` with the tag
+and both successful run IDs) verifies both runs, creates and publishes the
+single GitHub Release with all Android and Desktop assets and checksums, and
+notifies the backend app-update webhook. Do not publish release assets with a
+manual `gh release create`. The tag supplies Android's `versionName` and
+`versionCode` through `tools/release/release-version.sh`.
 
 ## Prepare the signing key once
 
@@ -86,6 +92,16 @@ In the repository, open **Settings → Secrets and variables → Actions** and a
 | `RELEASE_KEY_PASSWORD` | Key password |
 | `RELEASE_API_BASE_URL` | Production API base URL using HTTPS |
 | `RELEASE_GOOGLE_WEB_CLIENT_ID` | Google OAuth Web client ID passed as `-PgoogleWebClientId`; when unset the APK hides every Google entry point |
+| `APP_UPDATE_WEBHOOK_URL` | Backend app-update webhook endpoint used by `publish-release.yml`'s `notify` job, for example `https://api.nexachat.io.vn/api/v1/internal/app-update/publish` |
+| `APP_UPDATE_WEBHOOK_SECRET` | HMAC-SHA256 shared secret for the webhook; must match the server's `NEXACHAT_APP_UPDATE_WEBHOOK_SECRET` |
+
+The two `APP_UPDATE_WEBHOOK_*` secrets are only for the unified publisher's
+`notify` job; they are not needed to build or sign the APK/AAB. When either is
+unset, `publish-release.yml` still publishes the release and logs a notice that
+the webhook was skipped. Without the automatic webhook, follow the manual
+fallback in the [release checklist](release-checklist.md#4-production-release-sequence)
+(run `tools/release/notify_app_update_webhook.py`, or as a last resort update
+the server's `NEXACHAT_APP_UPDATE_*` environment values).
 
 Before adding these secrets, protect the `v*` tag pattern so only release
 maintainers can create tags, require review for release-workflow changes on
@@ -149,13 +165,17 @@ git tag -a v1.2.3 -m 'NexaChat v1.2.3'
 git push origin v1.2.3
 ```
 
-The workflow runs for tags beginning with `v`. A new manual run may use a tag
-that already contains this artifact-upload workflow. Select that tag as the
+The tag-triggered workflows run for tags beginning with `v`:
+`Android APK Release` signs the Android artifacts and `Desktop Release` builds
+the desktop installers at the same commit. A new manual Android run may use a
+tag that already contains this artifact-upload workflow: select that tag as the
 workflow ref and supply the same case-sensitive tag in the `tag` input. Older
-tags carry their original workflow and can publish Release assets directly.
+tags carry their original workflow, so treat their workflow output separately
+and do not mix it into a unified release.
+
 Under the repository owner's GitHub login, verify that the successful signing
 run's head SHA matches the commit the remote tag resolves to, then download its
-signed artifact.
+signed artifact:
 
 ```powershell
 $tag = 'v1.2.3'
@@ -184,17 +204,46 @@ $actual = (Get-FileHash $apk -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($actual -ne $expected) { throw 'APK SHA-256 mismatch' }
 ```
 
-Complete the device publication gate in the [release checklist](release-checklist.md).
-Publish the six verified files from the workflow artifact using the repository
-owner's authenticated GitHub CLI and the release notes for the tag. Check the
-remote tag commit again before publishing.
+Record the successful `Android APK Release` run ID and the successful
+`Desktop Release` run ID at the same tag commit, then dispatch the unified
+publisher from `main`:
 
-```powershell
-$assetDir = '.\signed-release'
-$assets = @(
-    "$assetDir\nexachat-$tag.apk", "$assetDir\nexachat-$tag.apk.sha256",
-    "$assetDir\nexachat-$tag.aab", "$assetDir\nexachat-$tag.aab.sha256",
-    "$assetDir\nexachat-latest.apk", "$assetDir\nexachat-latest.apk.sha256"
-)
-gh release create $tag @assets --verify-tag --notes-file "docs/release-notes/$tag.md"
+```bash
+gh workflow run publish-release.yml --ref main \
+  -f tag=$tag \
+  -f android_run_id=<android-run-id> \
+  -f desktop_run_id=<desktop-run-id>
 ```
+
+`publish-release.yml` refuses a dispatch from any other ref, a tag whose commit
+is not an ancestor of `main`, a run from the wrong workflow or commit, a
+non-successful run, and an existing published release (only a draft may be
+replaced). Its `publish` job uploads the six Android files together with every
+Desktop installer and installer `.sha256` checksum, then publishes the release
+with notes from `docs/release-notes/$tag.md`. Its separate `notify` job then
+sends the backend app-update webhook; if that step fails transiently, re-run the
+failed `notify` job only.
+
+Verify the published release instead of creating another one:
+
+```bash
+gh release view "$tag" --json isDraft,isLatest,tagName,targetCommitish,assets \
+  --jq '{isDraft,isLatest,tagName,targetCommitish,assets:[.assets[].name]}'
+mkdir -p release-verify && gh release download "$tag" -D release-verify
+(cd release-verify && sha256sum -c *.sha256)
+```
+
+Confirm the release is published and latest, the asset set contains both
+Android and Desktop files with their `.sha256` checksums, and every checksum
+matches. Complete the device publication gate and the backend metadata check in
+the [release checklist](release-checklist.md#4-production-release-sequence).
+
+**Manual fallback (break-glass only):** if GitHub Actions is unavailable, the
+repository owner can publish the same complete asset set from both workflow
+artifacts with `gh release create $tag @allAssets --verify-tag --notes-file
+"docs/release-notes/$tag.md"`, then run
+`tools/release/notify_app_update_webhook.py` (or update the server
+`NEXACHAT_APP_UPDATE_*` environment values) as described in the release
+checklist. Never publish only the six Android files: the download page and
+`publish-release.yml` expect the desktop installers and their checksums in the
+same release.

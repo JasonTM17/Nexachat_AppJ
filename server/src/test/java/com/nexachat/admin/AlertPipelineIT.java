@@ -513,6 +513,60 @@ public class AlertPipelineIT {
                 .andExpect(status().isOk());
     }
 
+    @Test
+    public void unknownAlertRevealDoesNotBurnTheStepUpToken() throws Exception {
+        send(sender, "send me the code 482913 please");
+        UUID alertId = (UUID) awaitAlerts(1).get(0).get("id");
+        String token = token(admin);
+        String stepUp = stepUpFor(token, "CONTENT_REVEAL");
+
+        mockMvc.perform(post("/api/v1/admin/alerts/" + UUID.randomUUID() + "/reveal")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .header("X-Admin-Step-Up", stepUp)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("reason", "missing probe"))))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("ALERT_NOT_FOUND"));
+        // The non-sensitive 404 pre-check leaves the single-use token unconsumed.
+        mockMvc.perform(post("/api/v1/admin/alerts/" + alertId + "/reveal")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .header("X-Admin-Step-Up", stepUp)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("reason", "real case"))))
+                .andExpect(status().isOk());
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM admin_audit_log
+                WHERE action = 'ALERT_REVEAL' AND detail->>'denied' = 'not-found'
+                """, Integer.class)).isOne();
+    }
+
+    @Test
+    public void eligibilityRefusalStillBurnsTheStepUpToken() throws Exception {
+        send(sender, "send me the code 482913 please");
+        UUID alertId = (UUID) awaitAlerts(1).get(0).get("id");
+        optOutService.optOut(conversationId, sender.getId());
+        String token = token(admin);
+        String stepUp = stepUpFor(token, "CONTENT_REVEAL");
+
+        mockMvc.perform(post("/api/v1/admin/alerts/" + alertId + "/reveal")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .header("X-Admin-Step-Up", stepUp)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("reason", "opt-out probe"))))
+                .andExpect(status().isForbidden());
+        // Content-eligibility refusals run after redemption and deliberately
+        // leave the single-use token burned, matching message-monitor reveal.
+        jdbcTemplate.update("DELETE FROM conversation_ai_opt_outs WHERE conversation_id = ? AND user_id = ?",
+                conversationId, sender.getId());
+        mockMvc.perform(post("/api/v1/admin/alerts/" + alertId + "/reveal")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .header("X-Admin-Step-Up", stepUp)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("reason", "replay probe"))))
+                .andExpect(status().isPreconditionRequired())
+                .andExpect(jsonPath("$.error.code").value("STEP_UP_REQUIRED"));
+    }
+
     // ---------------------------------------------------------------- rules
 
     @Test

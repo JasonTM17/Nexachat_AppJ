@@ -547,6 +547,7 @@ export function AuditGovernancePanel({ defaultPurpose }: { defaultPurpose: strin
   const [chainFrom, setChainFrom] = useState('');
   const [chainTo, setChainTo] = useState('');
   const [chainPurpose, setChainPurpose] = useState(defaultPurpose);
+  const chainPurposeEditedRef = useRef(false);
   const [chainBusy, setChainBusy] = useState(false);
   const [chainError, setChainError] = useState<string | null>(null);
   const [chainResult, setChainResult] = useState<AuditChainVerifyResult | null>(null);
@@ -557,6 +558,13 @@ export function AuditGovernancePanel({ defaultPurpose }: { defaultPurpose: strin
     policySeqRef.current += 1;
     batchesSeqRef.current += 1;
   }, []);
+
+  // Follow the page's purpose filter until the operator types a dedicated
+  // verification purpose, so a mount-time default never verifies the wrong
+  // audit scope after the page purpose changes.
+  useEffect(() => {
+    if (!chainPurposeEditedRef.current) setChainPurpose(defaultPurpose);
+  }, [defaultPurpose]);
 
   // Any change to the verification scope makes the previous verdict stale.
   useEffect(() => {
@@ -1005,7 +1013,10 @@ export function AuditGovernancePanel({ defaultPurpose }: { defaultPurpose: strin
               maxLength={200}
               value={chainPurpose}
               disabled={chainBusy}
-              onChange={(e) => setChainPurpose(e.target.value)}
+              onChange={(e) => {
+                chainPurposeEditedRef.current = true;
+                setChainPurpose(e.target.value);
+              }}
             />
           </label>
           <button

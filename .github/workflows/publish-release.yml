@@ -194,22 +194,60 @@ jobs:
             gh release edit "$RELEASE_TAG" --draft=false --latest
           fi
 
+  notify:
+    name: Notify backend of published release (${{ inputs.tag }})
+    # A separate job so a transient webhook failure can be retried with
+    # "Re-run failed jobs" without re-running publish (which refuses to mutate
+    # an already-published, immutable release). It only reads the published
+    # release's notes and APK checksum asset and never modifies release assets.
+    needs: publish
+    if: >-
+      success() &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out release notification tooling from main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
       - name: Notify backend server of published release
         shell: bash
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           APP_UPDATE_WEBHOOK_URL: ${{ secrets.APP_UPDATE_WEBHOOK_URL }}
           APP_UPDATE_WEBHOOK_SECRET: ${{ secrets.APP_UPDATE_WEBHOOK_SECRET }}
           RELEASE_TAG: ${{ inputs.tag }}
-          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           if [[ -z "${APP_UPDATE_WEBHOOK_URL:-}" || -z "${APP_UPDATE_WEBHOOK_SECRET:-}" ]]; then
             echo "::notice::Skipping backend app-update webhook notification (APP_UPDATE_WEBHOOK_URL or APP_UPDATE_WEBHOOK_SECRET not configured)."
             exit 0
           fi
+          is_draft="$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft')"
+          if [[ "$is_draft" != "false" ]]; then
+            echo "::error::Release $RELEASE_TAG is not published; refusing to notify before publication."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/all"
+          gh release download "$RELEASE_TAG" \
+            --pattern "nexachat-${RELEASE_TAG}.apk.sha256" \
+            --dir "$RUNNER_TEMP/all"
+          gh release view "$RELEASE_TAG" --json body --jq '.body' > "$RUNNER_TEMP/release-notes.md"
+          if [[ ! -s "$RUNNER_TEMP/release-notes.md" ]]; then
+            echo "::error::Published release $RELEASE_TAG has no release notes body."
+            exit 1
+          fi
           python3 tools/release/notify_app_update_webhook.py \
             --url "$APP_UPDATE_WEBHOOK_URL" \
             --tag "$RELEASE_TAG" \
             --repo "$GH_REPO" \
             --sha256-file "$RUNNER_TEMP/all/nexachat-${RELEASE_TAG}.apk.sha256" \
-            --notes-file "$GITHUB_WORKSPACE/tagged-release/docs/release-notes/${RELEASE_TAG}.md"
+            --notes-file "$RUNNER_TEMP/release-notes.md"

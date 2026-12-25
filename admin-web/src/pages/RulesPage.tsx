@@ -12,6 +12,7 @@ import { useLatestRequest } from '../lib/async';
 import { expectRecords } from '../lib/shape';
 import { enumParam, textParam, useUrlDraft, useUrlState } from '../lib/url-state';
 import { Chip, ConfirmDialog, Empty, ErrorBlock, Loading, Toast, useApiErrorMessage, useToast } from '../components/ui';
+import { useConfirmDiscard } from '../components/UnsavedChangesGuard';
 import { useSession } from '../auth';
 import { useUnsavedChangesWarning } from '../hooks/useUnsavedChangesWarning';
 import { canOperate } from '../lib/roles';
@@ -78,6 +79,16 @@ interface RuleFormState {
   description: string;
 }
 
+const EMPTY_RULE_FORM: RuleFormState = {
+  name: '',
+  category: 'CUSTOM',
+  severity: 'MEDIUM',
+  patternType: 'KEYWORD',
+  pattern: '',
+  locale: 'any',
+  description: '',
+};
+
 function buildEditBody(rule: AlertRule, form: RuleFormState): Record<string, unknown> {
   const body: Record<string, unknown> = {};
   const name = form.name.trim();
@@ -111,15 +122,7 @@ export default function RulesPage() {
   const [actionError, setActionError] = useState<unknown>(null);
   const [confirmCreate, setConfirmCreate] = useState(false);
 
-  const [form, setForm] = useState<RuleFormState>({
-    name: '',
-    category: 'CUSTOM',
-    severity: 'MEDIUM',
-    patternType: 'KEYWORD',
-    pattern: '',
-    locale: 'any',
-    description: '',
-  });
+  const [form, setForm] = useState<RuleFormState>({ ...EMPTY_RULE_FORM });
   const [formError, setFormError] = useState<unknown>(null);
   const [createBusy, setCreateBusy] = useState(false);
 
@@ -131,6 +134,19 @@ export default function RulesPage() {
     body: Record<string, unknown>;
   } | null>(null);
   const [editBusy, setEditBusy] = useState(false);
+
+  const confirmDiscard = useConfirmDiscard();
+  const editDraftBody = editing && editForm ? buildEditBody(editing, editForm) : null;
+  const hasEditChanges = editDraftBody !== null && Object.keys(editDraftBody).length > 0;
+  const newFormDirty = showNew && (
+    form.name.trim() !== ''
+    || form.category !== EMPTY_RULE_FORM.category
+    || form.severity !== EMPTY_RULE_FORM.severity
+    || form.patternType !== EMPTY_RULE_FORM.patternType
+    || (form.patternType !== 'CARD' && form.pattern.trim() !== '')
+    || form.locale !== EMPTY_RULE_FORM.locale
+    || form.description.trim() !== ''
+  );
 
   const [url, updateUrl] = useUrlState(RULES_URL_PARAMS);
   const commitSearch = useCallback(
@@ -243,8 +259,14 @@ export default function RulesPage() {
     setPendingEdit(null);
   };
 
-  const openEdit = (rule: AlertRule) => {
+  const openEdit = async (rule: AlertRule) => {
+    // Switching rules (or leaving a dirty New form) replaces the visible form:
+    // never discard unsaved edits without confirming first.
+    if ((hasEditChanges || newFormDirty) && !(await confirmDiscard())) return;
     setShowNew(false);
+    if (newFormDirty) {
+      setForm({ ...EMPTY_RULE_FORM });
+    }
     setFormError(null);
     setEditError(null);
     setActionError(null);
@@ -258,6 +280,35 @@ export default function RulesPage() {
       locale: rule.locale || 'any',
       description: rule.description ?? '',
     });
+  };
+
+  const cancelEdit = async () => {
+    if (hasEditChanges && !(await confirmDiscard())) return;
+    closeEdit();
+  };
+
+  const cancelNew = async () => {
+    if (createBusy) return;
+    if (newFormDirty && !(await confirmDiscard())) return;
+    setFormError(null);
+    setShowNew(false);
+    setForm({ ...EMPTY_RULE_FORM });
+  };
+
+  const toggleNew = async () => {
+    if ((hasEditChanges || newFormDirty) && !(await confirmDiscard())) return;
+    setFormError(null);
+    if (editing) {
+      closeEdit();
+      setShowNew(true);
+      return;
+    }
+    if (showNew) {
+      setShowNew(false);
+      setForm({ ...EMPTY_RULE_FORM });
+    } else {
+      setShowNew(true);
+    }
   };
 
   const applyEdit = async (reason: string) => {
@@ -305,7 +356,7 @@ export default function RulesPage() {
       });
       setShowNew(false);
       setConfirmCreate(false);
-      setForm({ ...form, name: '', pattern: '', description: '' });
+      setForm({ ...EMPTY_RULE_FORM });
       toast.show(t('rules.success.created'));
       load();
     } catch (err) {
@@ -387,8 +438,7 @@ export default function RulesPage() {
     updateUrl({ q: '', category: '', type: '', enabled: '' }, { replace: true });
   };
 
-  const pendingEditBody = editing && editForm ? buildEditBody(editing, editForm) : null;
-  useUnsavedChangesWarning(pendingEditBody !== null && Object.keys(pendingEditBody).length > 0);
+  useUnsavedChangesWarning(hasEditChanges || newFormDirty);
 
   if (loadError !== null && !rules) return <ErrorBlock onRetry={load} error={loadError} retrying={refreshing} />;
   if (!rules) return <Loading />;
@@ -406,8 +456,6 @@ export default function RulesPage() {
     return true;
   });
   const filtersActive = query !== '' || categoryFilter !== '' || typeFilter !== '' || enabledFilter !== '';
-  const editBody = editing && editForm ? buildEditBody(editing, editForm) : null;
-  const hasEditChanges = editBody !== null && Object.keys(editBody).length > 0;
   const localeOptions = (current: string) =>
     LOCALES.includes(current) ? LOCALES : [...LOCALES, current];
 
@@ -431,11 +479,7 @@ export default function RulesPage() {
           <button
             className="btn primary"
             aria-expanded={showNew}
-            onClick={() => {
-              setFormError(null);
-              closeEdit();
-              setShowNew((v) => !v);
-            }}
+            onClick={() => void toggleNew()}
           >
             {t('rules.new')}
           </button>
@@ -548,10 +592,7 @@ export default function RulesPage() {
             <button
               type="button"
               className="btn ghost"
-              onClick={() => {
-                setFormError(null);
-                setShowNew(false);
-              }}
+              onClick={() => void cancelNew()}
               disabled={createBusy}
             >
               {t('common.cancel')}
@@ -673,7 +714,7 @@ export default function RulesPage() {
             />
           </div>
           <div className="dialog-actions">
-            <button type="button" className="btn ghost" onClick={closeEdit} disabled={editBusy}>
+            <button type="button" className="btn ghost" onClick={() => void cancelEdit()} disabled={editBusy}>
               {t('common.cancel')}
             </button>
             <button
@@ -833,7 +874,7 @@ export default function RulesPage() {
                             type="button"
                             className="btn ghost sm"
                             aria-label={`${t('rules.action.edit')} ${r.name}`}
-                            onClick={() => openEdit(r)}
+                            onClick={() => void openEdit(r)}
                           >
                             {t('rules.action.edit')}
                           </button>

@@ -1770,6 +1770,44 @@ test('thread isolation applies a recall only to its original conversation at a s
   assert.doesNotMatch(rows.find((row) => row.dataset.conversationId === 'alice').textContent, /Latest alice message/);
 });
 
+test('WEB-2: reactionsFullRefresh reloads cached thread reactions from history', async (t) => {
+  let aliceLoads = 0;
+  let fullRefresh = false;
+  const stale = {
+    id: 'm-alice', conversationId: 'alice', seq: 4, senderId: 'u-me', senderDisplayName: 'Me',
+    type: 'TEXT', content: 'Alice message', createdAt: '2026-12-01T12:00:00Z',
+    reactions: [{ emoji: '👍', count: 1, userIds: ['u-alice'] }],
+  };
+  const fresh = {
+    ...stale,
+    reactions: [{ emoji: '👍', count: 3, userIds: ['u-alice', 'u-bob', 'u-me'] }],
+  };
+  const env = await openMessengerFixture({
+    listMessages: async (id) => {
+      if (id !== 'alice') return [];
+      aliceLoads += 1;
+      return aliceLoads === 1 ? [stale] : [fresh];
+    },
+    syncChatDelta: async () => ({
+      serverTime: '2026-12-24T10:00:10Z',
+      deltas: fullRefresh
+        ? [{ conversationId: 'alice', reactionsFullRefresh: true, reactionUpdates: [], hasMore: false, reactionCursor: null }]
+        : [],
+    }),
+  });
+  t.after(() => env.chat.clear());
+  await env.chat.openConversation('alice');
+  assert.equal(aliceLoads, 1);
+  assert.match(env.get('chat-messages-list').querySelector('.chat-reaction-pill').textContent, /1/);
+
+  fullRefresh = true;
+  await env.chat.runDeltaSync();
+  await flush();
+  assert.equal(aliceLoads, 2, 'full refresh reloads cached thread history from the server');
+  const pill = env.get('chat-messages-list').querySelector('.chat-reaction-pill');
+  assert.match(pill.textContent, /3/, 'stale reactions are replaced by the refreshed history');
+});
+
 test('thread isolation returns a completed reaction to the thread where it started', async () => {
   const update = deferred();
   let aliceLoads = 0;

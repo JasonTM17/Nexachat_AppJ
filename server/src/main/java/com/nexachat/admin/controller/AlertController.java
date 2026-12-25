@@ -182,6 +182,12 @@ public class AlertController {
                     "A reveal reason between 1 and 500 characters is required");
         }
         if (AdminGuard.role() == com.nexachat.user.entity.User.Role.ADMIN) {
+            // Cheap non-sensitive target pre-check before the step-up token is
+            // redeemed: a missing alert (404) must not burn a fresh ceremony.
+            // Content-eligibility refusals stay in the service after redemption
+            // and intentionally leave the single-use token consumed.
+            alertService.requireRevealTarget(alertId, body.reason(), actor.userId(),
+                    AdminGuard.role(), clientIp(request));
             stepUpService.require(request, actor, AdminStepUpService.PURPOSE_CONTENT_REVEAL);
         }
         return alertService.reveal(alertId, body.reason(), actor.userId(), AdminGuard.role(),

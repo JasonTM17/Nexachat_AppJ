@@ -73,7 +73,7 @@ public class AdminAuditExportService {
 
     @Transactional
     public ExportJobSummary create(ExportRequest request, UUID actorId, String ip) {
-        AdminLiveRole.requireActiveAdmin(jdbc, actorId);
+        AdminLiveRole.requireActiveAdminLocked(jdbc, actorId);
         if (request == null) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Request body is required");
         }
@@ -139,7 +139,7 @@ public class AdminAuditExportService {
 
     @Transactional
     public ExportDownload download(UUID actorId, UUID exportId, String ip) {
-        AdminLiveRole.requireActiveAdmin(jdbc, actorId);
+        AdminLiveRole.requireActiveAdminLocked(jdbc, actorId);
         consume("audit-export-download:" + actorId, DOWNLOAD_PER_MINUTE,
                 "Too many audit export downloads");
         List<DownloadRow> rows = jdbc.query("""

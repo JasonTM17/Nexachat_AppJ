@@ -108,6 +108,35 @@ public final class GroupInfoViewModelPollingTest {
     }
 
     @Test
+    public void completedPollsDoNotAccumulateInTheSubscriptionBag() {
+        when(groups.activeCall(CONVERSATION))
+                .thenReturn(Single.just(new GroupCallActiveDto(true, 2, false)));
+
+        model.startActiveCallPolling();
+        for (int i = 0; i < 5; i++) {
+            advance(3000L);
+        }
+
+        verify(groups, times(6)).activeCall(CONVERSATION);
+        assertEquals("settled active-call polls must not accumulate while polling runs",
+                0, model.pollingDisposableCount());
+    }
+
+    @Test
+    public void stopDisposesTheInFlightPollRequest() {
+        SingleSubject<GroupCallActiveDto> pending = SingleSubject.create();
+        when(groups.activeCall(CONVERSATION)).thenReturn(pending);
+
+        model.startActiveCallPolling();
+        assertTrue(pending.hasObservers());
+
+        model.stopActiveCallPolling();
+        assertFalse("stopping polling must dispose the in-flight active-call request",
+                pending.hasObservers());
+        assertEquals(0, model.pollingDisposableCount());
+    }
+
+    @Test
     public void restartPollingRefreshesImmediatelyAgain() {
         when(groups.activeCall(CONVERSATION)).thenReturn(
                 Single.just(new GroupCallActiveDto(true, 1, false)),

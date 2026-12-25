@@ -32,6 +32,8 @@ const BULK_ERROR_KEYS: Record<string, StringKey> = {
   FORBIDDEN: 'bulk.error.FORBIDDEN',
   NOT_ADMIN: 'bulk.error.NOT_ADMIN',
   LAST_ADMIN: 'bulk.error.LAST_ADMIN',
+  REPORT_RESOLUTION_CONFLICT: 'bulk.error.REPORT_RESOLUTION_CONFLICT',
+  REPORT_ASSIGNMENT_CONFLICT: 'bulk.error.REPORT_ASSIGNMENT_CONFLICT',
 };
 
 type BulkDialog = 'resolve' | null;
@@ -58,6 +60,15 @@ export function ReportBulkActions({
 }) {
   const { t } = useI18n();
   const formatError = useApiErrorMessage();
+  // Unknown server codes never reach the UI raw: fall back to the localized
+  // outcome label, then to the generic error copy.
+  const errorLabel = (errorCode: string | null, outcome: string): string | null => {
+    if (!errorCode) return null;
+    const key = BULK_ERROR_KEYS[errorCode];
+    if (key) return t(key);
+    const outcomeKey = BULK_OUTCOME_KEYS[outcome];
+    return outcomeKey ? t(outcomeKey) : t('common.error');
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [result, setResult] = useState<ReportBulkResult | null>(null);
@@ -203,9 +214,7 @@ export function ReportBulkActions({
                     <span className="muted">
                       {' '}
                       {[
-                        item.errorCode
-                          ? (BULK_ERROR_KEYS[item.errorCode] ? t(BULK_ERROR_KEYS[item.errorCode]) : item.errorCode)
-                          : null,
+                        errorLabel(item.errorCode, item.outcome),
                         item.message,
                       ].filter(Boolean).join(' · ')}
                     </span>

@@ -189,6 +189,15 @@ public class PendingPresignStore {
         if (jdbc == null) {
             return List.of();
         }
+        return deleteExpiredReturningStorageKeys(cutoff, limit, jdbc);
+    }
+
+    /**
+     * Variant running on the caller-supplied template so the retention sweep
+     * executes on the connection that owns its session advisory lock.
+     */
+    public List<String> deleteExpiredReturningStorageKeys(OffsetDateTime cutoff, int limit,
+                                                          JdbcTemplate jdbc) {
         List<String> keys = jdbc.query("""
                 WITH candidates AS MATERIALIZED (
                     SELECT upload_id
@@ -214,6 +223,11 @@ public class PendingPresignStore {
         if (jdbc == null) {
             return 0;
         }
+        return countExpired(cutoff, limit, jdbc);
+    }
+
+    /** Dry-run count variant on the caller-supplied (advisory-lock-owning) template. */
+    public int countExpired(OffsetDateTime cutoff, int limit, JdbcTemplate jdbc) {
         Integer count = jdbc.queryForObject(
                 "SELECT count(*) FROM ("
                         + "SELECT 1 FROM pending_presigned_uploads WHERE expires_at < ? "
@@ -232,6 +246,11 @@ public class PendingPresignStore {
         if (jdbc == null) {
             return true;
         }
+        return isStorageKeyReferenced(storageKey, jdbc);
+    }
+
+    /** Reference check variant on the caller-supplied (advisory-lock-owning) template. */
+    public boolean isStorageKeyReferenced(String storageKey, JdbcTemplate jdbc) {
         Boolean referenced = jdbc.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM message_attachments WHERE storage_key = ?)
                     OR EXISTS (SELECT 1 FROM public_images WHERE storage_key = ?)

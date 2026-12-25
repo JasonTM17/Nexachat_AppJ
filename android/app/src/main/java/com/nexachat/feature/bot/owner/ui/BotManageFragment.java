@@ -41,6 +41,7 @@ import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.tabs.TabLayout;
 import com.google.android.material.textfield.TextInputLayout;
 import com.nexachat.R;
+import com.nexachat.core.common.ViewDialogTracker;
 import com.nexachat.feature.bot.owner.model.BotCommandsEditorRules.FieldError;
 import com.nexachat.feature.ui.model.FormDialogs;
 import com.nexachat.feature.bot.owner.model.BotCommandsEditorRules.Row;
@@ -60,6 +61,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Function;
 
 /**
  * Native three-tab owner bot management screen (Profile, Commands, Delivery).
@@ -1061,6 +1063,7 @@ public final class BotManageFragment extends Fragment {
 
     // ---------------------------------------------------------- fragment host
 
+    private final ViewDialogTracker dialogTracker = new ViewDialogTracker();
     private MyBotsViewModel viewModel;
     private Controller controller;
     private BotCommandEditorAdapter commandAdapter;
@@ -1187,10 +1190,14 @@ public final class BotManageFragment extends Fragment {
         }
         if (receipt != null) receipt.onBackground();
         cancelWebhookTest(true);
+        // One-shot confirmations are reset by controller.onBackground(); dismiss
+        // their dialogs with them so returning to the screen never shows a stale prompt.
+        dialogTracker.dismissAll();
         super.onStop();
     }
 
     @Override public void onDestroyView() {
+        dialogTracker.dismissAll();
         cancelWebhookTest(true);
         if (receipt != null) {
             receipt.onDestroy();
@@ -1540,18 +1547,18 @@ public final class BotManageFragment extends Fragment {
     private void showConfirmation(@NonNull Confirmation confirmation) {
         if (!isAdded()) return;
         switch (confirmation) {
-            case ROTATE_TOKEN -> new MaterialAlertDialogBuilder(requireContext())
+            case ROTATE_TOKEN -> dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                     .setMessage(R.string.bot_token_rotate_confirm)
                     .setPositiveButton(R.string.bot_token_rotate,
-                            (dialog, which) -> handleOutcome(controller.confirmRotateToken()))
+                            (dialog, which) -> confirmAction(Controller::confirmRotateToken))
                     .setNegativeButton(R.string.bot_close, (dialog, which) -> { })
-                    .show();
-            case REVOKE_TOKEN -> new MaterialAlertDialogBuilder(requireContext())
+                    .show());
+            case REVOKE_TOKEN -> dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                     .setMessage(R.string.bot_token_revoke_confirm)
                     .setPositiveButton(R.string.bot_token_revoke,
-                            (dialog, which) -> handleOutcome(controller.confirmRevokeToken()))
+                            (dialog, which) -> confirmAction(Controller::confirmRevokeToken))
                     .setNegativeButton(R.string.bot_close, (dialog, which) -> { })
-                    .show();
+                    .show());
             case DELETE_BOT -> {
                 String name = "";
                 MyBotsViewModel.State state = viewModel == null ? null
@@ -1559,41 +1566,49 @@ public final class BotManageFragment extends Fragment {
                 if (state != null && state.getConfirmed() != null) {
                     name = state.getConfirmed().getDisplayName();
                 }
-                androidx.appcompat.app.AlertDialog dialog =
+                androidx.appcompat.app.AlertDialog dialog = dialogTracker.track(
                         new MaterialAlertDialogBuilder(requireContext())
                                 .setMessage(getString(R.string.bot_owner_delete_confirm, name))
                                 .setPositiveButton(R.string.bot_owner_delete,
-                                        (d, which) -> handleOutcome(
-                                                controller.confirmDeleteBot()))
+                                        (d, which) -> confirmAction(Controller::confirmDeleteBot))
                                 .setNegativeButton(R.string.bot_close, (d, which) -> { })
-                                .show();
+                                .show());
                 FormDialogs.markDestructive(dialog);
             }
-            case EMPTY_COMMANDS -> new MaterialAlertDialogBuilder(requireContext())
+            case EMPTY_COMMANDS -> dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                     .setMessage(R.string.bot_owner_commands_clear_confirm)
                     .setPositiveButton(R.string.bot_owner_save_commands,
-                            (dialog, which) -> handleOutcome(
-                                    controller.confirmEmptyCommands()))
+                            (dialog, which) -> confirmAction(Controller::confirmEmptyCommands))
                     .setNegativeButton(R.string.bot_owner_discard_keep,
-                            (dialog, which) -> controller.cancelConfirmation())
-                    .show();
-            case CLEAR_SECRET -> new MaterialAlertDialogBuilder(requireContext())
+                            (dialog, which) -> cancelConfirmation())
+                    .show());
+            case CLEAR_SECRET -> dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                     .setMessage(R.string.bot_delivery_secret_clear_confirm)
                     .setPositiveButton(R.string.bot_owner_save_delivery,
-                            (dialog, which) -> handleOutcome(
-                                    controller.confirmDelivery(Confirmation.CLEAR_SECRET)))
+                            (dialog, which) -> confirmAction(
+                                    current -> current.confirmDelivery(Confirmation.CLEAR_SECRET)))
                     .setNegativeButton(R.string.bot_delivery_keep_settings,
-                            (dialog, which) -> controller.cancelConfirmation())
-                    .show();
-            case DROP_PENDING -> new MaterialAlertDialogBuilder(requireContext())
+                            (dialog, which) -> cancelConfirmation())
+                    .show());
+            case DROP_PENDING -> dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                     .setMessage(R.string.bot_delivery_drop_pending_confirm)
                     .setPositiveButton(R.string.bot_owner_save_delivery,
-                            (dialog, which) -> handleOutcome(
-                                    controller.confirmDelivery(Confirmation.DROP_PENDING)))
+                            (dialog, which) -> confirmAction(
+                                    current -> current.confirmDelivery(Confirmation.DROP_PENDING)))
                     .setNegativeButton(R.string.bot_delivery_keep_settings,
-                            (dialog, which) -> controller.cancelConfirmation())
-                    .show();
+                            (dialog, which) -> cancelConfirmation())
+                    .show());
         }
+    }
+
+    /** Runs a confirmation against the live controller; view teardown nulls it. */
+    private void confirmAction(@NonNull Function<Controller, ActionOutcome> action) {
+        Controller current = controller;
+        if (current != null) handleOutcome(action.apply(current));
+    }
+
+    private void cancelConfirmation() {
+        if (controller != null) controller.cancelConfirmation();
     }
 
     private void handleBack() {
@@ -1606,14 +1621,14 @@ public final class BotManageFragment extends Fragment {
             NavHostFragment.findNavController(this).navigateUp();
             return;
         }
-        new MaterialAlertDialogBuilder(requireContext())
+        dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.bot_owner_discard_title)
                 .setPositiveButton(R.string.bot_owner_discard_confirm, (dialog, which) -> {
-                    controller.discardChanges();
+                    if (controller != null) controller.discardChanges();
                     NavHostFragment.findNavController(this).navigateUp();
                 })
                 .setNegativeButton(R.string.bot_owner_discard_keep, (dialog, which) -> { })
-                .show();
+                .show());
     }
 
     private void showFieldError(@Nullable String field) {

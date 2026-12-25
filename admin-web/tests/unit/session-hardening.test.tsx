@@ -458,8 +458,8 @@ describe('inactivity lock', () => {
   });
 });
 
-describe('session expiry countdown', () => {
-  it('decodes JWT exp, shows the remaining time in the header, and signs out cleanly at expiry', async () => {
+describe('access token rotation countdown', () => {
+  it('shows the remaining access-token time and keeps the operator signed in after exp passes', async () => {
     vi.useFakeTimers();
     const exp = Math.ceil(Date.now() / 1000) + 120;
     const token = jwtWithExp(exp);
@@ -485,13 +485,47 @@ describe('session expiry countdown', () => {
 
     await advance(119_000);
     expect(screen.getByRole('timer')).toHaveAccessibleName('Session expires in 0:01');
-    await advance(2_000);
-    expect(screen.getByTestId('me')).toHaveTextContent('none');
-    expect(tokenStore.access).toBeNull();
-    expect(sessionStorage.getItem(SESSION_EXPIRED_KEY)).toBe('1');
-    expect(JSON.parse(localStorage.getItem(SESSION_SYNC_STORAGE_KEY) ?? '{}')).toMatchObject({
+    // Reaching exp is a rotation point (the next 401 refreshes the token), not
+    // a sign-out: the operator, refresh lineage, and absence of a notice stay.
+    await advance(5_000);
+    expect(screen.getByTestId('me')).toHaveTextContent('admin-1:ADMIN');
+    expect(tokenStore.access).toBe(token);
+    expect(tokenStore.refresh).toBe('refresh-a');
+    expect(sessionStorage.getItem(SESSION_EXPIRED_KEY)).toBeNull();
+    expect(screen.queryByRole('timer')).toBeNull();
+    expect(JSON.parse(localStorage.getItem(SESSION_SYNC_STORAGE_KEY) ?? '{}')).not.toMatchObject({
       type: 'expired',
     });
+  });
+
+  it('ends the session cleanly when the API layer reports that refresh was rejected', async () => {
+    vi.useFakeTimers();
+    const token = jwtWithExp(Math.ceil(Date.now() / 1000) + 60);
+    tokenStore.set(token, 'refresh-a');
+    defaultRoutes(adminMe);
+    renderApp();
+    await settle();
+    expect(screen.getByText('Root')).toBeInTheDocument();
+
+    await advance(90_000);
+    expect(screen.getByText('Root')).toBeInTheDocument();
+
+    // api.ts clears the tokens, sets the notice flag, and dispatches this event
+    // only after a terminal refresh refusal or server revocation.
+    act(() => {
+      tokenStore.clear();
+      sessionStorage.setItem(SESSION_EXPIRED_KEY, '1');
+      window.dispatchEvent(new CustomEvent('admin:session-expired'));
+    });
+    await settle();
+    expect(screen.queryByText('Root')).toBeNull();
+    expect(tokenStore.access).toBeNull();
+    expect(tokenStore.refresh).toBeNull();
+    vi.useRealTimers();
+    expect(await screen.findByLabelText('Email or phone')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'NexaChat could not verify your session. Sign in again to continue.',
+    );
   });
 
   it('handles missing or malformed tokens without crashing and falls back to /me expiresAt', async () => {

@@ -125,15 +125,25 @@ public class AdminMessageMonitorController {
     @PostMapping("/{messageId}/reveal")
     public ResponseEntity<Body> reveal(@PathVariable UUID userId, @PathVariable UUID messageId,
                                         @Valid @RequestBody Reveal input, HttpServletRequest request) {
+        JwtPrincipal principal = AdminGuard.requireAdmin();
+        // Request-syntax and live-authority pre-checks run before the step-up
+        // token is redeemed, so an invalid reason or a stale/demoted admin does
+        // not burn a fresh password + TOTP/passkey ceremony. Content-eligibility
+        // refusals (rate limit, unavailable/removed/E2EE/opted-out message) run
+        // inside the transaction after redemption and deliberately leave the
+        // single-use token consumed so a refused probe cannot be replayed
+        // against another target.
+        String reason = input.reason().strip();
+        AdminText.rejectNul(reason, "reason");
+        if (!AdminMessageDisclosure.isLiveAdmin(jdbc, principal)) {
+            throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Active administrator required");
+        }
         // Step-up token consumption must commit on its own: if it ran inside
         // the per-request transaction, any later refusal (unavailable message,
         // rate limit) would roll it back and leave the token replayable.
-        JwtPrincipal principal = AdminGuard.requireAdmin();
         stepUpService.require(request, principal, AdminStepUpService.PURPOSE_CONTENT_REVEAL);
         UUID actor = principal.userId();
         String ip = resolver.loginClientIp(request);
-        String reason = input.reason().strip();
-        AdminText.rejectNul(reason, "reason");
         PlatformTransactionManager txManager = transactionManagerProvider == null
                 ? null : transactionManagerProvider.getIfAvailable();
         if (txManager == null) {

@@ -91,7 +91,12 @@ public class IdempotencyService {
         }
     }
 
-    /** Trims and bounds the key; the format contract is a UUID. */
+    /**
+     * Trims, bounds and canonicalizes the key; the format contract is a UUID.
+     * {@link UUID#fromString} accepts non-canonical spellings (short groups such
+     * as {@code 1-1-1-1-1}, uppercase hex), so the parsed lowercase form is what
+     * gets stored and looked up: every spelling of one UUID shares a single row.
+     */
     private static String validateKey(String raw) {
         String key = raw.strip();
         if (key.length() > MAX_KEY_LENGTH) {
@@ -99,11 +104,10 @@ public class IdempotencyService {
                     "Idempotency-Key must not exceed " + MAX_KEY_LENGTH + " characters");
         }
         try {
-            UUID.fromString(key);
+            return UUID.fromString(key).toString();
         } catch (IllegalArgumentException ex) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Idempotency-Key must be a UUID");
         }
-        return key;
     }
 
     private static String hash(String value) {

@@ -281,10 +281,20 @@ public class AdminStepUpService {
 
     /**
      * Enforces a valid single-use step-up token for the current actor and
-     * purpose. The conditional UPDATE consumes the token atomically; any later
-     * validation failure leaves it burned (fail closed on replay) and denial
+     * purpose. The conditional UPDATE consumes the token atomically and denial
      * auditing runs in its own transaction without nesting a second connection
      * inside a caller transaction.
+     *
+     * <p><b>Consumption ordering:</b> controllers validate request syntax and
+     * cheap, non-sensitive preconditions (missing target 404, stale revision
+     * 409, missing draft/unsupported category 400, self and last-admin guards)
+     * <em>before</em> calling this method, so obvious refusals never spend a
+     * password + TOTP/passkey ceremony. Once redeemed, the token is burned and
+     * cannot be rolled back: sensitive operation guards that run afterwards
+     * (live-authority checks, content-eligibility refusals such as E2EE,
+     * sender opt-out, reference-only mode, unavailable messages, rate budgets)
+     * intentionally leave it consumed, so a refused disclosure probe cannot be
+     * replayed against another target.</p>
      */
     public void require(HttpServletRequest request, JwtPrincipal actor, String purpose) {
         if (actor == null) {

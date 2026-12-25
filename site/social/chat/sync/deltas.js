@@ -1,5 +1,20 @@
 // Matches the Render production cap (nexachat.sync.max-watermarks = 50).
 const SYNC_BATCH_LIMIT = 50;
+// Bound reaction follow-up pages like the Android sync engine (20 pages) so a
+// misbehaving server cannot keep the client looping forever.
+const MAX_SYNC_PAGES = 20;
+
+// The legacy server caps response-wide serverTime when an edit or recall page
+// is truncated. Across batches each response has its own snapshot, so keep the
+// earliest one for the next `since` watermark.
+function earlierServerTime(current, candidate) {
+  if (typeof candidate !== 'string' || !candidate) return current;
+  const candidateMs = Date.parse(candidate);
+  if (!Number.isFinite(candidateMs)) return current;
+  if (current === undefined) return candidate;
+  const currentMs = Date.parse(current);
+  return Number.isFinite(currentMs) && currentMs <= candidateMs ? current : candidate;
+}
 
 // One in-flight request per session, with a single watermark across batches.
 export function createDeltaSync({
@@ -7,6 +22,7 @@ export function createDeltaSync({
   canSync, canRead, mergeMessageIntoList, applyDeletedMessage, applyReactionUpdate,
   handleChatError, acknowledgeRead, notifyUnreadCount, reorderInbox, refreshInbox, renderMessages,
   announceNewMessage = () => {},
+  refreshReactions = () => {},
 }) {
   let lastSyncIso = null;
   let deltaSyncPromise = null;
@@ -39,18 +55,41 @@ export function createDeltaSync({
       const since = lastSyncIso || undefined;
       const deltas = [];
       let nextSyncIso;
-      // Every batch uses the same starting time. Do not advance it unless all batches succeed.
-      for (let i = 0; i < watermarks.length; i += SYNC_BATCH_LIMIT) {
-        const res = await client.syncChatDelta({
-          since,
-          watermarks: watermarks.slice(i, i + SYNC_BATCH_LIMIT),
-        });
-        if (epoch !== getEpoch() || !canSync() || !Array.isArray(res?.deltas)) return;
-        deltas.push(...res.deltas);
-        if (i === 0) nextSyncIso = res.serverTime;
+      // Every batch and reaction follow-up uses the same starting time; later
+      // batches may include changes after the first batch's snapshot, and a
+      // later batch may cap serverTime earlier. Do not advance the watermark
+      // unless every batch and follow-up page succeeds.
+      let pages = watermarks;
+      let drained = true;
+      for (let round = 0; pages.length > 0; round += 1) {
+        if (round >= MAX_SYNC_PAGES) {
+          drained = false;
+          break;
+        }
+        const followUps = [];
+        for (let i = 0; i < pages.length; i += SYNC_BATCH_LIMIT) {
+          const batch = pages.slice(i, i + SYNC_BATCH_LIMIT);
+          const res = await client.syncChatDelta({ since, watermarks: batch });
+          if (epoch !== getEpoch() || !canSync() || !Array.isArray(res?.deltas)) return;
+          deltas.push(...res.deltas);
+          nextSyncIso = earlierServerTime(nextSyncIso, res.serverTime);
+          const requested = new Map(batch.map((wm) => [wm.conversationId, wm]));
+          for (const delta of res.deltas) {
+            const cid = delta?.conversationId;
+            if (!cid || !Number.isFinite(delta.reactionCursor)) continue;
+            const previousWatermark = requested.get(cid);
+            if (!previousWatermark) continue;
+            // A truncated reaction page returns hasMore + reactionCursor. Echo
+            // the cursor on the next page with the same `since`; keep lastSeq
+            // at the newest delivered message so nothing is requested twice.
+            const lastSeq = (Array.isArray(delta.newMessages) ? delta.newMessages : [])
+              .reduce((acc, msg) => (Number.isFinite(msg?.seq) && msg.seq > acc ? msg.seq : acc), previousWatermark.lastSeq);
+            followUps.push({ conversationId: cid, lastSeq, reactionCursor: delta.reactionCursor });
+          }
+        }
+        pages = followUps;
       }
-      // Later batches may include changes after the first batch's snapshot.
-      if (nextSyncIso) lastSyncIso = nextSyncIso;
+      if (nextSyncIso && drained) lastSyncIso = nextSyncIso;
       const activeId = getActiveId();
       const previous = messagesByConv.get(activeId);
       let inboxDirty = false;
@@ -58,9 +97,11 @@ export function createDeltaSync({
       let muteChanged = false;
       let maxNewActiveSeq = 0;
       const conversationsById = new Map(getConversations().map((conv) => [conv.id, conv]));
+      const reactionRefreshes = new Set();
       for (const delta of deltas) {
         const cid = delta.conversationId;
         if (!cid) continue;
+        if (delta.reactionsFullRefresh === true) reactionRefreshes.add(cid);
         const conv = conversationsById.get(cid);
         if (conv && (typeof delta.muted === 'boolean' || typeof delta.archived === 'boolean' || typeof delta.pinned === 'boolean')) {
           // The server includes current preferences even on an empty sync.
@@ -141,6 +182,16 @@ export function createDeltaSync({
         && canRead()
       ) {
         void acknowledgeRead(activeId, maxNewActiveSeq);
+      }
+      // `since` was older than the server's reaction retention window, so the
+      // partial reaction page cannot repair cached counts: reload history for
+      // the affected conversations instead of leaving stale reactions behind.
+      for (const cid of reactionRefreshes) {
+        if (epoch !== getEpoch() || !canSync()) break;
+        try {
+          const pending = refreshReactions(cid);
+          if (pending && typeof pending.then === 'function') void pending.catch(() => {});
+        } catch { /* A refresh failure must not fail the delta sync. */ }
       }
     } catch (error) {
       if (epoch !== getEpoch()) return;

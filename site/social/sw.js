@@ -20,11 +20,11 @@ self.addEventListener('notificationclick', (event) => {
     if (existing) {
       try {
         existing.postMessage({ type: 'nexachat-notification-click', convId });
+        if (typeof existing.focus === 'function') await existing.focus();
+        return;
       } catch {
-        // Fall through to opening the target directly.
+        // Delivery or focus failed: fall through to opening the target directly.
       }
-      if (typeof existing.focus === 'function') await existing.focus();
-      return;
     }
     if (typeof self.clients.openWindow === 'function') await self.clients.openWindow(target);
   })());

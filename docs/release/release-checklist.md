@@ -52,6 +52,8 @@ Android and repository hygiene checks:
 ```bash
 cd android && ./gradlew :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest :app:lintDirectDebug :app:lintPlayDebug --no-daemon && cd ..
 python tools/checks/check-markdown-links.py
+python tools/checks/check-migration-history.py
+python tools/checks/check-doc-source-paths.py
 python site/check.py
 python tools/checks/check-android-strings.py --self-test
 python tools/checks/check-android-strings.py
@@ -220,16 +222,30 @@ Follow the verified sequence:
   git tag -a v<MAJOR>.<MINOR>.<PATCH> -m 'NexaChat v<MAJOR>.<MINOR>.<PATCH>'
   git push origin v<MAJOR>.<MINOR>.<PATCH>
   ```
-- [ ] **10. Release workflow signs the assets** — Confirm the GitHub Actions release
-  workflow (`.github/workflows/android-release.yml`) succeeds on the exact tagged
-  commit. Download the signed APK, AAB and checksums from the workflow artifact.
-  Supply the successful `.github/workflows/desktop-release.yml` run ID at the
-  tagged commit when dispatching `.github/workflows/publish-release.yml` from
-  the `main` branch; a dispatch from any other ref is skipped, and the publisher
-  refuses a tag whose commit is not an ancestor of `main`. Confirm unified
-  publication succeeds. The publisher verifies the run and checks every desktop
-  installer filename against the tag version.
-- [ ] **11. Verify signed files** — From the artifact directory, run
+- [ ] **10. Unified publisher creates the GitHub Release** — Confirm both
+  tag-triggered workflows, `.github/workflows/android-release.yml` and
+  `.github/workflows/desktop-release.yml`, succeed on the exact tagged commit.
+  From `main`, dispatch the unified publisher
+  (`.github/workflows/publish-release.yml`) with the tag and both successful run
+  IDs:
+  ```bash
+  gh workflow run publish-release.yml --ref main \
+    -f tag=v<MAJOR>.<MINOR>.<PATCH> \
+    -f android_run_id=<android-run-id> \
+    -f desktop_run_id=<desktop-run-id>
+  ```
+  A dispatch from any other ref is skipped, and the publisher fails closed if
+  the tag commit is not an ancestor of `main`, if either run is not a successful
+  run of that workflow at the tag commit, or if the existing release is
+  published rather than a draft. The `publish` job uploads the verified Android
+  APK/AAB, all desktop installers and `.sha256` checksums, and publishes the
+  release with notes from `docs/release-notes/v<MAJOR>.<MINOR>.<PATCH>.md`. Its
+  separate `notify` job then sends the backend app-update webhook (step 14). If
+  only `notify` fails transiently, re-run the failed `notify` job from the
+  workflow run page; do not re-run `publish`, which refuses to modify the
+  now-published release.
+- [ ] **11. Verify signed files** — From the Android workflow artifact directory
+  (or after downloading the release assets), run
   `sha256sum -c nexachat-vX.Y.Z.apk.sha256 nexachat-vX.Y.Z.aab.sha256 nexachat-latest.apk.sha256`.
   Use `cmp nexachat-vX.Y.Z.apk nexachat-latest.apk` to match the stable alias.
   Verify the APK with `apksigner verify --print-certs nexachat-vX.Y.Z.apk`
@@ -239,19 +255,64 @@ Follow the verified sequence:
 - [ ] **12. Device publication gate** — Verify direct install on a physical
   device (`adb install -r nexachat-vX.Y.Z.apk`) or proceed through the Google Play
   Console track release.
-- [ ] **13. Publish GitHub Release** — Use the repository owner's authenticated
-  GitHub CLI to publish the three verified files and their three checksum files
-  with the release notes. Confirm the published asset names, digests and Release
-  author. [Android release workflow](android-release.md)
-- [ ] **14. Offer the update to older clients** — After the APK asset is
-  published, update the Render service's `NEXACHAT_APP_UPDATE_*` environment
-  values for this release: `ENABLED=true`, the derived
-  `LATEST_VERSION_CODE`/`LATEST_VERSION_NAME`, `RELEASED_AT` (UTC ISO-8601),
-  the published APK URL and its SHA-256, and release notes. Keep
-  `MIN_SUPPORTED_VERSION_CODE` and the grace period at their reviewed values.
-  Confirm `GET /api/social/v1/config` returns the new
-  `appUpdate.latestVersionCode`; older Android builds use it for their update
-  prompt, and Web/Desktop clients use it for the official-download-page notice.
+- [ ] **13. Verify the published GitHub Release** — The unified release from step
+  10 already exists and is public; do not run `gh release create` after it.
+  Confirm the release is published and latest, its body matches the tag's
+  release notes, and the asset set contains the Android files
+  (`nexachat-vX.Y.Z.apk`, `nexachat-vX.Y.Z.aab`, `nexachat-latest.apk` and their
+  `.sha256` files), every desktop installer (`.dmg`, `.zip`, `.exe`, `.AppImage`)
+  and each installer `.sha256`:
+  ```bash
+  gh release view vX.Y.Z --json isDraft,isLatest,tagName,targetCommitish,assets \
+    --jq '{isDraft,isLatest,tagName,targetCommitish,assets:[.assets[].name]}'
+  mkdir -p release-verify && gh release download vX.Y.Z -D release-verify
+  (cd release-verify && sha256sum -c *.sha256)
+  ```
+  See [android-release.md](android-release.md) for the Android-specific checks.
+- [ ] **14. Verify the backend update metadata webhook** — The `notify` job in
+  `.github/workflows/publish-release.yml` sends an HMAC-SHA256 signed
+  `POST /api/v1/internal/app-update/publish` so `GET /api/social/v1/config`
+  serves the new `appUpdate.latestVersionCode` without restarting the server or
+  editing environment variables. The automatic path requires:
+  - GitHub Actions secrets `APP_UPDATE_WEBHOOK_URL` (for example
+    `https://api.nexachat.io.vn/api/v1/internal/app-update/publish`) and
+    `APP_UPDATE_WEBHOOK_SECRET` (a long random shared secret);
+  - the same secret in the production API service's
+    `NEXACHAT_APP_UPDATE_WEBHOOK_SECRET` environment variable (keep the Azure
+    primary and Render backup in sync). The endpoint answers `503
+    WEBHOOK_NOT_CONFIGURED` while it is blank, and `401` when the signature is
+    wrong or `X-NexaChat-Timestamp` is outside
+    `NEXACHAT_APP_UPDATE_WEBHOOK_MAX_CLOCK_SKEW_SECONDS` (default 300 s);
+    `NEXACHAT_APP_UPDATE_WEBHOOK_ALLOWED_APK_PREFIX` defaults to
+    `https://github.com/JasonTM17/Nexachat_AppJ/releases/download/`.
+  Check the `notify` job log for `App-update webhook delivered HTTP 200` (or
+  `HTTP 409` when the server is already on the same/newer version) and confirm
+  `GET /api/social/v1/config` returns the new `appUpdate.latestVersionCode`;
+  older Android builds use it for their update prompt, and Web/Desktop clients
+  use it for the official-download-page notice.
+
+  **Manual fallback only** — if the webhook secrets are not configured yet or
+  the backend stays unavailable after re-running `notify`, run the same script
+  from `main` with the shared secret only in the environment:
+  ```bash
+  APP_UPDATE_WEBHOOK_SECRET='<secret>' python tools/release/notify_app_update_webhook.py \
+    --url 'https://api.nexachat.io.vn/api/v1/internal/app-update/publish' \
+    --tag v<MAJOR>.<MINOR>.<PATCH> \
+    --repo JasonTM17/Nexachat_AppJ \
+    --sha256-file release-verify/nexachat-v<MAJOR>.<MINOR>.<PATCH>.apk.sha256 \
+    --notes-file docs/release-notes/v<MAJOR>.<MINOR>.<PATCH>.md
+  ```
+  Only when the webhook cannot be used at all, fall back to editing the
+  production service environment and redeploying: `NEXACHAT_APP_UPDATE_ENABLED=true`,
+  `NEXACHAT_APP_UPDATE_LATEST_VERSION_CODE`/`_LATEST_VERSION_NAME`,
+  `NEXACHAT_APP_UPDATE_RELEASED_AT` (UTC ISO-8601),
+  `NEXACHAT_APP_UPDATE_APK_URL`/`_SHA256`, and
+  `NEXACHAT_APP_UPDATE_RELEASE_NOTES`. Keep
+  `NEXACHAT_APP_UPDATE_MIN_SUPPORTED_VERSION_CODE` and
+  `NEXACHAT_APP_UPDATE_GRACE_PERIOD_DAYS` at their reviewed values.
+  Webhook-persisted live metadata wins over these env values when its version
+  code is equal or newer. See
+  [operations.md §Android app-update metadata and release webhook](../operations/operations.md#android-app-update-metadata-and-release-webhook).
 
 ## 5. Server image
 
@@ -317,5 +378,6 @@ label ([deploy-azure.md](../operations/deploy-azure.md)); never deploy
 | FCM service account and `google-services.json` | External Firebase project; not in repository. |
 | Summary LLM / RAG embedding API keys | Optional paid providers; disabled by default. |
 | Play Console upload, App Signing fingerprint, data-safety form | Store account and legal/product decisions. |
+| `APP_UPDATE_WEBHOOK_URL` / `APP_UPDATE_WEBHOOK_SECRET` Actions secrets and `NEXACHAT_APP_UPDATE_WEBHOOK_SECRET` service env | Shared release-webhook secret; optional (the `notify` job logs a notice and skips when unset, then use the step 14 fallback). |
 | Vercel production deploy and DNS | Deployment account; see `docs/operations/domain-and-app-links.md`. |
 | Semver tag, release notes, enable/disable feature flags | Product decision. |

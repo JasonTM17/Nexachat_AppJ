@@ -1,10 +1,14 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter } from 'react-router-dom';
+import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 import App from './App';
 import { SessionProvider } from './auth';
 import { I18nProvider } from './i18n';
 import { RouteErrorBoundary } from './components/ErrorBoundary';
+import {
+  UnsavedChangesProvider,
+  UnsavedChangesRouterBlocker,
+} from './components/UnsavedChangesGuard';
 import { initialTheme } from './lib/theme';
 import './styles.css';
 
@@ -35,16 +39,31 @@ window.addEventListener('vite:preloadError', (event) => {
   }
 });
 
+// A data router supplies the navigation-blocker context so the unsaved-changes
+// guard intercepts sidebar links, command-palette jumps, and browser
+// Back/Forward. App keeps its declarative <Routes> beneath the root splat
+// route, which matches every path and keeps the session shell mounted.
+function Root() {
+  return (
+    <RouteErrorBoundary>
+      <SessionProvider>
+        <UnsavedChangesProvider>
+          <App />
+          <UnsavedChangesRouterBlocker />
+        </UnsavedChangesProvider>
+      </SessionProvider>
+    </RouteErrorBoundary>
+  );
+}
+
+const router = createBrowserRouter([{ path: '*', element: <Root /> }], {
+  basename: routerBasename,
+});
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter basename={routerBasename}>
-      <I18nProvider>
-        <RouteErrorBoundary>
-          <SessionProvider>
-            <App />
-          </SessionProvider>
-        </RouteErrorBoundary>
-      </I18nProvider>
-    </BrowserRouter>
+    <I18nProvider>
+      <RouterProvider router={router} />
+    </I18nProvider>
   </StrictMode>,
 );

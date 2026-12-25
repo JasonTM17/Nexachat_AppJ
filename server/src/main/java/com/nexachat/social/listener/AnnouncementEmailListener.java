@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.RejectedExecutionException;
+import com.nexachat.social.config.AnnouncementMailConfiguration;
 import com.nexachat.social.config.AppUpdateProperties;
 import com.nexachat.social.event.AnnouncementPublishedEvent;
 import com.nexachat.social.service.AppUpdateEmailAnnouncer;
@@ -27,6 +28,11 @@ import com.nexachat.social.support.MailBroadcastLog;
  * Broadcasts published important notices and app-update announcements asynchronously
  * after the publish transaction commits. Delivery is paced and best-effort per recipient
  * so one bouncing address or provider hiccup never interrupts other users or admin saves.
+ *
+ * <p>Broadcasts run on the dedicated bounded {@code announcementMailTaskExecutor}
+ * rather than the shared {@code otpMailTaskExecutor}: a paced sweep over every
+ * recipient can take tens of minutes and must never delay or drop OTP,
+ * verification, password-reset or welcome mail.</p>
  */
 @Component
 public class AnnouncementEmailListener {
@@ -44,7 +50,7 @@ public class AnnouncementEmailListener {
 
     public AnnouncementEmailListener(MailSender mailSender,
                                      UserRepository userRepository,
-                                     @Qualifier("otpMailTaskExecutor") TaskExecutor taskExecutor,
+                                     @Qualifier(AnnouncementMailConfiguration.EXECUTOR_BEAN) TaskExecutor taskExecutor,
                                      @Nullable AppUpdateProperties appUpdateProperties,
                                      @Nullable MailBroadcastLog mailBroadcastLog) {
         this(mailSender, userRepository, taskExecutor, appUpdateProperties, null, mailBroadcastLog, DEFAULT_PACE_DELAY);
@@ -53,7 +59,7 @@ public class AnnouncementEmailListener {
     @Autowired
     public AnnouncementEmailListener(MailSender mailSender,
                                      UserRepository userRepository,
-                                     @Qualifier("otpMailTaskExecutor") TaskExecutor taskExecutor,
+                                     @Qualifier(AnnouncementMailConfiguration.EXECUTOR_BEAN) TaskExecutor taskExecutor,
                                      @Nullable AppUpdateProperties appUpdateProperties,
                                      @Nullable AppUpdateStateService appUpdateState,
                                      @Nullable MailBroadcastLog mailBroadcastLog) {

@@ -121,6 +121,12 @@ const MODERATION_URL_PARAMS = {
 
 const RESCAN_TYPES: RescanTargetType[] = ['POST', 'COMMENT', 'MESSAGE'];
 
+const RESCAN_TYPE_KEYS: Record<string, StringKey> = {
+  POST: 'feed.type.post',
+  COMMENT: 'feed.type.comment',
+  MESSAGE: 'reports.type.message',
+};
+
 function deepLinkFor(item: ModerationQueueItem): string | null {
   switch (item.source) {
     case 'SAFETY_REPORT':
@@ -279,7 +285,10 @@ export default function ModerationPage() {
         body: { targetType: rescanType, targetId, reason },
       });
       if (res && typeof res.status === 'string') {
-        toast.show(t('rescan.accepted', { type: res.targetType || rescanType }));
+        // Localize the target type; fall back to the operator's selection if
+        // the server echoes an unknown value instead of printing the enum.
+        const accepted = RESCAN_TYPE_KEYS[res.targetType] ? res.targetType : rescanType;
+        toast.show(t('rescan.accepted', { type: t(RESCAN_TYPE_KEYS[accepted]) }));
       } else {
         throw new ApiException(502, 'MALFORMED_RESPONSE', 'Unexpected rescan response');
       }
@@ -581,7 +590,7 @@ export default function ModerationPage() {
             >
               {RESCAN_TYPES.map((type) => (
                 <option key={type} value={type}>
-                  {t(type === 'POST' ? 'feed.type.post' : type === 'COMMENT' ? 'feed.type.comment' : 'reports.type.message')}
+                  {t(RESCAN_TYPE_KEYS[type])}
                 </option>
               ))}
             </select>

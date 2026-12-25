@@ -126,6 +126,17 @@ function applyDocumentLanguage(language) {
   }
 }
 
+// A fragment inside the pane that was hidden before the language applied could
+// not be reached by the browser's own scroll; jump once the pane is shown.
+function scrollToPaneFragment(language) {
+  if (!location.hash) return;
+  const pane = paneFor(language);
+  const target = document.getElementById(location.hash.slice(1));
+  if (pane && target && (typeof pane.contains !== 'function' || pane.contains(target))) {
+    target.scrollIntoView?.();
+  }
+}
+
 function resolveActiveLanguage() {
   const fromHash = languageFromHash(location.hash);
   if (fromHash) return fromHash;
@@ -160,7 +171,14 @@ if (typeof document !== 'undefined') {
       // the hash here makes Chrome scroll past the header and focus the pane.
       applyDocumentLanguage(preferred);
     } else {
-      applyDocumentLanguage(resolveActiveLanguage());
+      const before = document.documentElement.dataset?.lang || 'vi';
+      const active = resolveActiveLanguage();
+      applyDocumentLanguage(active);
+      // First visit to a section in the pane that was still hidden at parse
+      // time: the browser tried to scroll before that pane was shown, so jump
+      // once it is visible. When the pane was already active, the browser's
+      // native fragment scroll already reached the target.
+      if (active !== before) scrollToPaneFragment(active);
     }
   }
 
@@ -179,9 +197,7 @@ if (typeof document !== 'undefined') {
     // A fragment inside the pane that was hidden before the hash change could
     // not be reached by the browser's own scroll; jump once the pane is shown.
     if (previous !== next && location.hash) {
-      const pane = paneFor(next);
-      const target = document.getElementById(location.hash.slice(1));
-      if (pane && target && pane.contains?.(target)) target.scrollIntoView?.();
+      scrollToPaneFragment(next);
     }
   });
 

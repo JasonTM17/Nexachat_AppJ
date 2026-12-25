@@ -70,27 +70,47 @@ public class RetentionAttachmentCleaner {
             """;
 
     private final JdbcTemplate jdbcTemplate;
-    private final RetentionStorageDeleteQueue storageDeleteQueue;
+    private final StorageService storageService;
     private final RetentionProperties properties;
 
     public RetentionAttachmentCleaner(JdbcTemplate jdbcTemplate,
                                StorageService storageService,
                                RetentionProperties properties) {
         this.jdbcTemplate = jdbcTemplate;
-        this.storageDeleteQueue = new RetentionStorageDeleteQueue(jdbcTemplate, storageService);
+        this.storageService = storageService;
         this.properties = properties;
     }
 
     public RetentionJobRunner.JobRunResult run(boolean dryRun) {
-        return run(dryRun, null, 0L);
+        return run(dryRun, null, 0L, jdbcTemplate, queue(jdbcTemplate));
+    }
+
+    /** Dry-run/plain variant on the supplied template (advisory-lock-owning connection). */
+    public RetentionJobRunner.JobRunResult run(boolean dryRun, JdbcTemplate jdbc) {
+        return run(dryRun, null, 0L, jdbc, queue(jdbc));
     }
 
     public RetentionJobRunner.JobRunResult run(TransactionTemplate transactionTemplate, long statementTimeoutMs) {
-        return run(false, transactionTemplate, statementTimeoutMs);
+        return run(false, transactionTemplate, statementTimeoutMs, jdbcTemplate, queue(jdbcTemplate));
+    }
+
+    /**
+     * Runs on a transaction template and template that share the connection
+     * owning the retention sweep advisory lock, so no second pooled connection
+     * is needed while the lock is held.
+     */
+    public RetentionJobRunner.JobRunResult run(TransactionTemplate transactionTemplate, long statementTimeoutMs,
+                                               JdbcTemplate jdbc) {
+        return run(false, transactionTemplate, statementTimeoutMs, jdbc, queue(jdbc));
+    }
+
+    private RetentionStorageDeleteQueue queue(JdbcTemplate jdbc) {
+        return new RetentionStorageDeleteQueue(jdbc, storageService);
     }
 
     private RetentionJobRunner.JobRunResult run(
-            boolean dryRun, TransactionTemplate transactionTemplate, long statementTimeoutMs) {
+            boolean dryRun, TransactionTemplate transactionTemplate, long statementTimeoutMs,
+            JdbcTemplate jdbcTemplate, RetentionStorageDeleteQueue storageDeleteQueue) {
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         OffsetDateTime unboundCutoff = now.minusHours(properties.getJobs().getAttachments().getUnboundHours());
         OffsetDateTime tombstoneCutoff = now.minusDays(
@@ -135,10 +155,12 @@ public class RetentionAttachmentCleaner {
                 if (transactionTemplate != null) {
                     deletedKey = transactionTemplate.execute(status -> {
                         jdbcTemplate.execute("SET LOCAL statement_timeout = " + statementTimeoutMs);
-                        return deleteAttachmentInTransaction(row, unboundCutoff, tombstoneCutoff);
+                        return deleteAttachmentInTransaction(row, unboundCutoff, tombstoneCutoff,
+                                jdbcTemplate, storageDeleteQueue);
                     });
                 } else {
-                    deletedKey = deleteAttachmentInTransaction(row, unboundCutoff, tombstoneCutoff);
+                    deletedKey = deleteAttachmentInTransaction(row, unboundCutoff, tombstoneCutoff,
+                            jdbcTemplate, storageDeleteQueue);
                 }
                 if (deletedKey != null) {
                     rows++;
@@ -158,7 +180,8 @@ public class RetentionAttachmentCleaner {
     }
 
     private String deleteAttachmentInTransaction(
-            FileRow row, OffsetDateTime unboundCutoff, OffsetDateTime tombstoneCutoff) {
+            FileRow row, OffsetDateTime unboundCutoff, OffsetDateTime tombstoneCutoff,
+            JdbcTemplate jdbcTemplate, RetentionStorageDeleteQueue storageDeleteQueue) {
         List<String> lockedKeys = jdbcTemplate.query("""
                 SELECT a.storage_key
                 FROM message_attachments a

@@ -131,6 +131,34 @@ must sum below the Android AI read timeout of 130 s
 (`AiRequestTimeoutInterceptor`); the defaults (30 + 30 + 60 s) leave headroom.
 The `deepseek-chat` fallback model keeps completion inside the 4000-token output budget; do not switch to a reasoning-mode model such as `deepseek-flash` without raising that budget and handling `reasoning_content`.
 
+### Android app-update metadata and release webhook
+
+`GET /api/social/v1/config` exposes `appUpdate` from the static
+`nexachat.social.app-update.*` environment values (`NEXACHAT_APP_UPDATE_*`) and
+live metadata persisted in `app_update_announcements` (V97) by the signed
+release webhook. `NEXACHAT_APP_UPDATE_ENABLED` is the master switch (default
+`false`). The unified release publisher
+(`.github/workflows/publish-release.yml`) calls the webhook after publishing a
+GitHub Release so update metadata advances without a restart or environment
+edit.
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `NEXACHAT_APP_UPDATE_WEBHOOK_SECRET` | Shared HMAC-SHA256 secret for `POST /api/v1/internal/app-update/publish`; must match the GitHub Actions secret `APP_UPDATE_WEBHOOK_SECRET`. Blank disables the endpoint fail-closed (`503 WEBHOOK_NOT_CONFIGURED`). | Empty |
+| `NEXACHAT_APP_UPDATE_WEBHOOK_ALLOWED_APK_PREFIX` | Required HTTPS prefix for accepted `apkUrl` payloads. | `https://github.com/JasonTM17/Nexachat_AppJ/releases/download/` |
+| `NEXACHAT_APP_UPDATE_WEBHOOK_MAX_CLOCK_SKEW_SECONDS` | Allowed difference between `X-NexaChat-Timestamp` and server time; older timestamps return `401 INVALID_TIMESTAMP`. | `300` |
+| `NEXACHAT_APP_UPDATE_ENABLED` | Master switch for exposing `appUpdate` and accepting live metadata. | `false` |
+| `NEXACHAT_APP_UPDATE_LATEST_VERSION_CODE`, `NEXACHAT_APP_UPDATE_LATEST_VERSION_NAME`, `NEXACHAT_APP_UPDATE_MIN_SUPPORTED_VERSION_CODE`, `NEXACHAT_APP_UPDATE_RELEASED_AT`, `NEXACHAT_APP_UPDATE_GRACE_PERIOD_DAYS`, `NEXACHAT_APP_UPDATE_APK_URL`, `NEXACHAT_APP_UPDATE_SHA256`, `NEXACHAT_APP_UPDATE_RELEASE_NOTES` | Static fallback metadata (also seeded by `render.yaml`). Live webhook-persisted metadata wins when its version code is equal or newer. | Disabled/empty (`GRACE_PERIOD_DAYS=15`) |
+
+The GitHub Actions secrets are `APP_UPDATE_WEBHOOK_URL` (for example
+`https://api.nexachat.io.vn/api/v1/internal/app-update/publish`) and
+`APP_UPDATE_WEBHOOK_SECRET`; `publish-release.yml`'s `notify` job logs a notice
+and skips the webhook when either is unset. A transient webhook failure is
+retried by re-running the failed `notify` job only. Manual fallback,
+`tools/release/notify_app_update_webhook.py`, and static env-only recovery are
+documented in
+[release-checklist.md](../release/release-checklist.md#4-production-release-sequence).
+
 ### Production database timeouts (Hikari/Flyway)
 
 The `prod` profile bounds pooled statements and lock waits with Hikari
@@ -926,15 +954,18 @@ automation.
 
 ### Vercel static cache caveat
 
-`site/vercel.json` applies immutable caching to `/admin/assets/(.*)` and
-`stale-while-revalidate` to unversioned `/social/*.js|css` and other static
-assets. Vercel header rules have no status condition, so a missing asset path
-(such as an old content-hashed admin chunk after a deploy) can cache its 404
-with the same header. Vercel's static config cannot condition headers on 404;
-the admin bundle stays content-hashed and this limitation is documented in
-`site/README.md` and `docs/quality/known-limitations.md`. After a deploy that
-changes the admin bundle, hard-refresh stale clients or purge the affected
-asset path if a cached 404 is reported.
+`site/vercel.json` applies immutable caching (`public, max-age=31536000, immutable`)
+to `/admin/assets/(.*)` and `public, max-age=0, must-revalidate` to unversioned
+`/social/*.js|css` and other static assets. Vercel header rules have no status
+condition, so a missing asset path (such as an old content-hashed admin chunk
+after a deploy) can receive the same `Cache-Control` on its 404 response, and
+the immutable admin header keeps that 404 cached. Vercel's static config cannot
+condition headers on 404; the admin bundle stays content-hashed and `/social/*`
+stays on mandatory revalidation so a deploy never pairs new HTML with stale
+scripts. This limitation is documented in `site/README.md` and
+`docs/quality/known-limitations.md`. After a deploy that changes the admin
+bundle, hard-refresh stale clients or purge the affected asset path if a
+cached 404 is reported.
 
 ### Reverse proxies and client IP for rate limits
 

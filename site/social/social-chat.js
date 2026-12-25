@@ -249,6 +249,12 @@ export function initSocialChat({
     mergeMessageIntoList, applyDeletedMessage, applyReactionUpdate,
     handleChatError, acknowledgeRead, notifyUnreadCount, refreshInbox, renderMessages,
     announceNewMessage,
+    refreshReactions(convId) {
+      // reactionsFullRefresh means `since` predates the server's reaction-event
+      // retention window; reload cached history so reactions are re-derived.
+      if (!messagesByConv.get(convId)?.length || threadLoads.has(convId)) return;
+      void loadThreadMessages(convId, { resume: true });
+    },
     reorderInbox() {
       archive.sync();
       settings.sync();

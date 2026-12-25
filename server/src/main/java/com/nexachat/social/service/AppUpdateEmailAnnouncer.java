@@ -304,18 +304,29 @@ public class AppUpdateEmailAnnouncer {
         return new TestEmailResult(true, category.name());
     }
 
-    /** Manually triggers an asynchronous broadcast for the currently configured app release. */
-    public ReleaseBroadcastResult triggerReleaseBroadcast(UUID actorId,
-                                                          User.Role actorRole,
-                                                          String ip,
-                                                          boolean force) {
-        SocialSettingsService.AppUpdateInfo info = resolveAppUpdate();
-        if (info == null) {
+    /**
+     * Non-sensitive pre-check used by the controller before a step-up token is
+     * redeemed: an unconfigured app update or unavailable mail transport is
+     * refused with 400 without burning the single-use token.
+     * {@link #triggerReleaseBroadcast} repeats the same checks before auditing
+     * and dispatching.
+     */
+    public void requireBroadcastReady() {
+        if (resolveAppUpdate() == null) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "No active app update is configured");
         }
         if (!mailSender.isAvailable()) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Mail delivery is not configured");
         }
+    }
+
+    /** Manually triggers an asynchronous broadcast for the currently configured app release. */
+    public ReleaseBroadcastResult triggerReleaseBroadcast(UUID actorId,
+                                                          User.Role actorRole,
+                                                          String ip,
+                                                          boolean force) {
+        requireBroadcastReady();
+        SocialSettingsService.AppUpdateInfo info = resolveAppUpdate();
         AnnouncedMarker marker = readMarker();
         int latestCode = info.latestVersionCode();
         boolean alreadyAnnounced = marker.versionCode() >= latestCode;

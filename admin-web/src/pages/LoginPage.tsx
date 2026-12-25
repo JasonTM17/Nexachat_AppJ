@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useSession } from '../auth';
 import { useI18n } from '../i18n';
 import { IDLE_SIGNED_OUT_KEY, SESSION_EXPIRED_KEY } from '../api';
+import { safeStorageGet, safeStorageRemove } from '../lib/storage';
 import { AdminPreferences } from '../components/AdminPreferences';
 import { AdminBrand } from '../components/AdminBrand';
 import { useApiErrorMessage } from '../components/ui';
@@ -15,16 +16,16 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const [sessionExpired, setSessionExpired] = useState(() => Boolean(sessionStorage.getItem(SESSION_EXPIRED_KEY)));
-  const [idleSignedOut, setIdleSignedOut] = useState(() => Boolean(sessionStorage.getItem(IDLE_SIGNED_OUT_KEY)));
+  const [sessionExpired, setSessionExpired] = useState(() => Boolean(safeStorageGet('session', SESSION_EXPIRED_KEY)));
+  const [idleSignedOut, setIdleSignedOut] = useState(() => Boolean(safeStorageGet('session', IDLE_SIGNED_OUT_KEY)));
   useEffect(() => {
     // Consume the flags on mount: each is shown once and never lingers into a
     // later visit or a fresh login.
-    if (sessionStorage.getItem(SESSION_EXPIRED_KEY)) {
-      sessionStorage.removeItem(SESSION_EXPIRED_KEY);
+    if (safeStorageGet('session', SESSION_EXPIRED_KEY)) {
+      safeStorageRemove('session', SESSION_EXPIRED_KEY);
     }
-    if (sessionStorage.getItem(IDLE_SIGNED_OUT_KEY)) {
-      sessionStorage.removeItem(IDLE_SIGNED_OUT_KEY);
+    if (safeStorageGet('session', IDLE_SIGNED_OUT_KEY)) {
+      safeStorageRemove('session', IDLE_SIGNED_OUT_KEY);
     }
   }, []);
   useEffect(() => {

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import BotsPage from '../../src/pages/BotsPage';
@@ -140,18 +140,35 @@ const blockedDetail: AdminBotDetail = {
 
 function mockApi(me: typeof adminMe | typeof moderatorMe = adminMe) {
   apiMock.mockReset();
+  // Stateful disable so a polled list/detail after the action reflects the
+  // server's new state instead of replaying the original fixture.
+  let alphaDisabled = false;
+  const currentAlpha = () => (alphaDisabled
+    ? {
+      ...externalBot,
+      enabled: false,
+      adminDisabled: true,
+      adminDisabledAt: '2026-12-23T12:00:00Z',
+      adminDisabledReason: 'Abuse investigation',
+      delivery: { ...externalBot.delivery, pendingUpdateCount: 0 },
+    }
+    : externalBot);
+  const currentDetail = (): AdminBotDetail => (alphaDisabled
+    ? { ...disabledDetail, bot: { ...disabledDetail.bot, ...currentAlpha() } }
+    : externalDetail);
   apiMock.mockImplementation((path: string, init?: RequestInit) => {
     if (path === '/api/v1/admin/me') return Promise.resolve(me);
     if (path.startsWith('/api/v1/admin/bots?')) {
       if (path.includes('status=ADMIN_DISABLED')) {
         return Promise.resolve({ ...listPage, items: [blockedBot], total: 1 });
       }
-      return Promise.resolve(listPage);
+      return Promise.resolve({ ...listPage, items: [currentAlpha(), blockedBot] });
     }
-    if (path === `/api/v1/admin/bots/${BOT_ID}`) return Promise.resolve(externalDetail);
+    if (path === `/api/v1/admin/bots/${BOT_ID}`) return Promise.resolve(currentDetail());
     if (path === `/api/v1/admin/bots/${blockedBot.id}`) return Promise.resolve(blockedDetail);
     if (path === `/api/v1/admin/bots/${BOT_ID}/disable` && init?.method === 'POST') {
-      return Promise.resolve(disabledDetail);
+      alphaDisabled = true;
+      return Promise.resolve(currentDetail());
     }
     return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
   });
@@ -431,5 +448,79 @@ describe('BotsPage', () => {
     const reopened = await screen.findByRole('dialog', { name: 'Alpha Bot' });
     await user.click(within(reopened).getByRole('button', { name: 'Disable bot' }));
     expect(within(await screen.findByRole('alertdialog')).queryByRole('alert')).toBeNull();
+  });
+
+  it('refreshes the open drawer with the list poll and keeps the last good detail on a failed refresh', async () => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    try {
+      mockApi();
+      const user = userEvent.setup();
+      let detail: AdminBotDetail = externalDetail;
+      let failDetail = false;
+      let detailCalls = 0;
+      let list: AdminBotPage = listPage;
+      const base = apiMock.getMockImplementation() as (path: string, init?: RequestInit) => Promise<unknown>;
+      apiMock.mockImplementation((path: string, init?: RequestInit) => {
+        if (path.startsWith('/api/v1/admin/bots?')) return Promise.resolve(list);
+        if (path === `/api/v1/admin/bots/${BOT_ID}`) {
+          detailCalls += 1;
+          if (failDetail) return Promise.reject(new ApiException(503, 'DOWN', 'down'));
+          return Promise.resolve(detail);
+        }
+        return base(path, init);
+      });
+      renderPage();
+      expect(await screen.findByText('Alpha Bot')).toBeInTheDocument();
+      const alphaRow = screen.getByText('Alpha Bot').closest('tr') as HTMLElement;
+      await user.click(within(alphaRow).getByRole('button', { name: 'Inspect' }));
+      const drawer = await screen.findByRole('dialog', { name: 'Alpha Bot' });
+      expect(await within(drawer).findByRole('button', { name: 'Disable bot' })).toBeInTheDocument();
+      const callsAfterOpen = detailCalls;
+
+      // Another admin blocks the bot and revokes its credential: the list poll
+      // refreshes both the list and the open drawer's badges/actions.
+      detail = {
+        ...disabledDetail,
+        bot: { ...disabledDetail.bot, credentialActive: false, credentialGeneration: 3 },
+      };
+      list = {
+        ...listPage,
+        items: [
+          {
+            ...externalBot,
+            enabled: false,
+            adminDisabled: true,
+            adminDisabledAt: '2026-12-23T12:00:00Z',
+            adminDisabledReason: 'Abuse investigation',
+            credentialActive: false,
+            credentialGeneration: 3,
+          },
+          blockedBot,
+        ],
+      };
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await waitFor(() => expect(within(drawer).getByRole('button', { name: 'Enable bot' })).toBeInTheDocument());
+      expect(detailCalls).toBeGreaterThan(callsAfterOpen);
+      expect(within(drawer).queryByRole('button', { name: 'Disable bot' })).toBeNull();
+      expect(within(drawer).queryByRole('button', { name: 'Revoke credentials' })).toBeNull();
+      expect(within(drawer).getByText('Administrative block')).toBeInTheDocument();
+      expect(within(drawer).getAllByText('Revoked or missing').length).toBeGreaterThanOrEqual(1);
+
+      // A transient failure during the background refresh keeps the drawer
+      // usable and offers an inline retry instead of wiping it.
+      failDetail = true;
+      const callsBeforeFailure = detailCalls;
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await waitFor(() => expect(detailCalls).toBeGreaterThan(callsBeforeFailure));
+      expect(await within(drawer).findByRole('button', { name: 'Retry' })).toBeInTheDocument();
+      expect(within(drawer).getByRole('button', { name: 'Enable bot' })).toBeInTheDocument();
+      expect(within(drawer).queryByRole('button', { name: 'Disable bot' })).toBeNull();
+    } finally {
+      delete (document as unknown as Record<string, unknown>).visibilityState;
+    }
   });
 });

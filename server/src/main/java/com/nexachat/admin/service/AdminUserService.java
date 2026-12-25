@@ -367,6 +367,45 @@ public class AdminUserService {
     }
 
     /**
+     * Cheap non-locking pre-validation used by the controller before redeeming
+     * a {@code ROLE_CHANGE} step-up token: a missing/deleted target (404) or a
+     * demotion of the last active admin (409, audited {@code last-admin}) is
+     * refused before the single-use token is spent. {@link #changeRole}
+     * re-validates every rule under the canonical user locks.
+     */
+    public void precheckRoleChange(UUID targetId, User.Role newRole, String reason,
+                                   UUID actorId, User.Role actorRole, String ip) {
+        if (targetId == null) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
+        if (actorId != null && targetId.equals(actorId)) {
+            denyAudit(actorId, actorRole, "USER_CHANGE_ROLE", targetId, reason, ip, "self-role-change");
+            throw ApiException.of(ApiErrorCode.FORBIDDEN, "You cannot change your own role");
+        }
+        List<TargetRole> rows = jdbcTemplate.query("""
+                SELECT role, suspended_at IS NOT NULL AS suspended, deleted_at IS NOT NULL AS deleted
+                FROM users WHERE id = ?
+                """, (rs, rowNum) -> new TargetRole(
+                User.Role.valueOf(rs.getString(1)), rs.getBoolean(2), rs.getBoolean(3)), targetId);
+        if (rows.isEmpty() || rows.getFirst().deleted()) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
+        // Mirror changeRoleLocked: an already-suspended admin no longer holds an
+        // active-admin slot, so demoting them does not hit the last-admin guard.
+        if (newRole != null && newRole != User.Role.ADMIN
+                && rows.getFirst().role() == User.Role.ADMIN && !rows.getFirst().suspended()) {
+            Long activeAdmins = jdbcTemplate.queryForObject("""
+                    SELECT count(*) FROM users
+                    WHERE role = 'ADMIN' AND suspended_at IS NULL AND deleted_at IS NULL
+                    """, Long.class);
+            if (activeAdmins == null || activeAdmins <= 1) {
+                denyAudit(actorId, actorRole, "USER_CHANGE_ROLE", targetId, reason, ip, "last-admin");
+                throw ApiException.of(ApiErrorCode.LAST_ADMIN, "Cannot demote the last admin");
+            }
+        }
+    }
+
+    /**
      * Role change — ADMIN-only, never self, never the last remaining ADMIN.
      * The privilege change revokes sessions so a demoted or promoted account
      * re-authenticates under its new role.
@@ -519,6 +558,9 @@ public class AdminUserService {
     }
 
     private record ActionContext(User actor, User target) {
+    }
+
+    private record TargetRole(User.Role role, boolean suspended, boolean deleted) {
     }
 
     private static void requireNonSelfIds(UUID targetId, UUID actorId) {

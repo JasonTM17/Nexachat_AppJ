@@ -242,6 +242,12 @@ public final class ChatComposerController {
                             // never over text the user typed after pressing send.
                             if (!queued && ui.current().getInput().isEmpty()) {
                                 restoreComposerDraft(original, replyTarget);
+                            } else if (queued && sendDraftGeneration == draftGeneration
+                                    && ui.current().getInput().isEmpty()) {
+                                // The durable outbox row already owns delivery, so the
+                                // persisted composer draft must not survive as a second
+                                // sendable copy in the inbox preview or a restored box.
+                                clearPersistedComposerDraft();
                             }
                             ui.update(current -> current.withSendError(ChatUiStore.toApiError(surface), null));
                         }));

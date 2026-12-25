@@ -49,17 +49,19 @@ public final class NotificationOpenActivity extends ComponentActivity {
         }
         validation = revalidate(request.getRecipientId(), request.getSessionEpoch(),
                         request.getConversationId())
-                .flatMap(allowed -> allowed
-                        ? Single.fromCallable(() -> admission.runIfCurrent(
-                                request.getRecipientId(), request.getSessionEpoch(),
-                                request.getConversationId(), conversation -> open(request,
-                                        "GROUP".equalsIgnoreCase(conversation.getType()))))
-                        : Single.just(false))
+                .map(allowed -> allowed
+                        ? admitConversation(request.getRecipientId(), request.getSessionEpoch(),
+                                request.getConversationId())
+                        : AdmittedConversation.DENIED)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(opened -> {
-                    if (!Boolean.TRUE.equals(opened)
-                            && NotificationWorkRequest.TYPE_SHORTCUT.equals(request.getType())) {
+                .subscribe(admitted -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    // The Activity launch runs on the main thread, after runIfCurrent has
+                    // released the session lock and Room transaction.
+                    if (admitted.admitted()) {
+                        open(request, admitted.group());
+                    } else if (NotificationWorkRequest.TYPE_SHORTCUT.equals(request.getType())) {
                         openMainOnStaleShortcut();
                     }
                     finish();
@@ -69,6 +71,24 @@ public final class NotificationOpenActivity extends ComponentActivity {
                     }
                     finish();
                 });
+    }
+
+    /**
+     * Snapshots membership under the same session lock and Room transaction fence,
+     * copying only the conversation type so no Activity launch runs inside those locks.
+     */
+    private AdmittedConversation admitConversation(
+            @NonNull String recipientId, long sessionEpoch, @NonNull String conversationId) {
+        String[] type = new String[1];
+        boolean admitted = admission.runIfCurrent(recipientId, sessionEpoch, conversationId,
+                conversation -> type[0] = conversation.getType());
+        return admitted
+                ? new AdmittedConversation(true, "GROUP".equalsIgnoreCase(type[0]))
+                : AdmittedConversation.DENIED;
+    }
+
+    private record AdmittedConversation(boolean admitted, boolean group) {
+        private static final AdmittedConversation DENIED = new AdmittedConversation(false, false);
     }
 
     /**
@@ -111,21 +131,21 @@ public final class NotificationOpenActivity extends ComponentActivity {
             return;
         }
         validation = revalidate(recipientId, sessionEpoch, conversationId)
-                .flatMap(allowed -> allowed
-                        ? Single.fromCallable(() -> admission.runIfCurrent(
-                                recipientId, sessionEpoch, conversationId, conversation -> {
-                                    if (!"GROUP".equalsIgnoreCase(conversation.getType())) {
-                                        return;
-                                    }
-                                    com.nexachat.feature.groupcall.service.GroupCallNotifications
-                                            .cancelIncoming(this, conversationId);
-                                    com.nexachat.feature.groupcall.ui.GroupCallActivity.start(
-                                            this, conversationId, video);
-                                }))
-                        : Single.just(false))
+                .map(allowed -> allowed
+                        ? admitConversation(recipientId, sessionEpoch, conversationId)
+                        : AdmittedConversation.DENIED)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(ignored -> finish(), ignored -> finish());
+                .subscribe(admitted -> {
+                    if (admitted.admitted() && admitted.group()
+                            && !isFinishing() && !isDestroyed()) {
+                        com.nexachat.feature.groupcall.service.GroupCallNotifications
+                                .cancelIncoming(this, conversationId);
+                        com.nexachat.feature.groupcall.ui.GroupCallActivity.start(
+                                this, conversationId, video);
+                    }
+                    finish();
+                }, ignored -> finish());
     }
 
     /**

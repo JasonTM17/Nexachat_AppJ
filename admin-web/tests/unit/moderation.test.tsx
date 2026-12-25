@@ -172,6 +172,28 @@ describe('ModerationPage', () => {
     });
   });
 
+  it('keeps an invalid Moderation SLA draft explicit and reverts it on blur without refetching', async () => {
+    stub();
+    renderPage('/moderation?slaHours=24');
+    await screen.findByText('SAFETY_REPORT MESSAGE');
+    const sla = screen.getByLabelText('SLA hours');
+    expect(sla).toHaveValue(24);
+    expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/moderation/queue?slaHours=24&page=0&size=25');
+    const callsBefore = apiMock.mock.calls.length;
+
+    fireEvent.change(sla, { target: { value: '1000' } });
+    expect(sla).toHaveValue(1000);
+    expect(sla).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText('Still filtering by 24h until this is valid.')).toBeInTheDocument();
+    expect(currentLocation()).toBe('/moderation?slaHours=24');
+    expect(apiMock.mock.calls.length).toBe(callsBefore);
+
+    fireEvent.blur(sla);
+    expect(sla).toHaveValue(24);
+    expect(screen.queryByText(/Still filtering/)).toBeNull();
+    expect(currentLocation()).toBe('/moderation?slaHours=24');
+  });
+
   it('rejects an inverted date range before requesting the queue and lets the operator clear it', async () => {
     const user = userEvent.setup();
     stub();
@@ -321,7 +343,8 @@ describe('ModerationPage', () => {
       targetId: TARGET_ID,
       reason: 'user report follow-up',
     });
-    expect(await screen.findByText('Rescan queued for MESSAGE.')).toBeInTheDocument();
+    expect(await screen.findByText('Rescan queued for Message.')).toBeInTheDocument();
+    expect(screen.queryByText(/Rescan queued for MESSAGE/)).toBeNull();
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   });
 

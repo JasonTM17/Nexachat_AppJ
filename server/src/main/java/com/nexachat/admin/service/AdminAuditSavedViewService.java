@@ -65,7 +65,7 @@ public class AdminAuditSavedViewService {
 
     @Transactional
     public SavedView create(UUID actorId, SaveViewRequest request, String ip) {
-        AdminLiveRole.requireActiveStaff(jdbc, actorId);
+        AdminLiveRole.requireActiveStaffLocked(jdbc, actorId);
         consume(actorId);
         String name = validateName(request == null ? null : request.name());
         Map<String, Object> filters = validateFilters(request == null ? null : request.filters());
@@ -94,7 +94,7 @@ public class AdminAuditSavedViewService {
 
     @Transactional
     public SavedView update(UUID actorId, UUID viewId, SaveViewRequest request, String ip) {
-        AdminLiveRole.requireActiveStaff(jdbc, actorId);
+        AdminLiveRole.requireActiveStaffLocked(jdbc, actorId);
         consume(actorId);
         String name = validateName(request == null ? null : request.name());
         Map<String, Object> filters = validateFilters(request == null ? null : request.filters());
@@ -130,7 +130,7 @@ public class AdminAuditSavedViewService {
 
     @Transactional
     public void delete(UUID actorId, UUID viewId, String ip) {
-        AdminLiveRole.requireActiveStaff(jdbc, actorId);
+        AdminLiveRole.requireActiveStaffLocked(jdbc, actorId);
         consume(actorId);
         List<String> existing = jdbc.queryForList("""
                 SELECT name FROM admin_audit_saved_views

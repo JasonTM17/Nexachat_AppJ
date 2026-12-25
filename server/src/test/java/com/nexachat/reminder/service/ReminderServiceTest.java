@@ -107,6 +107,28 @@ public class ReminderServiceTest {
     }
 
     @Test
+    public void createStoresNonCanonicalUuidSpellingsUnderTheCanonicalKey() {
+        conversation.setE2eeEnabled(false);
+        Instant remindAt = Instant.now().plus(2, ChronoUnit.HOURS);
+        String canonical = "00000001-0001-0001-0001-000000000001";
+        when(reminderRepository.countActive(conversationId)).thenReturn(0L);
+        when(reminderRepository.save(any(ConversationReminder.class))).thenAnswer(invocation -> {
+            ConversationReminder saved = invocation.getArgument(0);
+            ReflectionTestUtils.setField(saved, "id", reminderId);
+            return saved;
+        });
+        when(idempotencyRepository.findByUserIdAndKey(userId, canonical)).thenReturn(Optional.empty());
+        when(idempotencyRepository.insert(eq(userId), eq(canonical), any(), any(), any())).thenReturn(1);
+
+        ReminderCreateResult created = service.create(userId, conversationId,
+                new CreateReminderRequest("Standup", remindAt, "NONE"), "1-1-1-1-1");
+
+        assertThat(created.created()).isTrue();
+        verify(idempotencyRepository).insert(eq(userId), eq(canonical), any(), any(), any());
+        verify(idempotencyRepository, never()).insert(eq(userId), eq("1-1-1-1-1"), any(), any(), any());
+    }
+
+    @Test
     public void updateInE2eeConversationIsRejectedBeforeMutating() {
         conversation.setE2eeEnabled(true);
 

@@ -395,13 +395,26 @@ public class AdminUserActivityIT extends SecurityITBase {
         Registered admin = registerAdmin(ADMIN_PHONE);
         Registered target = register(ItPhoneRanges.nextPhone(getClass()));
         String path = activityPath(target.userId()) + "?purpose=SECURITY&size=1";
-        for (int i = 0; i < 30; i++) {
-            getWithAuth(path, admin.accessToken()).andExpect(status().isOk());
+        // QuotaStore enforces a fixed aligned UTC minute window, so a slow CI
+        // worker can cross a minute boundary mid-loop. Keep reading until the
+        // first 429: across at most two windows there can be at most 60
+        // successes, so 65 requests always reach the denial.
+        int allowed = 0;
+        int denied = 0;
+        for (int i = 0; i < 65 && denied == 0; i++) {
+            var response = getWithAuth(path, admin.accessToken()).andReturn().getResponse();
+            if (response.getStatus() == 200) {
+                allowed++;
+            } else {
+                assertThat(response.getStatus()).isEqualTo(429);
+                assertThat(objectMapper.readTree(response.getContentAsString())
+                        .path("error").path("code").asText()).isEqualTo("RATE_LIMITED");
+                denied++;
+            }
         }
-        getWithAuth(path, admin.accessToken())
-                .andExpect(status().isTooManyRequests())
-                .andExpect(jsonPath("$.error.code").value("RATE_LIMITED"));
-        assertThat(auditCount(admin.userId(), target.userId())).isEqualTo(30);
+        assertThat(denied).isEqualTo(1);
+        assertThat(allowed).isBetween(30, 60);
+        assertThat(auditCount(admin.userId(), target.userId())).isEqualTo(allowed);
     }
 
     @Test
