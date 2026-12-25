@@ -20,6 +20,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -98,21 +99,43 @@ public class FcmReminderPushSender implements ReminderPushSender {
             return;
         }
 
-        // One physical device can hold a token row per account; it receives the
-        // reminder once, addressed to the account signed in there.
-        String occurrence = occurrenceKey(reminder);
-        List<String> tokenValues = new ArrayList<>();
-        List<CompletableFuture<PushResult>> futures = new ArrayList<>();
-        Map<UUID, List<UserDeviceToken>> rowsByAccount = new LinkedHashMap<>();
+        // One physical device can hold a token row per account; resolve the
+        // current owner across EVERY account, not only conversation members, so
+        // a token now owned by a non-member account is not misaddressed to an
+        // older member row. Then keep only member-owned devices.
+        Set<String> candidateTokens = new LinkedHashSet<>();
         for (UserDeviceToken device : devices) {
+            if (device.getToken() != null && !device.getToken().isBlank()) {
+                candidateTokens.add(device.getToken());
+            }
+        }
+        List<UserDeviceToken> ownershipRows = candidateTokens.isEmpty()
+                ? devices : tokenRepository.findByTokenIn(candidateTokens);
+        boolean authoritativeOwnership = ownershipRows != null && !ownershipRows.isEmpty();
+        if (!authoritativeOwnership) {
+            ownershipRows = devices;
+        }
+        Set<UUID> memberSet = new HashSet<>(memberIds);
+        Map<UUID, List<UserDeviceToken>> rowsByAccount = new LinkedHashMap<>();
+        for (UserDeviceToken device : ownershipRows) {
             if (device.getUser() != null && device.getUser().getId() != null) {
                 rowsByAccount.computeIfAbsent(device.getUser().getId(), ignored -> new ArrayList<>())
                         .add(device);
             }
         }
         List<Map.Entry<UUID, UserDeviceToken>> targets = new ArrayList<>();
-        DeviceTokenOwners.byCurrentOwner(rowsByAccount).forEach((accountId, owned) ->
-                owned.forEach(device -> targets.add(Map.entry(accountId, device))));
+        boolean filterByMembers = authoritativeOwnership;
+        DeviceTokenOwners.byCurrentOwner(rowsByAccount).forEach((accountId, owned) -> {
+            if (!filterByMembers || memberSet.contains(accountId)) {
+                owned.forEach(device -> targets.add(Map.entry(accountId, device)));
+            }
+        });
+        if (targets.isEmpty()) {
+            return;
+        }
+        String occurrence = occurrenceKey(reminder);
+        List<String> tokenValues = new ArrayList<>();
+        List<CompletableFuture<PushResult>> futures = new ArrayList<>();
         boolean retryable = false;
         for (Map.Entry<UUID, UserDeviceToken> target : targets) {
             String token = target.getValue().getToken();
@@ -152,6 +175,14 @@ public class FcmReminderPushSender implements ReminderPushSender {
                 } else if (result != null && result.unregistered()) {
                     metrics.recordPushSend("UNREGISTERED");
                     removeUnregisteredToken(token);
+                    settledTargets.add(new SettledTarget(occurrence, token, expiryMillis()));
+                } else if (result != null && isPermanentFailure(result)) {
+                    // A permanently rejected payload/configuration must not
+                    // leave this occurrence claimed forever and starve newer
+                    // reminders from the batch; log and let the occurrence advance.
+                    metrics.recordPushSend("FAILURE");
+                    log.warn("Reminder {}: permanent FCM failure ({})",
+                            reminder.reminderId(), result.errorCode());
                     settledTargets.add(new SettledTarget(occurrence, token, expiryMillis()));
                 } else {
                     metrics.recordPushSend("FAILURE");
@@ -244,6 +275,18 @@ public class FcmReminderPushSender implements ReminderPushSender {
         } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException("SHA-256 is unavailable", impossible);
         }
+    }
+
+    private static boolean isPermanentFailure(PushResult result) {
+        String code = result.errorCode();
+        if (code == null) return false;
+        return code.equals("INVALID_TARGET")
+                || code.equals("SERIALIZATION_ERROR")
+                || code.equals("REQUEST_BUILD_ERROR")
+                || code.equals("HTTP_400")
+                || code.equals("HTTP_401")
+                || code.equals("HTTP_403")
+                || code.equals("HTTP_404");
     }
 
     private void removeUnregisteredToken(String tokenValue) {

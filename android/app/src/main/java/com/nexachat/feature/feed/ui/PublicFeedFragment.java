@@ -878,6 +878,7 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
         }
     }
 
+    @androidx.annotation.OptIn(markerClass = ExperimentalBadgeUtils.class)
     @Override
     public void onDestroyView() {
         cancelPendingSearch();

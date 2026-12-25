@@ -21,7 +21,7 @@ import com.nexachat.notification.policy.DeviceTokenDiagnostics;
 public final class DeviceTokenWorkScheduler {
     public static final String WORK_NAME = "com.nexachat.device-token.sync";
     public static final String PERIODIC_WORK_NAME = "com.nexachat.device-token.periodic";
-    static final long PERIODIC_INTERVAL_HOURS = 12L;
+    static final long PERIODIC_INTERVAL_HOURS = 6L;
     static final long PERIODIC_FLEX_HOURS = 1L;
     private static final long INITIAL_BACKOFF_SECONDS = 30L;
 

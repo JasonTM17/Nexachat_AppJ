@@ -119,10 +119,12 @@ public final class ChatActionSheetLayoutContractTest {
         int end = source.indexOf("private static void hideAll(", start);
         assertTrue("reaction binder must exist", start >= 0 && end > start);
         String body = source.substring(start, end);
-        assertTrue("resting chips use the crisp lowest surface container",
-                body.contains("R.color.colorSurfaceContainerLowest"));
+        assertTrue("resting chips resolve the crisp lowest surface container from the live theme",
+                body.contains("R.attr.colorSurfaceContainerLowest")
+                        && body.contains("setChipBackgroundColor(")
+                        && body.contains("resolveThemeColor("));
         assertTrue("selected chips use the secondary container pair",
-                body.contains("R.color.colorSecondaryContainer")
+                body.contains("R.attr.colorSecondaryContainer")
                         && body.contains("colorOnSecondaryContainer"));
         assertTrue("chips are pills",
                 body.contains("R.dimen.corner_full"));

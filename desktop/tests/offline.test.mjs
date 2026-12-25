@@ -310,6 +310,202 @@ test('online auto-retry is debounced and cancelled by offline flapping, manual R
   assert.equal(retries, 2);
 });
 
+function interactiveButton(attributes = {}) {
+  const attrs = { ...attributes };
+  const listeners = {};
+  return {
+    textContent: '',
+    attributes: attrs,
+    addEventListener(name, callback) {
+      (listeners[name] ||= []).push(callback);
+    },
+    click() {
+      for (const callback of listeners.click || []) callback();
+    },
+    setAttribute(name, value) {
+      attrs[name] = String(value);
+    },
+    getAttribute(name) {
+      return attrs[name] ?? null;
+    },
+  };
+}
+
+function loadInteractive({
+  search = '',
+  navigatorLanguage = 'vi-VN',
+  storage = {},
+  lightSystem = false,
+  storageThrows = false,
+  retryOnline = () => {},
+} = {}) {
+  const store = new Map(Object.entries(storage));
+  const nodes = {
+    'offline-heading': interactiveButton({ 'aria-describedby': 'offline-instruction' }),
+    'offline-instruction': { textContent: '' },
+    'offline-status': { textContent: '' },
+    'retry-btn': interactiveButton(),
+    'offline-web-link': { textContent: '' },
+    'offline-download-link': { textContent: '' },
+    'offline-lang-vi': interactiveButton({ 'aria-pressed': 'true' }),
+    'offline-lang-en': interactiveButton({ 'aria-pressed': 'false' }),
+    'offline-theme': interactiveButton({ 'aria-pressed': 'false' }),
+  };
+  nodes['offline-heading'].focus = () => {};
+  const calls = [];
+  const root = {
+    dataset: {},
+    setAttribute(name, value) {
+      root[name] = value;
+    },
+  };
+  const document = { documentElement: root, title: '', getElementById: (id) => nodes[id] };
+  const localStorage = {
+    getItem(key) {
+      if (storageThrows) throw new Error('Storage restricted');
+      return store.has(key) ? store.get(key) : null;
+    },
+    setItem(key, value) {
+      if (storageThrows) throw new Error('Storage restricted');
+      store.set(key, String(value));
+    },
+  };
+  const window = {
+    location: { href: 'file:///offline.html', search },
+    localStorage,
+    matchMedia: (query) => ({
+      matches: query === '(prefers-color-scheme: light)' ? lightSystem : !lightSystem,
+    }),
+    nexachatDesktop: {
+      retryOnline,
+      setLanguage: (value) => calls.push(['language', value]),
+      setTheme: (value) => calls.push(['theme', value]),
+    },
+    addEventListener() {},
+  };
+  runInNewContext(pageScript, { document, navigator: { language: navigatorLanguage }, window });
+  return { nodes, root, document, store, calls };
+}
+
+test('offline page language buttons switch every string in place and persist the choice', () => {
+  const page = loadInteractive({ search: '?reason=offline&retryFailed=1&theme=dark', navigatorLanguage: 'vi-VN' });
+  assert.equal(page.document.documentElement.lang, 'vi');
+  assert.equal(page.nodes['offline-status'].textContent, 'Vẫn chưa kết nối được. Kiểm tra mạng rồi thử lại.');
+  assert.equal(page.nodes['offline-heading'].getAttribute('aria-describedby'), 'offline-instruction offline-status');
+
+  page.nodes['offline-lang-en'].click();
+  assert.equal(page.document.documentElement.lang, 'en');
+  assert.equal(page.document.title, 'Can’t connect to NexaChat · NexaChat');
+  assert.equal(page.nodes['offline-heading'].textContent, 'Can’t connect to NexaChat');
+  assert.equal(page.nodes['offline-instruction'].textContent, 'Check your internet connection, then select Retry.');
+  assert.equal(page.nodes['retry-btn'].textContent, 'Retry');
+  assert.equal(page.nodes['offline-web-link'].textContent, 'Open NexaChat on the web');
+  assert.equal(page.nodes['offline-download-link'].textContent, 'Download for desktop');
+  assert.equal(page.nodes['offline-status'].textContent, 'Still offline. Check your connection and try again.');
+  assert.equal(page.nodes['offline-lang-en'].getAttribute('aria-pressed'), 'true');
+  assert.equal(page.nodes['offline-lang-vi'].getAttribute('aria-pressed'), 'false');
+  assert.equal(page.store.get('nexachat-lang'), 'en');
+  assert.equal(page.store.get('social.language'), 'en');
+  assert.deepEqual(page.calls, [['language', 'en']]);
+  assert.equal(page.root.dataset.theme, 'dark', 'language switching keeps the host theme');
+  assert.equal(page.nodes['offline-theme'].getAttribute('aria-label'), 'Switch to light theme');
+
+  page.nodes['offline-lang-vi'].click();
+  assert.equal(page.document.documentElement.lang, 'vi');
+  assert.equal(page.nodes['offline-status'].textContent, 'Vẫn chưa kết nối được. Kiểm tra mạng rồi thử lại.');
+  assert.equal(page.store.get('nexachat-lang'), 'vi');
+  assert.equal(page.store.get('social.language'), 'vi');
+  assert.deepEqual(page.calls.at(-1), ['language', 'vi']);
+});
+
+test('offline page language survives a pending retry and updates its status copy', () => {
+  const page = loadInteractive({ navigatorLanguage: 'vi-VN' });
+  page.nodes['retry-btn'].click();
+  assert.equal(page.nodes['retry-btn'].getAttribute('aria-disabled'), 'true');
+  assert.equal(page.nodes['offline-status'].textContent, 'Đang thử kết nối lại…');
+  page.nodes['offline-lang-en'].click();
+  assert.equal(page.nodes['retry-btn'].textContent, 'Retry');
+  assert.equal(page.nodes['offline-status'].textContent, 'Trying to reconnect…');
+  assert.equal(page.nodes['retry-btn'].getAttribute('aria-disabled'), 'true');
+});
+
+test('offline page prefers query, then stored, then navigator language and theme', () => {
+  const stored = loadInteractive({
+    navigatorLanguage: 'vi-VN',
+    storage: { 'nexachat-lang': 'en', 'social.theme.v2': 'light' },
+    lightSystem: false,
+  });
+  assert.equal(stored.document.documentElement.lang, 'en');
+  assert.equal(stored.root.dataset.theme, 'light');
+  assert.equal(stored.nodes['offline-theme'].getAttribute('aria-pressed'), 'false');
+  assert.equal(stored.nodes['offline-theme'].getAttribute('aria-label'), 'Switch to dark theme');
+
+  const query = loadInteractive({
+    navigatorLanguage: 'en-US',
+    storage: { 'nexachat-lang': 'en', 'social.theme.v2': 'light' },
+    search: '?lang=vi&theme=dark',
+  });
+  assert.equal(query.document.documentElement.lang, 'vi');
+  assert.equal(query.root.dataset.theme, 'dark');
+  assert.equal(query.nodes['offline-theme'].getAttribute('aria-label'), 'Chuyển sang giao diện sáng');
+
+  const systemLight = loadInteractive({ navigatorLanguage: 'en-US', lightSystem: true });
+  assert.equal(systemLight.root.dataset.theme, undefined, 'system preference stays CSS-driven until toggled');
+  assert.equal(systemLight.nodes['offline-theme'].getAttribute('aria-pressed'), 'false');
+  assert.equal(systemLight.nodes['offline-theme'].getAttribute('aria-label'), 'Switch to dark theme');
+});
+
+test('offline page theme toggle flips theme, label and persistence, and survives read-only storage', () => {
+  const page = loadInteractive({ navigatorLanguage: 'vi-VN', lightSystem: false });
+  assert.equal(page.nodes['offline-theme'].getAttribute('aria-pressed'), 'true');
+  assert.equal(page.nodes['offline-theme'].getAttribute('aria-label'), 'Chuyển sang giao diện sáng');
+  page.nodes['offline-theme'].click();
+  assert.equal(page.root.dataset.theme, 'light');
+  assert.equal(page.store.get('social.theme.v2'), 'light');
+  assert.equal(page.nodes['offline-theme'].getAttribute('aria-pressed'), 'false');
+  assert.equal(page.nodes['offline-theme'].getAttribute('aria-label'), 'Chuyển sang giao diện tối');
+  assert.equal(page.nodes['offline-theme'].getAttribute('title'), 'Chuyển sang giao diện tối');
+  assert.deepEqual(page.calls.at(-1), ['theme', 'light']);
+  page.nodes['offline-theme'].click();
+  assert.equal(page.root.dataset.theme, 'dark');
+  assert.equal(page.store.get('social.theme.v2'), 'dark');
+  assert.equal(page.nodes['offline-theme'].getAttribute('aria-pressed'), 'true');
+  assert.equal(page.nodes['offline-theme'].getAttribute('aria-label'), 'Chuyển sang giao diện sáng');
+  page.nodes['offline-lang-en'].click();
+  assert.equal(page.nodes['offline-theme'].getAttribute('aria-label'), 'Switch to light theme');
+
+  const restricted = loadInteractive({ navigatorLanguage: 'vi-VN', storageThrows: true });
+  restricted.nodes['offline-lang-en'].click();
+  assert.equal(restricted.document.documentElement.lang, 'en');
+  restricted.nodes['offline-theme'].click();
+  assert.equal(restricted.root.dataset.theme, 'light');
+  assert.equal(restricted.nodes['offline-theme'].getAttribute('aria-label'), 'Switch to dark theme');
+  assert.equal(restricted.nodes['offline-heading'].textContent, 'Can’t connect to NexaChat');
+});
+
+test('offline page ships in-page language and theme controls under the same strict CSP', () => {
+  const html = readFileSync(new URL('../offline.html', import.meta.url), 'utf8');
+  assert.match(html, /<div class="tools">[\s\S]*id="offline-lang-vi"[^>]*aria-pressed="true">Tiếng Việt<\/button>[\s\S]*id="offline-lang-en"[^>]*aria-pressed="false">English<\/button>/);
+  assert.match(html, /id="offline-theme"[^>]*aria-pressed="false"[^>]*aria-label="Chuyển sang giao diện sáng"[^>]*title="Chuyển sang giao diện sáng"/);
+  const scriptTags = html.match(/<script\b[^>]*>/g) || [];
+  assert.equal(scriptTags.length, 2, 'only offline-init.js and offline.js are loaded');
+  for (const tag of scriptTags) {
+    assert.match(tag, /\bsrc="(?:offline-init|offline)\.js"/, 'no inline script is added');
+  }
+  assert.equal(html.includes('style='), false, 'no inline style is added');
+
+  const css = readFileSync(new URL('../offline.css', import.meta.url), 'utf8');
+  assert.match(css, /\.tools\s*\{[^}]*display:\s*flex;[^}]*flex-wrap:\s*wrap;/);
+  assert.match(css, /\.lang-switch\s*\{[^}]*flex-wrap:\s*wrap;[^}]*border-radius:\s*26px;/, 'wrapped rows keep a rounded-rectangle radius at 200% text');
+  assert.match(css, /\.tools \.lang-switch button\s*\{[^}]*min-height:\s*44px;[^}]*border-radius:\s*22px;/);
+  assert.match(css, /\.tools \.theme-toggle\s*\{[^}]*width:\s*44px;[^}]*height:\s*44px;/);
+  assert.match(css, /\.tools \.lang-switch button\[aria-pressed="true"\][^{]*\{[^}]*background:\s*#733f68;[^}]*color:\s*#fffcff;/);
+  assert.match(css, /\.tools \.lang-switch button\[aria-pressed="true"\]:hover:not\(:disabled\):not\(\[aria-disabled="true"\]\)/, 'the selected pill keeps its fill while hovered');
+  assert.match(css, /:root\[data-theme="light"\]\s*\.icon-moon\s*\{\s*display:\s*block;/);
+  assert.match(css, /:root\[data-theme="dark"\]\s*\.icon-sun\s*\{\s*display:\s*block;/);
+  assert.match(css, /\.tools \.theme-toggle:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--link\);/);
+});
+
 test('the offline screen localizes web and desktop-download fallback links under the page CSP', () => {
   for (const [locale, search, expectedLang, web, download] of [
     ['vi-VN', '', 'vi', 'Mở NexaChat trên web', 'Tải ứng dụng cho máy tính'],

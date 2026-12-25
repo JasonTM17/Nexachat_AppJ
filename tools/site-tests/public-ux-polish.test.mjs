@@ -126,6 +126,19 @@ test('invite page explains invalid links and offers Home and Download actions in
   assert.match(html, /<p class="lead" lang="en">You're invited to join a group on NexaChat\.<\/p>/);
 });
 
+test('invite app-fallback replaces the static install hint so only one download prompt is visible', () => {
+  const html = read('join/index.html');
+  const valid = html.slice(html.indexOf('<div id="invite-valid"'), html.indexOf('<div id="invite-invalid"'));
+  assert.match(valid, /<p id="app-fallback"[^>]*\bhidden\b/);
+  assert.match(valid, /<p class="install-hint" lang="vi">Chưa cài\? <a href="\/download\.html#lang-vi">/);
+  assert.match(valid, /<p class="install-hint" lang="en">Not installed\? <a href="\/download\.html#lang-en">/);
+  const css = read('style.css');
+  assert.match(
+    css,
+    /#invite-valid:has\(#app-fallback:not\(\[hidden\]\)\) \.install-hint:not\(#app-fallback\)\s*\{\s*display:\s*none;\s*\}/,
+  );
+});
+
 test('web deletion form shows both steps, links the phone format hint and offers a way home after success', () => {
   const html = read('delete-account.html');
   const vi = pane(html, 'vi');

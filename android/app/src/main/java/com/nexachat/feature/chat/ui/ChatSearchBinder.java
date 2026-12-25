@@ -20,6 +20,7 @@ public final class ChatSearchBinder {
         binding.emptyState.setVisibility(View.GONE);
         binding.errorState.setVisibility(View.GONE);
         binding.loadingState.setVisibility(View.GONE);
+        binding.loadingState.setSkeletonEnabled(true);
         binding.loadingState.setLabel(binding.getRoot().getContext().getString(R.string.chat_loading_messages));
     }
 
@@ -36,6 +37,8 @@ public final class ChatSearchBinder {
         boolean showEmpty = queryReady && !loading && !hasError && !hasResults;
         boolean showError = queryReady && hasError && !hasResults;
 
+        // Search keeps the labelled spinner; chat history loading owns the skeleton mode.
+        binding.loadingState.setSkeletonEnabled(!showLoading);
         binding.loadingState.setVisibility(showLoading ? View.VISIBLE : View.GONE);
         if (showLoading) {
             binding.loadingState.setLabel(context.getString(R.string.search_in_chat_loading));

@@ -67,7 +67,11 @@ public class GoogleHttpFcmGatewayTest {
     }
 
     private PushResult send(String token) throws Exception {
-        return gateway.sendDataPush(token, Map.of("type", "NEW_MESSAGE"), "HIGH", 60)
+        return send(token, Map.of("type", "NEW_MESSAGE"));
+    }
+
+    private PushResult send(String token, Map<String, String> data) throws Exception {
+        return gateway.sendDataPush(token, data, "HIGH", 60)
                 .get(10, TimeUnit.SECONDS);
     }
 
@@ -179,6 +183,19 @@ public class GoogleHttpFcmGatewayTest {
     }
 
     @Test
+    public void bareNotFoundKeepsTokenInsteadOfWipingRegistrations() throws Exception {
+        servers.setFcmStatus(404);
+        servers.setFcmResponseBody("<html><body>404 Not Found</body></html>");
+
+        PushResult result = send(DEVICE_TOKEN);
+
+        assertThat(result.success()).isFalse();
+        assertThat(result.unregistered()).isFalse();
+        assertThat(result.errorCode()).isEqualTo("HTTP_404");
+        assertThat(servers.fcmRequests()).hasSize(1);
+    }
+
+    @Test
     public void invalidArgumentFromFcmErrorRemovesToken() throws Exception {
         // Real shape for an invalid registration token: Google answers
         // INVALID_ARGUMENT with an FcmError detail naming the token failure.
@@ -280,6 +297,26 @@ public class GoogleHttpFcmGatewayTest {
         assertThat(result.success()).isFalse();
         assertThat(result.errorCode()).isEqualTo("RESOURCE_EXHAUSTED");
         assertThat(servers.fcmRequests()).hasSize(3);
+    }
+
+    @Test
+    public void timeCriticalCallRetryPastExpiryDeadlineIsSkipped() throws Exception {
+        servers.setQuotaResponses(1);
+        servers.setFcmResponseBody("{\"error\":{\"code\":429,"
+                + "\"status\":\"RESOURCE_EXHAUSTED\","
+                + "\"details\":[{"
+                + "\"@type\":\"type.googleapis.com/google.firebase.fcm.v1.FcmError\","
+                + "\"errorCode\":\"QUOTA_EXCEEDED\"}]}}");
+        servers.setFcmRetryAfter("60");
+        Map<String, String> callInvite = Map.of(
+                "type", "CALL_INVITE",
+                "ringExpiresAt", String.valueOf(System.currentTimeMillis() + 10_000L));
+
+        PushResult result = send(DEVICE_TOKEN, callInvite);
+
+        assertThat(result.success()).isFalse();
+        assertThat(result.errorCode()).isEqualTo("RESOURCE_EXHAUSTED");
+        assertThat(servers.fcmRequests()).hasSize(1);
     }
 
     @Test

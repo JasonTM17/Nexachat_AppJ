@@ -522,7 +522,7 @@ export default function BotsPage() {
               </button>
             </div>
           )}
-          <div className="table-wrap responsive-cards" aria-busy={refreshing || undefined}>
+          <div className="table-wrap responsive-cards bots-table" aria-busy={refreshing || undefined}>
             <table>
               <thead>
                 <tr>
@@ -530,7 +530,7 @@ export default function BotsPage() {
                   <th scope="col">{t('bots.col.owner')}</th>
                   <th scope="col">{t('bots.col.status')}</th>
                   <th scope="col">{t('bots.col.delivery')}</th>
-                  <th scope="col">{t('bots.col.activity')}</th>
+                  <th scope="col" className="col-opt">{t('bots.col.activity')}</th>
                   <th scope="col">{t('bots.col.created')}</th>
                   <th scope="col" className="col-actions">{t('common.actions')}</th>
                 </tr>
@@ -552,7 +552,7 @@ export default function BotsPage() {
                       </td>
                       <td data-label={t('bots.col.owner')}>
                         {bot.ownerId ? (
-                          <Link to={`/users?userId=${encodeURIComponent(bot.ownerId)}`}>
+                          <Link className="row-link" to={`/users?userId=${encodeURIComponent(bot.ownerId)}`}>
                             {bot.ownerDisplayName || bot.ownerId}
                           </Link>
                         ) : (
@@ -575,7 +575,7 @@ export default function BotsPage() {
                           </Chip>
                         )}
                       </td>
-                      <td data-label={t('bots.col.activity')}>
+                      <td data-label={t('bots.col.activity')} className="col-opt">
                         {t('bots.activity.value', {
                           installs: fmtNum(bot.installCount),
                           commands: fmtNum(bot.commandCount),

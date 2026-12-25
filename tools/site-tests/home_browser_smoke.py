@@ -42,12 +42,16 @@ def check(browser, url, width):
     page.evaluate("document.fonts.ready")
     if folder := os.getenv("HOME_QA_DIR"):
         page.screenshot(path=Path(folder) / f"home-{width}.png")
-    toggle = page.get_by_role("button", name="Giao diện tối")
+    # The accessible name is the next action; aria-pressed carries the dark state.
+    toggle = page.get_by_role("button", name="Chuyển sang giao diện sáng")
     expect(toggle).to_have_attribute("aria-pressed", "true")
     expect(page.locator("body")).to_have_css("background-color", "rgb(21, 19, 22)")
     toggle.press("Space")
     expect(root).to_have_attribute("data-theme", "light")
-    expect(toggle).to_have_attribute("aria-pressed", "false")
+    # Re-query: the role name above describes the previous action.
+    theme_button = page.locator("#home-theme")
+    expect(theme_button).to_have_attribute("aria-pressed", "false")
+    expect(theme_button).to_have_attribute("aria-label", "Chuyển sang giao diện tối")
     assert page.evaluate("localStorage.getItem('social.theme.v2')") == "light"
     expect(page.locator("body")).to_have_css("background-color", "rgb(255, 255, 255)")
     page.wait_for_function("""() => {
@@ -69,8 +73,10 @@ def check(browser, url, width):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     expect(root).to_have_attribute("data-theme", "light")
     assert page.evaluate("localStorage.getItem('social.theme.v2')") == "light"
-    page.get_by_role("button", name="Dark mode").click()
+    expect(page.locator("#home-theme")).to_have_attribute("aria-label", "Switch to dark theme")
+    page.get_by_role("button", name="Switch to dark theme").click()
     expect(root).to_have_attribute("data-theme", "dark")
+    expect(page.locator("#home-theme")).to_have_attribute("aria-label", "Switch to light theme")
     assert page.evaluate("localStorage.getItem('social.theme.v2')") == "dark"
     page.goto(url + "#features-vi")
     expect(root).to_have_attribute("lang", "vi")

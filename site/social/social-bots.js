@@ -18,6 +18,7 @@ const COPY = {
     dialogTitle: 'Bot của tôi',
     dialogSubtitle: 'Tạo bot, quản lý token, danh sách lệnh và webhook.',
     quota: '{count} / {limit} bot',
+    quotaReachedHelper: 'Đã đạt giới hạn {limit} bot. Xóa bớt một bot để tạo bot mới.',
     close: 'Đóng',
     back: 'Quay lại',
     backToList: 'Bot của tôi',
@@ -198,6 +199,7 @@ const COPY = {
     dialogTitle: 'My bots',
     dialogSubtitle: 'Create bots, manage tokens, slash commands, and webhooks.',
     quota: '{count} / {limit} bots',
+    quotaReachedHelper: 'You have reached the {limit}-bot limit. Delete a bot to create a new one.',
     close: 'Close',
     back: 'Back',
     backToList: 'My bots',
@@ -1597,11 +1599,15 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
   }
 
   function renderListView() {
+    const atBotLimit = bots.length >= MAX_BOTS_PER_OWNER;
     const createCta = h('button', 'button button-primary bots-btn-sm');
     createCta.type = 'button';
     createCta.id = 'bots-create-open';
     createCta.setAttribute('data-focus-key', 'create-open');
-    createCta.disabled = listLoading || bots.length >= MAX_BOTS_PER_OWNER;
+    createCta.disabled = listLoading || atBotLimit;
+    // A disabled button is skipped by keyboard focus, so the limit reason must
+    // also be visible inline next to the quota badge, not only in an aria attr.
+    if (atBotLimit) createCta.setAttribute('aria-describedby', 'bots-quota-helper');
     createCta.append(svgIcon(doc, ICONS.plus, 'bots-btn-icon'), h('span', '', t('createBtn')));
     createCta.addEventListener('click', () => {
       createErrors = {};
@@ -1635,6 +1641,11 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     });
     metaRow.append(refreshBtn);
     body.append(metaRow);
+    if (atBotLimit) {
+      const quotaHelper = h('p', 'bots-helper', t('quotaReachedHelper', { limit: MAX_BOTS_PER_OWNER }));
+      quotaHelper.id = 'bots-quota-helper';
+      body.append(quotaHelper);
+    }
 
     if (listLoading && bots.length === 0) {
       const loading = h('div', 'bots-skeleton-list');

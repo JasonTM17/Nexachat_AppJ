@@ -359,8 +359,17 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
             startActivity(intent);
         } catch (android.content.ActivityNotFoundException | SecurityException unavailable) {
             try {
-                startActivity(com.nexachat.notification.policy.NotificationReliability
-                        .appNotificationSettingsIntent(requireContext()));
+                android.content.Context ctx = requireContext();
+                Intent fallback = com.nexachat.notification.policy.NotificationReliability
+                        .appNotificationSettingsIntent(ctx);
+                // Avoid retrying the exact same intent that just threw; the app
+                // details screen is available on OEM builds without the
+                // notification-settings activity.
+                if (fallback.filterEquals(intent)) {
+                    fallback = com.nexachat.notification.policy.NotificationReliability
+                            .appDetailsSettingsIntent(ctx);
+                }
+                startActivity(fallback);
             } catch (android.content.ActivityNotFoundException | SecurityException ignored) {
                 // Settings screen unavailable on this device/profile.
             }

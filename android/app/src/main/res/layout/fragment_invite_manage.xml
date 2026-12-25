@@ -224,16 +224,22 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <androidx.constraintlayout.widget.ConstraintLayout
+            <!-- One right-aligned row normally; InviteManageFragment stacks the
+                 action below the title when large type would leave the title
+                 narrower than its widest word (320dp at 200%). -->
+            <LinearLayout
+                android:id="@+id/requestsHeaderRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_lg">
+                android:layout_marginTop="@dimen/space_lg"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
                 <com.nexachat.core.ui.components.SectionHeaderView
                     android:id="@+id/requestsHeader"
-                    android:layout_width="wrap_content"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    app:layout_constrainedWidth="true" />
+                    android:layout_weight="1" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/refreshRequestsButton"
@@ -241,21 +247,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:minHeight="@dimen/min_touch_target"
-                    android:text="@string/invite_refresh_requests"
-                    app:layout_constrainedWidth="true" />
-
-                <androidx.constraintlayout.helper.widget.Flow
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    app:constraint_referenced_ids="requestsHeader,refreshRequestsButton"
-                    app:flow_horizontalStyle="spread_inside"
-                    app:flow_verticalAlign="center"
-                    app:flow_verticalGap="@dimen/space_xs"
-                    app:flow_wrapMode="chain"
-                    app:layout_constraintEnd_toEndOf="parent"
-                    app:layout_constraintStart_toStartOf="parent"
-                    app:layout_constraintTop_toTopOf="parent" />
-            </androidx.constraintlayout.widget.ConstraintLayout>
+                    android:text="@string/invite_refresh_requests" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/emptyRequests"

@@ -16,6 +16,10 @@ public final class DeviceTokenDiagnostics {
     public static final String FIREBASE_NOT_CONFIGURED = "FIREBASE_NOT_CONFIGURED";
     public static final String TOKEN_NULL = "TOKEN_NULL";
     public static final String TOKEN_BLANK = "TOKEN_BLANK";
+    public static final String TOKEN_REFRESH_FAILED = "TOKEN_REFRESH_FAILED";
+    public static final String PLAY_SERVICES_UNAVAILABLE = "PLAY_SERVICES_UNAVAILABLE";
+    public static final String SESSION_INACTIVE = "SESSION_INACTIVE";
+    public static final String PENDING_UNREGISTER_NO_SESSION = "PENDING_UNREGISTER_NO_SESSION";
     public static final String REGISTERED = "REGISTERED";
     public static final String UNREGISTERED = "UNREGISTERED";
     public static final String EXECUTOR_MISSING = "EXECUTOR_MISSING";

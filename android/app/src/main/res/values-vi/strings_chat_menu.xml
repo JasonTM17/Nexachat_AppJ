@@ -13,6 +13,7 @@
     <string name="chat_menu_quick_pin">Ghim</string>
     <string name="chat_menu_quick_unpin">Bỏ ghim</string>
     <string name="chat_menu_quick_ask">Hỏi AI</string>
+    <string name="chat_menu_quick_video_call">Gọi video</string>
     <string name="chat_menu_quick_scheduled">Lên lịch</string>
     <string name="chat_menu_quick_settings">Cài đặt</string>
 

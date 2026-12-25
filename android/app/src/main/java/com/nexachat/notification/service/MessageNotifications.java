@@ -117,7 +117,8 @@ public final class MessageNotifications {
         int notificationId = notificationId(request.getRecipientId(), request.getConversationId());
         ConversationEntity conversation = conversationDao == null
                 ? null : conversationDao.byIdSync(request.getConversationId());
-        List<MessageEntity> recentTurns = loadRecentTurns(request);
+        List<MessageEntity> recentTurns = loadRecentTurns(
+                request, conversation, appendedSelfReply);
 
         String title = resolveConversationTitle(localized, conversation);
         boolean isGroup = isGroupConversation(conversation);
@@ -173,11 +174,17 @@ public final class MessageNotifications {
         }
     }
 
-    private List<MessageEntity> loadRecentTurns(@NonNull NotificationWorkRequest request) {
+    private List<MessageEntity> loadRecentTurns(
+            @NonNull NotificationWorkRequest request,
+            @Nullable ConversationEntity conversation,
+            @Nullable String appendedSelfReply) {
         if (messageDao == null) {
             return List.of();
         }
-        long watermark = request.getSequence() > 0L ? request.getSequence() : Long.MAX_VALUE;
+        long watermark = recentTurnsWatermark(
+                request.getSequence(),
+                conversation == null ? 0L : conversation.getLastMessageSeq(),
+                appendedSelfReply != null);
         List<MessageEntity> descending = messageDao.recentVisibleInTransaction(
                 request.getConversationId(), watermark, MAX_MESSAGING_STYLE_TURNS);
         if (descending == null || descending.isEmpty()) {
@@ -186,6 +193,18 @@ public final class MessageNotifications {
         List<MessageEntity> chronological = new ArrayList<>(descending);
         Collections.reverse(chronological);
         return chronological;
+    }
+
+    /**
+     * Quick-reply acknowledgements rebuild from the notification's original
+     * sequence, but must not drop messages that arrived while the reply was in
+     * flight; use the newer conversation watermark for that rebuild only.
+     */
+    static long recentTurnsWatermark(
+            long requestSequence, long conversationLastSequence, boolean appendedReply) {
+        long base = requestSequence > 0L ? requestSequence : Long.MAX_VALUE;
+        return appendedReply && conversationLastSequence > base
+                ? conversationLastSequence : base;
     }
 
     @VisibleForTesting

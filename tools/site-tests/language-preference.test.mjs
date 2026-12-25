@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { languageFromHash, preferredLanguage } from '../../site/lang.js';
+import { languageFromHash, preferredLanguage, themeToggleLabel } from '../../site/lang.js';
 
 test('languageFromHash accepts only supported pane anchors', () => {
   assert.equal(languageFromHash('#lang-vi'), 'vi');
@@ -17,6 +17,84 @@ test('preferredLanguage requires both a stored choice and a matching pane', () =
   assert.equal(preferredLanguage('fr', () => true), null);
   assert.equal(preferredLanguage('en', () => false), null);
   assert.equal(preferredLanguage(null, () => true), null);
+});
+
+test('theme toggle label names the next action in both languages', () => {
+  assert.equal(themeToggleLabel('vi', false), 'Chuyển sang giao diện tối');
+  assert.equal(themeToggleLabel('vi', true), 'Chuyển sang giao diện sáng');
+  assert.equal(themeToggleLabel('en', false), 'Switch to dark theme');
+  assert.equal(themeToggleLabel('en', true), 'Switch to light theme');
+});
+
+test('data-lang-switch buttons switch the join page language without touching the invite URL', async () => {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevLoc = globalThis.location;
+  const prevHist = globalThis.history;
+  const prevStore = globalThis.localStorage;
+  const listeners = new Map();
+  const stored = new Map();
+  const makeButton = (lang) => {
+    const attrs = { 'data-lang-switch': lang, 'aria-pressed': String(lang === 'vi') };
+    const button = {
+      attrs,
+      getAttribute: (name) => (name in attrs ? attrs[name] : null),
+      setAttribute: (name, value) => { attrs[name] = String(value); },
+      closest: (selector) => (selector === '[data-lang-switch]' ? button : null),
+    };
+    return button;
+  };
+  const viButton = makeButton('vi');
+  const enButton = makeButton('en');
+  const historyCalls = [];
+  const inviteUrl = 'https://nexachat.io.vn/join/' + 'A'.repeat(43);
+  try {
+    globalThis.location = { hash: '', search: '', pathname: '/join/' + 'A'.repeat(43), href: inviteUrl };
+    globalThis.history = { state: null, replaceState: (...args) => historyCalls.push(args) };
+    globalThis.localStorage = {
+      getItem: (key) => (stored.has(key) ? stored.get(key) : null),
+      setItem: (key, value) => stored.set(key, String(value)),
+    };
+    globalThis.window = {
+      addEventListener: (type, fn) => listeners.set(type, fn),
+      requestAnimationFrame: () => {},
+      setTimeout: () => {},
+    };
+    globalThis.document = {
+      documentElement: { dataset: { titleVi: 'Lời mời', titleEn: 'Group Invite' }, lang: 'vi' },
+      getElementById: () => null,
+      querySelectorAll: (selector) => (selector === '[data-lang-switch]' ? [viButton, enButton] : []),
+      addEventListener: (type, fn) => listeners.set('document:' + type, fn),
+    };
+    await import(`../../site/lang.js?join-switch=${Date.now()}-${Math.random()}`);
+    assert.equal(globalThis.document.documentElement.dataset.lang, 'vi');
+    assert.equal(viButton.getAttribute('aria-pressed'), 'true');
+    assert.equal(enButton.getAttribute('aria-pressed'), 'false');
+
+    listeners.get('document:click')({ target: enButton });
+    assert.equal(globalThis.document.documentElement.dataset.lang, 'en');
+    assert.equal(globalThis.document.documentElement.lang, 'en');
+    assert.equal(globalThis.document.title, 'Group Invite');
+    assert.equal(enButton.getAttribute('aria-pressed'), 'true');
+    assert.equal(viButton.getAttribute('aria-pressed'), 'false');
+    assert.equal(stored.get('nexachat-lang'), 'en');
+    assert.equal(stored.get('social.language'), 'en');
+    assert.equal(globalThis.location.hash, '');
+    assert.equal(globalThis.location.search, '');
+    assert.equal(historyCalls.length, 0, 'the invite URL must stay free of fragments and query strings');
+
+    listeners.get('document:click')({ target: viButton });
+    assert.equal(globalThis.document.documentElement.dataset.lang, 'vi');
+    assert.equal(globalThis.document.title, 'Lời mời');
+    assert.equal(stored.get('nexachat-lang'), 'vi');
+    assert.equal(historyCalls.length, 0);
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+    globalThis.location = prevLoc;
+    globalThis.history = prevHist;
+    globalThis.localStorage = prevStore;
+  }
 });
 
 for (const path of ['index.html', 'download.html', 'privacy.html', 'terms.html', 'delete-account.html', '404.html', 'join/index.html']) {

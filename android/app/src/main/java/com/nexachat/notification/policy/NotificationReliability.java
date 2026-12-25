@@ -21,7 +21,8 @@ public final class NotificationReliability {
     private static final String[] CRITICAL_CHANNELS = {
             MessageNotifications.CHANNEL_MESSAGES_V2,
             CallNotifications.CHANNEL_ID,
-            GroupCallNotifications.INCOMING_CHANNEL_ID
+            GroupCallNotifications.INCOMING_CHANNEL_ID,
+            CallNotifications.MISSED_CHANNEL_ID
     };
 
     private NotificationReliability() { }
@@ -78,7 +79,7 @@ public final class NotificationReliability {
                     }
                     continue;
                 }
-                if (MessageNotifications.CHANNEL_MESSAGES_V2.equals(channelId)) {
+                if (requiresHighImportance(channelId)) {
                     if (channel.getImportance() < NotificationManager.IMPORTANCE_HIGH) return false;
                 } else if (channel.getImportance() == NotificationManager.IMPORTANCE_NONE) {
                     return false;
@@ -88,6 +89,13 @@ public final class NotificationReliability {
         } catch (RuntimeException unavailable) {
             return true;
         }
+    }
+
+    /** Messages and ringing call channels need HIGH importance for heads-up/ring behavior. */
+    private static boolean requiresHighImportance(String channelId) {
+        return MessageNotifications.CHANNEL_MESSAGES_V2.equals(channelId)
+                || CallNotifications.CHANNEL_ID.equals(channelId)
+                || GroupCallNotifications.INCOMING_CHANNEL_ID.equals(channelId);
     }
 
     public static Intent appNotificationSettingsIntent(@NonNull Context context) {

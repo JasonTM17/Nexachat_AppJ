@@ -35,6 +35,13 @@ function paneFor(language) {
   return typeof document === 'undefined' ? null : document.getElementById('lang-' + language);
 }
 
+// Action labels match social-app.js so both theme toggles announce what the
+// next press does while aria-pressed exposes the current dark state.
+export function themeToggleLabel(language, dark) {
+  if (language === 'en') return dark ? 'Switch to light theme' : 'Switch to dark theme';
+  return dark ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối';
+}
+
 function isLandingPage() {
   return document.documentElement.hasAttribute?.('data-landing');
 }
@@ -90,12 +97,20 @@ function applyDocumentLanguage(language) {
     if (languageFromHash(link.getAttribute?.('href')) === resolved) link.setAttribute('aria-current', 'true');
     else link.removeAttribute('aria-current');
   }
+  // Join and other fragment-free pages switch language in place with buttons;
+  // the URL (and any invite token path) is never rewritten.
+  for (const button of document.querySelectorAll?.('[data-lang-switch]') || []) {
+    button.setAttribute?.('aria-pressed', String(button.getAttribute?.('data-lang-switch') === resolved));
+  }
   if (isLandingPage()) {
     hydrateHeroImage(resolved);
     const toggle = document.getElementById('home-theme');
     if (toggle) {
-      toggle.title = resolved === 'en' ? 'Dark mode' : 'Giao diện tối';
-      toggle.setAttribute('aria-label', toggle.title);
+      const dark = document.documentElement.dataset?.theme === 'dark';
+      const label = themeToggleLabel(resolved, dark);
+      toggle.title = label;
+      toggle.setAttribute('aria-label', label);
+      toggle.setAttribute('aria-pressed', String(dark));
     }
     for (const link of document.querySelectorAll('.home-lang')) {
       if (link.lang === resolved) link.setAttribute('aria-current', 'true');
@@ -189,6 +204,17 @@ if (typeof document !== 'undefined') {
 
   document.addEventListener('click', (event) => {
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const switchButton = event.target?.closest?.('[data-lang-switch]');
+    if (switchButton) {
+      const language = switchButton.getAttribute?.('data-lang-switch');
+      if (LANGUAGES.has(language)) {
+        store(language);
+        applyDocumentLanguage(language);
+        // Keep location.hash/search untouched: the invite page rejects any URL
+        // fragment or query, and reloads must stay on the same invite token.
+      }
+      return;
+    }
     const link = event.target?.closest?.('a[href$="#lang-vi"], a[href$="#lang-en"]');
     const href = link?.getAttribute?.('href') || '';
     const language = link && languageFromHash(href);

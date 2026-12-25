@@ -102,6 +102,52 @@ public class DeviceTokenControllerTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
         verify(tokenRepository).deleteByUserIdAndToken(userId, "test-fcm-token-123");
+        verify(tokenRepository, never()).deleteByToken("test-fcm-token-123");
+    }
+
+    @Test
+    public void unregisterTokenByCurrentSharedDeviceOwnerClearsAllLegacyRows() {
+        UUID otherUserId = UUID.randomUUID();
+        User other = mock(User.class);
+        when(other.getId()).thenReturn(otherUserId);
+        User current = mock(User.class);
+        when(current.getId()).thenReturn(userId);
+        UserDeviceToken older = sharedRow(other, "shared-token", Instant.parse("2026-12-01T00:00:00Z"));
+        UserDeviceToken newer = sharedRow(current, "shared-token", Instant.parse("2026-12-02T00:00:00Z"));
+        when(tokenRepository.findAllByTokenOrderByUpdatedAtDesc("shared-token"))
+                .thenReturn(java.util.List.of(newer, older));
+
+        ResponseEntity<Void> response = controller.unregisterToken(principal, "shared-token", null);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        verify(tokenRepository).deleteByToken("shared-token");
+        verify(tokenRepository, never()).deleteByUserIdAndToken(any(), any());
+    }
+
+    @Test
+    public void unregisterTokenBySupersededSharedDeviceAccountKeepsCurrentOwner() {
+        UUID newUserId = UUID.randomUUID();
+        User old = mock(User.class);
+        when(old.getId()).thenReturn(userId);
+        User current = mock(User.class);
+        when(current.getId()).thenReturn(newUserId);
+        UserDeviceToken older = sharedRow(old, "shared-token", Instant.parse("2026-12-01T00:00:00Z"));
+        UserDeviceToken newer = sharedRow(current, "shared-token", Instant.parse("2026-12-02T00:00:00Z"));
+        when(tokenRepository.findAllByTokenOrderByUpdatedAtDesc("shared-token"))
+                .thenReturn(java.util.List.of(newer, older));
+
+        controller.unregisterToken(principal, "shared-token", null);
+
+        verify(tokenRepository).deleteByUserIdAndToken(userId, "shared-token");
+        verify(tokenRepository, never()).deleteByToken("shared-token");
+    }
+
+    private static UserDeviceToken sharedRow(User user, String token, Instant updatedAt) {
+        UserDeviceToken row = mock(UserDeviceToken.class);
+        when(row.getUser()).thenReturn(user);
+        when(row.getToken()).thenReturn(token);
+        when(row.getUpdatedAt()).thenReturn(updatedAt);
+        return row;
     }
 
     @Test

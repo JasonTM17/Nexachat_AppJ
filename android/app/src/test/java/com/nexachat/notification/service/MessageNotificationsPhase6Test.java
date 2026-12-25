@@ -68,6 +68,15 @@ public final class MessageNotificationsPhase6Test {
     }
 
     @Test
+    public void quickReplyWatermarkKeepsNewerMessagesArrivedDuringReply() {
+        assertEquals(11L, MessageNotifications.recentTurnsWatermark(10L, 11L, true));
+        assertEquals(10L, MessageNotifications.recentTurnsWatermark(10L, 11L, false));
+        assertEquals(10L, MessageNotifications.recentTurnsWatermark(10L, 9L, true));
+        assertEquals(Long.MAX_VALUE,
+                MessageNotifications.recentTurnsWatermark(0L, 11L, true));
+    }
+
+    @Test
     public void manifestRegistersBubbleActivityAndQuickReplyReceiverNonExported() throws Exception {
         File manifest = locateManifest();
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();

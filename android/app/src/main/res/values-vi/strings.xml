@@ -51,6 +51,7 @@
     <string name="inbox_empty_unread">Không có tin chưa đọc</string>
     <string name="inbox_empty_groups">Chưa có nhóm nào</string>
     <string name="inbox_search_hint">Tìm người hoặc tin nhắn</string>
+    <string name="search_input_hint">Tên, tin nhắn</string>
     <string name="inbox_active_now_header">ĐANG HOẠT ĐỘNG</string>
     <string name="inbox_view_all">Xem tất cả</string>
     <string name="inbox_filter_all">Tất cả</string>
@@ -1087,6 +1088,8 @@
     <string name="notification_health_channels">Kênh tin nhắn &amp; cuộc gọi: %1$s</string>
     <string name="notification_health_open_settings">Cài đặt hệ thống</string>
     <string name="inbox_notifications_off_message">Thông báo đang tắt. Hãy bật để nhận thông báo tin nhắn mới.</string>
+    <string name="admin_test_notification_channel">Thông báo quản trị</string>
+    <string name="admin_test_notification_channel_description">Thông báo kiểm tra do quản trị viên NexaChat gửi</string>
     <string name="notification_fullscreen_prompt_title">Cho phép báo cuộc gọi toàn màn hình</string>
     <string name="notification_fullscreen_prompt_message">Để hiện cuộc gọi đến trên màn hình khóa khi NexaChat đã đóng, hãy cho phép thông báo toàn màn hình trong Cài đặt hệ thống.</string>
     <string name="notification_fullscreen_prompt_open">Mở cài đặt</string>

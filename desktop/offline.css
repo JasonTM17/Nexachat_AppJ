@@ -3,18 +3,24 @@
   --link: #f4b2e2;
   --link-hover: #fffcff;
   --divider: #4f434b;
+  --tool-text: #d2c2cb;
+  --tool-hover: #2c292d;
 }
 :root[data-theme="light"] {
   color-scheme: light;
   --link: #733f68;
   --link-hover: #592850;
   --divider: #d9cfd6;
+  --tool-text: #5c5058;
+  --tool-hover: #ede6eb;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
   --link: #f4b2e2;
   --link-hover: #fffcff;
   --divider: #4f434b;
+  --tool-text: #d2c2cb;
+  --tool-hover: #2c292d;
 }
 body, .card {
   box-sizing: border-box;
@@ -117,11 +123,116 @@ button:focus-visible {
   outline-offset: 3px;
 }
 
+/* In-page language and theme controls: usable while offline without a reload,
+   with 44px targets and AA contrast in both schemes. */
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--divider);
+}
+.lang-switch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--divider);
+  /* A 999px pill clips wrapped rows at 200% text; 26px is still a full pill
+     for the 50px single row and stays clean when the buttons wrap. */
+  border-radius: 26px;
+}
+.tools .lang-switch button {
+  margin: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 22px;
+  background: transparent;
+  color: var(--tool-text);
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.tools .lang-switch button:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--tool-hover);
+  color: var(--tool-text);
+}
+.tools .lang-switch button[aria-pressed="true"],
+.tools .lang-switch button[aria-pressed="true"]:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: #733f68;
+  color: #fffcff;
+}
+.tools .lang-switch button:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+.tools .theme-toggle {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  margin: 0;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--divider);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--tool-text);
+}
+.tools .theme-toggle:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--tool-hover);
+  color: var(--tool-text);
+}
+.tools .theme-toggle:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 3px;
+}
+.theme-toggle svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.icon-moon {
+  display: none;
+}
+:root[data-theme="dark"] .icon-sun {
+  display: block;
+}
+:root[data-theme="dark"] .icon-moon {
+  display: none;
+}
+:root[data-theme="light"] .icon-sun {
+  display: none;
+}
+:root[data-theme="light"] .icon-moon {
+  display: block;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .icon-sun {
+    display: none;
+  }
+  :root:not([data-theme]) .icon-moon {
+    display: block;
+  }
+}
+
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
     --link: #733f68;
     --link-hover: #592850;
     --divider: #d9cfd6;
+    --tool-text: #5c5058;
+    --tool-hover: #ede6eb;
   }
   :root:not([data-theme="dark"]) body {
     background: #f5f1f3;

@@ -6,6 +6,42 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.119] - 2026-12-25
+
+- **Android notification & call reliability**:
+  - Harden FCM device-token lifecycle: logout waits briefly for a
+    bearer-valid unregister before revocation, shared-device newest-owner
+    logout clears stale legacy account rows, token sync requires an active
+    session, refreshes a rotated Firebase token, fails fast without Google
+    Play Services, retries only transient HTTP failures with a larger budget
+    and a 6-hour reconciliation, encrypts the pending-unregister owner, keeps
+    cross-account pending rows intact, and skips doomed unregisters during
+    account deletion.
+  - Android 14+ incoming calls fall back to a plain high-priority Call
+    notification with Accept/Decline actions when full-screen-intent access is
+    denied instead of being rejected by the OS; the call observer cannot crash
+    on a rejected post. Notification health now requires HIGH importance for
+    message, calls and group-call incoming channels and checks missed-call
+    channels.
+  - Add a best-effort local STOMP message-notification bridge for builds or
+    devices without FCM/Google Play Services while the process and socket are
+    alive, sharing the deferred worker, occurrence ledger and foreground-chat
+    suppression with FCM.
+  - Render administrator test pushes on Android, stop muted social channels
+    from consuming the friend-request in-app ledger, replace repeating
+    reminder notifications in place, keep messages that arrive during a
+    quick-reply acknowledgement and clear the reply spinner when admission
+    fails, and fall back to app-details settings when a notification-settings
+    intent is unavailable.
+- **Server FCM & reminders**: unstructured/proxy 404 responses keep device
+  tokens, `401` refresh uses a conditional token refresh, time-critical call
+  pushes stop retrying past their expiry deadline, reminder ownership resolves
+  across all accounts, permanently rejected reminder payloads no longer starve
+  newer reminders, after-commit notification listener failures are isolated
+  from committed requests, and admin test pushes filter by current device
+  owner with `recipientId`, unregistered-token cleanup and pre-dispatch
+  deadline.
+
 ## [1.2.118] - 2026-12-25
 
 - **Production performance**: enabled `stomp-batch` (`enforce`) on the primary

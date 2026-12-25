@@ -603,10 +603,10 @@ export default function ReportsPage() {
                       />
                     </th>
                   )}
-                  <th scope="col" className="col-lo">{t('reports.col.type')}</th>
+                  <th scope="col" className="col-lo col-opt">{t('reports.col.type')}</th>
                   <th scope="col">{t('reports.col.target')}</th>
                   <th scope="col" className="col-lo">{t('reports.col.reason')}</th>
-                  <th scope="col" className="col-lo">{t('reports.col.reporter')}</th>
+                  <th scope="col" className="col-lo col-opt">{t('reports.col.reporter')}</th>
                   <th scope="col" className="col-lo">{t('reports.col.status')}</th>
                   <th scope="col" className="col-lo">{t('reports.col.reported')}</th>
                   <th scope="col" className="col-actions">{t('reports.col.actions')}</th>
@@ -648,7 +648,7 @@ export default function ReportsPage() {
                             </label>
                           </td>
                         )}
-                        <td data-label={t('reports.col.type')} className="col-lo">
+                        <td data-label={t('reports.col.type')} className="col-lo col-opt">
                           {t(TYPE_KEY[report.targetType])}
                         </td>
                         <td data-label={t('reports.col.target')}>
@@ -674,7 +674,7 @@ export default function ReportsPage() {
                         <td data-label={t('reports.col.reason')} className="col-lo">
                           <Chip>{labelFromMap(FEED_REASON_KEYS, report.reason, t)}</Chip>
                         </td>
-                        <td data-label={t('reports.col.reporter')} className="col-lo">
+                        <td data-label={t('reports.col.reporter')} className="col-lo col-opt">
                           <Link
                             className="row-link"
                             to={`/users?userId=${encodeURIComponent(report.reporterId)}`}

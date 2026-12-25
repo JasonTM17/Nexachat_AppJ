@@ -43,9 +43,9 @@ public final class AuthGoogleButtonLayoutContractTest {
     public void googleButtonStyleCarriesTheTonalDefaults() throws Exception {
         Element style = googleStyle();
         assertEquals("@dimen/min_touch_target", styleItem(style, "android:minHeight"));
-        assertEquals("@color/colorSurfaceContainerLowest",
+        assertEquals("?attr/colorSurfaceContainerLowest",
                 styleItem(style, "backgroundTint"));
-        assertEquals("@color/colorOutlineVariant", styleItem(style, "strokeColor"));
+        assertEquals("?attr/colorOutlineVariant", styleItem(style, "strokeColor"));
         assertEquals("@dimen/control_stroke_width", styleItem(style, "strokeWidth"));
     }
 

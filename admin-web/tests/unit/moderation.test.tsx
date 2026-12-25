@@ -237,6 +237,33 @@ describe('ModerationPage', () => {
     expect(within(row).queryByText('HIGH')).toBeNull();
   });
 
+  it('collapses phone filters behind a counted toggle and keeps rescan outside the panel', async () => {
+    const user = userEvent.setup();
+    stub();
+    renderPage('/moderation?status=OPEN&overdue=true');
+    await screen.findByText('SAFETY_REPORT MESSAGE');
+
+    const toggle = screen.getByRole('button', { name: 'Filters (2)' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAttribute('aria-controls', 'moderation-filters');
+    const panel = document.getElementById('moderation-filters');
+    expect(panel).toHaveClass('filters', 'filters-collapsed');
+    // Rescan is a page action and must stay reachable while the panel is collapsed.
+    const rescan = screen.getByRole('button', { name: 'Rescan content' });
+    expect(rescan.closest('#moderation-filters')).toBeNull();
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(panel).not.toHaveClass('filters-collapsed');
+    await user.click(screen.getByRole('checkbox', { name: 'Alert' }));
+    await waitFor(() => expect(toggle).toHaveAccessibleName('Filters (3)'));
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAccessibleName('Filters (3)');
+    expect(panel).toHaveClass('filters-collapsed');
+  });
+
   it('hydrates multi-source filters from the URL', async () => {
     stub();
     renderPage(

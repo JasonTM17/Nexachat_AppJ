@@ -381,6 +381,9 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         // child fragments and share this store through requireParentFragment().
         scheduledViewModel = new ViewModelProvider(this).get(ScheduledMessagesViewModel.class);
         binding.loadingState.setLabel(getString(R.string.chat_loading_messages));
+        // Chat history fills with shimmer rows in the message area; in-chat search
+        // switches the shared view back to its spinner + search label (ChatSearchBinder).
+        binding.loadingState.setSkeletonEnabled(true);
         feedback = new ChatFeedback(this, binding);
         attachments = new ChatAttachmentActions(this, binding, viewModel, feedback,
                 contactsRepository, contactPicker, conversationId, bubbleMode, this::openInFullApp);
@@ -1341,10 +1344,13 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         }
         boolean hasMessages = !state.getMessages().isEmpty() || !state.getSending().isEmpty();
         boolean hasError = state.getError() != null;
+        boolean showLoading = ChatEmptyPolicy.showLoading(state.isLoading(), hasError, hasMessages);
         binding.emptyState.setVisibility(ChatEmptyPolicy.showEmpty(state.isLoading(), hasError, hasMessages)
                 ? View.VISIBLE : View.GONE);
-        binding.loadingState.setVisibility(ChatEmptyPolicy.showLoading(state.isLoading(), hasError, hasMessages)
-                ? View.VISIBLE : View.GONE);
+        if (showLoading) {
+            binding.loadingState.setSkeletonEnabled(true);
+        }
+        binding.loadingState.setVisibility(showLoading ? View.VISIBLE : View.GONE);
         binding.errorState.setVisibility(ChatEmptyPolicy.showError(hasError, hasMessages)
                 ? View.VISIBLE : View.GONE);
         if (ChatEmptyPolicy.showEmpty(state.isLoading(), hasError, hasMessages)) {

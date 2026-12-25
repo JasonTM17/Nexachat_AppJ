@@ -91,14 +91,25 @@ function fakeHeroSource(initial) {
   };
 }
 
+function fakeThemeToggle() {
+  const attrs = new Map();
+  return {
+    title: '',
+    setAttribute(name, value) { attrs.set(name, String(value)); },
+    getAttribute(name) { return attrs.has(name) ? attrs.get(name) : null; },
+  };
+}
+
 async function openLanding({ stored = [], hash = '', theme = 'light' } = {}) {
   const viImage = fakeHeroImage({ src: VI_HERO });
   const viSource = fakeHeroSource({ media: 'not all', srcset: '/assets/social-preview-vi-dark.webp' });
   const enImage = fakeHeroImage({ 'data-src': EN_HERO });
   const enSource = fakeHeroSource({ media: 'not all', 'data-srcset': '/assets/social-preview-en-dark.webp' });
+  const toggle = fakeThemeToggle();
   const panes = new Map([
     ['lang-vi', fakePane([viImage], [viSource])],
     ['lang-en', fakePane([enImage], [enSource])],
+    ['home-theme', toggle],
   ]);
   const listeners = new Map();
   const storage = new Map(stored);
@@ -137,6 +148,7 @@ async function openLanding({ stored = [], hash = '', theme = 'light' } = {}) {
     viSource,
     enImage,
     enSource,
+    toggle,
     storage,
     listeners,
     dataset: globalThis.document.documentElement.dataset,
@@ -205,4 +217,43 @@ test('switching the landing language hydrates the newly active hero once', async
   } finally {
     page.restore();
   }
+});
+
+test('landing theme toggle announces the next action and pressed state in the active language', async () => {
+  const vi = await openLanding({ theme: 'light' });
+  try {
+    assert.equal(vi.toggle.getAttribute('aria-label'), 'Chuyển sang giao diện tối');
+    assert.equal(vi.toggle.title, 'Chuyển sang giao diện tối');
+    assert.equal(vi.toggle.getAttribute('aria-pressed'), 'false');
+
+    globalThis.location.hash = '#lang-en';
+    vi.listeners.get('hashchange')?.();
+    assert.equal(vi.toggle.getAttribute('aria-label'), 'Switch to dark theme');
+    assert.equal(vi.toggle.title, 'Switch to dark theme');
+    assert.equal(vi.toggle.getAttribute('aria-pressed'), 'false');
+  } finally {
+    vi.restore();
+  }
+
+  const dark = await openLanding({ theme: 'dark', stored: [['nexachat-lang', 'en']] });
+  try {
+    assert.equal(dark.dataset.lang, 'en');
+    assert.equal(dark.toggle.getAttribute('aria-label'), 'Switch to light theme');
+    assert.equal(dark.toggle.title, 'Switch to light theme');
+    assert.equal(dark.toggle.getAttribute('aria-pressed'), 'true');
+
+    globalThis.location.hash = '#lang-vi';
+    dark.listeners.get('hashchange')?.();
+    assert.equal(dark.toggle.getAttribute('aria-label'), 'Chuyển sang giao diện sáng');
+    assert.equal(dark.toggle.getAttribute('aria-pressed'), 'true');
+  } finally {
+    dark.restore();
+  }
+});
+
+test('landing theme toggle ships a static accessible name before scripts run', () => {
+  const tag = INDEX_HTML.match(/<button[^>]*\bid="home-theme"[^>]*>/)?.[0] ?? '';
+  assert.match(tag, /\baria-label="Chuyển sang giao diện tối"/);
+  assert.match(tag, /\btitle="Chuyển sang giao diện tối"/);
+  assert.match(tag, /\baria-pressed="false"/);
 });

@@ -11,6 +11,16 @@
 </head>
 <body>
   <main class="card">
+    <div class="tools">
+      <div class="lang-switch" role="group" aria-label="Ngôn ngữ / Language">
+        <button id="offline-lang-vi" type="button" data-offline-lang="vi" lang="vi" aria-pressed="true">Tiếng Việt</button>
+        <button id="offline-lang-en" type="button" data-offline-lang="en" lang="en" aria-pressed="false">English</button>
+      </div>
+      <button id="offline-theme" class="theme-toggle" type="button" aria-pressed="false" aria-label="Chuyển sang giao diện sáng" title="Chuyển sang giao diện sáng">
+        <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 13a9 9 0 1 1-10-10A7.5 7.5 0 0 0 21 13Z"/></svg>
+      </button>
+    </div>
     <img src="assets/icon.svg" alt="" width="56" height="56">
     <h1 id="offline-heading" tabindex="-1" aria-describedby="offline-instruction">Chưa thể kết nối với NexaChat</h1>
     <p id="offline-instruction">Kiểm tra kết nối mạng rồi chọn Thử lại.</p>

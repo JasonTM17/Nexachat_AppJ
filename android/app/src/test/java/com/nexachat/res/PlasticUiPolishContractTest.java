@@ -138,7 +138,25 @@ public final class PlasticUiPolishContractTest {
         assertEquals("wrap_content", attr(reject, "layout_width"));
         assertEquals("", attr(approve, "layout_weight"));
         assertEquals("", attr(reject, "layout_weight"));
-        assertEquals("end", attr((Element) approve.getParentNode(), "gravity"));
+        Element actions = (Element) approve.getParentNode();
+        assertEquals("approve and reject share the action container", actions, reject.getParentNode());
+        assertEquals("androidx.constraintlayout.widget.ConstraintLayout", actions.getTagName());
+        Element flow = null;
+        NodeList actionFlows = actions.getElementsByTagName(
+                "androidx.constraintlayout.helper.widget.Flow");
+        for (int i = 0; i < actionFlows.getLength(); i++) {
+            Element candidate = (Element) actionFlows.item(i);
+            if ("approveButton,rejectButton".equals(
+                    candidate.getAttributeNS(APP_NS, "constraint_referenced_ids"))) {
+                flow = candidate;
+            }
+        }
+        assertNotNull("join request actions need a packed Flow so they wrap at 200% font", flow);
+        assertEquals("packed", flow.getAttributeNS(APP_NS, "flow_horizontalStyle"));
+        assertEquals("end", flow.getAttributeNS(APP_NS, "flow_horizontalAlign"));
+        assertEquals("chain", flow.getAttributeNS(APP_NS, "flow_wrapMode"));
+        assertEquals("@dimen/space_xs", flow.getAttributeNS(APP_NS, "flow_verticalGap"));
+        assertEquals("@dimen/space_xs", flow.getAttributeNS(APP_NS, "flow_horizontalGap"));
         assertEquals("?attr/textAppearanceTitleMedium",
                 attr(findById(request, "requestName"), "textAppearance"));
         assertEquals("@style/Widget.NexaChat.Button.Text", attr(reject, "style"));
