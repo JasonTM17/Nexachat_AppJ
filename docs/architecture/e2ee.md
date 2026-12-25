@@ -303,3 +303,7 @@ plaintext. Server logs mask `content` fields regardless.
 - No encrypted edits (`E2EE_EDIT_UNSUPPORTED`); delete/recall still works.
 - DIRECT conversations only; groups are rejected
   (`E2EE_UNSUPPORTED_CONVERSATION`, enforced by a DB CHECK).
+- Calls in an E2EE conversation require the separate Call E2EE v1 handshake
+  (ephemeral per-call P-256 keys, not the text-chat device keys); the server
+  rejects an unencrypted INVITE/ACCEPT there. See
+  [calls.md](calls.md#call-e2ee-v1) for modes, trust model, and fallbacks.

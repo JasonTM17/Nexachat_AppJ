@@ -1969,7 +1969,7 @@ answers with an `SDP` frame after `ACCEPT`.
 
 | Destination | Auth | Payload | Success | Errors |
 |---|---|---|---|---|
-| `SEND /app/calls/{conversationId}/signal` | Bearer STOMP session; conversation member for DIRECT 1:1 | JSON `CallSignal` — `{type, callId, sdp?, candidate?, mediaType?}` (`type`: `INVITE`, `ACCEPT`, `REJECT`, `CANCEL`, `END`, `SDP`, `ICE`; `mediaType`: `AUDIO`, `VIDEO`) | `204` implicit (no STOMP reply body); server events on `/user/queue/calls` | `/user/queue/errors` → `{code, clientMessageId?}` — see call codes below |
+| `SEND /app/calls/{conversationId}/signal` | Bearer STOMP session; conversation member for DIRECT 1:1 | JSON `CallSignal` — `{type, callId, sdp?, candidate?, mediaType?, e2ee?}` (`type`: `INVITE`, `ACCEPT`, `REJECT`, `CANCEL`, `END`, `SDP`, `ICE`; `mediaType`: `AUDIO`, `VIDEO`; `e2ee`: optional INVITE offer `{v:1, modes, pub, required}` or ACCEPT choice `{v:1, mode, pub}`) | `204` implicit (no STOMP reply body); server events on `/user/queue/calls` | `/user/queue/errors` → `{code, clientMessageId?}` — see call codes below |
 | `SUBSCRIBE /user/queue/calls` | Same session | — | Server push `CallEvent` JSON | Non-members are rejected by the STOMP interceptor before the controller (`NOT_MEMBER`) |
 
 `CallSignal` rules (enforced before the state machine runs):
@@ -1982,6 +1982,15 @@ answers with an `SDP` frame after `ACCEPT`.
 - `SDP` carries `sdp` only (`type` `offer` or `answer`, `description` ≤ 16 KiB UTF-8).
 - `ICE` carries `candidate` only (`candidate` ≤ 1 KiB UTF-8; `sdpMid` ≤ 256 chars; `sdpMLineIndex` ≥ 0 when set).
 - Other control frames (`ACCEPT`, `REJECT`, `CANCEL`, `END`) must not include SDP/ICE.
+- `e2ee` is optional and allowed only on `INVITE` and `ACCEPT`: INVITE requires
+  `v=1`, 1–4 unique `modes` from `web-v1`/`android-v1`, a canonical 65-byte
+  base64url P-256 `pub` (`0x04` prefix), and optional boolean `required`;
+  ACCEPT requires `v=1`, a `mode` offered on the INVITE, and `pub` (no
+  `modes`/`required`). In text-E2EE conversations the server forces
+  `required=true` and rejects an INVITE without `e2ee`; a required offer's
+  ACCEPT without matching `e2ee` fails `CALL_STATE_INVALID` while the call stays
+  `RINGING`. The normalized offer/choice is relayed in `payload.e2ee` of
+  `CALL_INVITE`/`CALL_ACCEPTED` (see [calls.md](calls.md#call-e2ee-v1)).
 
 Server `CallEvent` envelopes and terminal `reason` / `durationSeconds` fields are
 specified in [`docs/architecture/calls.md`](calls.md#stomp-frames).
@@ -2019,7 +2028,7 @@ reuse the shared names. All are returned as `WsErrorResponse.code` from
 | `NOT_MEMBER` | Missing STOMP principal or caller not in the DIRECT conversation |
 | `RATE_LIMITED` | Per-user call rate bucket exceeded |
 | `CALL_NOT_FOUND` | Unknown or expired `callId` |
-| `CALL_STATE_INVALID` | Frame incompatible with current call state (for example `SDP` while still ringing) |
+| `CALL_STATE_INVALID` | Frame incompatible with current call state (for example `SDP` while still ringing), or a required-E2EE call invited/answered without a matching `e2ee` handshake |
 
 Default rate limits (`RateLimitService`, per user per minute): **20** `INVITE`,
 **300** combined `SDP`+`ICE` (`call:invite:` / `call:media:` keys).

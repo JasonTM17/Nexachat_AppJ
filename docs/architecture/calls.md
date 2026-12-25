@@ -22,14 +22,15 @@ the signaling contract is unchanged apart from the media marker.
 
 `CALL_INVITE` also carries the caller's `callerDisplayName` and
 `callerAvatarUrl` (read through the user repository) and the conversation's
-authoritative `e2eeEnabled` flag. The server still rings E2EE conversations:
-Android may call there with unencrypted media by design, so the call gate is a
-web-client policy rather than a server refusal. A web session ignores an E2EE
-invite: it creates no incoming-call UI, does not accept, and sends no
-REJECT/END/CANCEL, so an Android session on the same account can still answer
-and the caller's ring continues until answer or timeout. The web client may
-show the existing informational Android-only notice. Older Android parsers
-ignore these additive fields.
+authoritative `e2eeEnabled` flag. Calls in text-E2EE conversations are now
+end-to-end encrypted at the media layer: the server requires an `e2ee` INVITE
+offer in an E2EE conversation and requires a matching `e2ee` ACCEPT before the
+call can become `ACTIVE` (see [Call E2EE v1](#call-e2ee-v1)). A client that
+cannot satisfy the handshake ignores the invite locally: it creates no
+incoming-call UI, does not accept, and sends no REJECT/END/CANCEL, so another
+session/device of the same account can still answer and the caller's ring
+continues until answer or timeout. Older parsers ignore the additive `e2ee`
+fields.
 
 The web client fetches the authenticated ICE configuration for every peer
 connection and fails the call closed when the request fails or returns no
@@ -38,6 +39,143 @@ either web endpoint ends the call and stops local tracks when no remote
 description or connected media path is established within 25 seconds. While a
 call is still ringing, the web callee fetches the stored INVITE offer before
 sending `ACCEPT`, because the server only serves that offer in `RINGING`.
+
+## Call E2EE v1
+
+Calls keep mandatory WebRTC DTLS-SRTP and add an application-layer, per-call
+encryption layer between the two endpoints. All key material is ephemeral and
+memory-only: nothing is persisted or registered.
+
+### Handshake and negotiation
+
+- Optional `e2ee` object on `INVITE` / `ACCEPT`:
+  - `INVITE`: `{ "v": 1, "modes": ["web-v1", "android-v1"], "pub": "<P-256>", "required": true|false }`
+  - `ACCEPT`: `{ "v": 1, "mode": "web-v1"|"android-v1", "pub": "<P-256>" }`
+  - `pub` is a base64url-no-padding 65-byte uncompressed P-256 point (`0x04 || X || Y`).
+- The server validates shape/key (allowed modes `web-v1`, `android-v1`), stores
+  the INVITE offer with the call, relays it in `payload.e2ee` of `CALL_INVITE`,
+  and requires an ACCEPT `mode` drawn from the offered `modes`. It relays the
+  chosen ACCEPT object in `payload.e2ee` of `CALL_ACCEPTED` to both sides.
+- In a text-E2EE conversation the server forces `required=true` and rejects an
+  INVITE without `e2ee`; an ACCEPT without a matching `e2ee` is rejected with
+  `CALL_STATE_INVALID` (the call stays `RINGING`). In normal conversations an
+  ACCEPT without `e2ee` is a transport-secure (DTLS-SRTP) fallback.
+- An `e2ee` field on `SDP`, `ICE`, `REJECT`, `CANCEL`, or `END` fails
+  `VALIDATION_FAILED`; invalid keys, versions, duplicate/unknown modes, or an
+  unoffered ACCEPT mode also fail `VALIDATION_FAILED`.
+- `web-v1` is used by Web Messenger 1:1 calls and every leg of the Web/WebView
+  group-call mesh; `android-v1` is used by Android native 1:1 calls. A Web ↔
+  Android native 1:1 call has no common frame format and runs transport-secure
+  only outside E2EE conversations (inside one it fails closed). Each client
+  shows an E2EE badge/SAS only when its own expected leg negotiated E2EE.
+- Rollout order: deploy the server first, then Web/Android clients. An older
+  server drops the unknown `e2ee` field, so updated E2EE clients fail closed in
+  E2EE conversations and fall back to transport security in normal ones.
+
+### Key schedule
+
+- Label `nexachat-call-e2ee-v1`; scope:
+  - 1:1: `1:1|<conversationId>|<callId>` with `a` = caller, `b` = callee.
+  - group leg: `group|<conversationId>|<lowerSessionId>|<higherSessionId>` with
+    `a` = lower session id, `b` = higher.
+- `transcript = label + "|" + mode + "|" + scope + "|a:" + pubA + "|b:" + pubB`
+- `okm = HKDF-SHA256(ikm = ECDH(priv, peerPub), salt = utf8(label), info = utf8(transcript + "|keys"), 64 bytes)`;
+  `keyAtoB = okm[0..32]`, `keyBtoA = okm[32..64]`. A sends with `keyAtoB` and
+  receives with `keyBtoA`; B the reverse.
+- SAS = uppercase hex of `HKDF-SHA256(ikm, salt, utf8(transcript + "|sas"), 4 bytes)`
+  formatted `XXXX-XXXX`; both sides display the same code.
+- The JS and Java implementations are pinned to the same cross-language ECDH/HKDF
+  vector (`F609-E467` / fixed keys) in `tools/site-tests/call-e2ee.test.mjs` and
+  the Android `CallE2ee` unit test.
+
+### `web-v1` encoded-frame format (Chrome/WebView Encoded Transform)
+
+- Sender and receiver transforms use `RTCRtpSender/Receiver.createEncodedStreams()`;
+  receivers are bound before `setRemoteDescription` because Chrome rejects later
+  attachment. Transceivers are restricted (`setCodecPreferences`) to VP8(+RTX)
+  video and Opus audio so the clear codec-header length is known; failure to
+  restrict fails the call closed.
+- Empty/DTX frames pass through unchanged. Other frames:
+  `prefix || 0x01 || nonce[12] || AES-256-GCM(key, nonce, body, aad)` where
+  `prefix` is the clear codec header (VP8 keyframe 10 bytes, VP8 delta 3 bytes,
+  Opus TOC 1 byte) kept in place for depacketization, `body` is the remaining
+  payload, and
+  `aad = utf8("nexachat-call-e2ee-frame-v1") || 0x00 || kind(1 audio, 2 video) || uint64be(timestamp) || prefixLen(1) || prefix`.
+- Nonce = 3 random bytes || kind marker (1 audio, 2 video) || 8-byte strictly
+  increasing frame counter, unique per sender transform and distinct between
+  audio/video senders sharing a leg key. Ciphertext/tag replaces the body; any malformed/truncated frame,
+  unknown version, AAD mismatch, or authentication failure is dropped, never
+  passed through. Prefix bytes are authenticated but not encrypted (they expose
+  codec framing metadata only, not media content).
+- Ciphers are per track and directional (`sendKey` / `receiveKey`).
+- Group call mesh: each session/rejoin generates one ephemeral identity; peers
+  exchange a symmetric `e2ee` hello as the first queued signal per peer and
+  derive pairwise keys once both public keys are present. New peers start with
+  locked ciphers (frames dropped in both directions) and unlock atomically; a
+  peer that sends no hello within 5 s falls back to transport-only for that leg
+  (for older clients) and never shows E2EE state. A valid hello that cannot be
+  derived fails closed (ciphers stay locked and the leg is marked failed rather
+  than downgraded). Legacy peers without the hello keep working. Before applying
+  a remote offer, any offer m-line kind without a local transceiver gets a
+  pre-bound receive-only receiver (Chrome-matched through a transient local
+  dummy track added then removed, with `addTransceiver('video', {direction:
+  'recvonly'})` as fallback) so an audio-only answerer can decrypt remote
+  video; any non-inactive receiving transceiver that still appears unbound is
+  dropped fail-closed and never attached to the tile. ICE restarts reuse the
+  leg keys/ciphers; a lease-recovery rejoin replaces the session id and
+  identity so fresh pairwise keys are derived. The room badge reads
+  `Mã hóa đầu cuối` only when every live peer leg is E2EE-active and falls back
+  to `Mã hóa vận chuyển` (or `Không thể mã hóa đầu cuối`) when any leg is
+  transport-only or failed.
+- 1:1 lifecycle: the caller includes an `e2ee` offer on `INVITE`; the callee
+  includes the selected `e2ee` on `ACCEPT`; the caller validates it on
+  `CALL_ACCEPTED`. Deriving keys before PeerConnection setup lets both sides
+  install transforms before any media flows. A required handshake failure ends
+  the call with `e2eeFailed` and sends `END`; malformed or mismatched ACCEPT is
+  never downgraded.
+
+### `android-v1` (native FrameCryptor)
+
+- Android native 1:1 calls use `org.webrtc.FrameCryptor` (AES-GCM, per-call key
+  provider, `android-v1` directional keys: `"local"` participant holds the send
+  key, `"remote"` the receive key) with the same key schedule. Every local RTP
+  sender and every receiving RTP receiver gets a cryptor before it can carry
+  media; key install or cryptor creation failure ends the call closed, and
+  frames arriving before a cryptor is ready are discarded. The key provider
+  uses a static, no-ratchet ring (`ratchetWindowSize=0`, failure tolerance 10):
+  a bad or missing key drops frames instead of rotating or desynchronizing the
+  per-call key. The bundled
+  `stream-webrtc-android` 1.3.10 build cannot combine
+  `CryptoOptions.setRequireFrameEncryption(true)` with FrameCryptor video
+  receive (the legacy buffered decryptor drops every frame; verified in the
+  emulator instrumented test), so the engine enforces fail-closed by always
+  attaching cryptors and failing the call on any setup error instead of relying
+  on that flag. No private keys or SAS values are logged; the SAS is shown only
+  in the call UI badge.
+
+### Trust model and limitations
+
+- **TOFU with visible SAS.** The authenticated signaling server relays ephemeral
+  public keys. Without an out-of-band identity binding, a malicious signaling
+  server could substitute its own keys on both sides; comparing the displayed SAS
+  over a trusted channel detects that substitution. This is not an independent
+  cryptographic audit or production certification.
+- The application layer protects media payloads from a compromised TURN relay or
+  a signaling server that only observes traffic; call metadata (participants,
+  timing, IP addresses, RTP headers) is not hidden.
+- Web ↔ Android native 1:1 calls cannot negotiate a common mode yet and are
+  transport-only outside E2EE conversations; in E2EE conversations they fail
+  closed. Group calls remain Web/WebView-only in this increment.
+- Group E2EE is pairwise per mesh leg (not a group sender-key scheme). A peer
+  leg that receives no hello within 5 s falls back to transport encryption for an
+  older client and is marked `Mã hóa vận chuyển`; a leg that accepted a valid
+  hello and then fails derivation stays locked/failed. An unbound receiving
+  transceiver that cannot be pre-bound is dropped rather than rendered in clear.
+  WebView 124/APK asset hosting is covered by packaging/allowlist contract tests
+  and a Chrome APK-CSP fixture, not by a real-device WebView E2EE browser run.
+- Android native E2EE depends on the bundled `stream-webrtc-android` native
+  FrameCryptor; the instrumented emulator test covers that integration, not every
+  device/ROM.
 
 Each terminal call writes one `SYSTEM` conversation message through the server's
 existing system-message path. Its `content` is the stable, non-localized value
@@ -115,17 +253,20 @@ Client frames are JSON sent to
   "callId": "<uuid>",
   "sdp": {"type": "offer|answer", "description": "..."},
   "candidate": {"sdpMid": "audio", "sdpMLineIndex": 0, "candidate": "..."},
-  "mediaType": "AUDIO|VIDEO"
+  "mediaType": "AUDIO|VIDEO",
+  "e2ee": {"v": 1, "modes": ["web-v1"], "pub": "<base64url 65-byte P-256>", "required": false}
 }
 ```
 
 Control frames carry only `type` and `callId`, plus `mediaType` on `INVITE`
-when the caller requests a video call (absent = audio). `INVITE` may also
-carry `sdp` — an `offer` validated like a relayed `SDP` frame — which the
-server stores for the push-wake fast path (`GET /calls/{callId}/offer`); the
-callee still answers with an `SDP` frame after `ACCEPT`. `SDP` carries `sdp`
-only; `ICE` carries `candidate` only. The caller generates the UUID on
-`INVITE` and reuses it for the rest of the call.
+when the caller requests a video call (absent = audio). `e2ee` is optional and
+allowed only on `INVITE` (offer with `modes`/`pub`/`required`) and `ACCEPT`
+(answer with `mode`/`pub`), as described under [Call E2EE v1](#call-e2ee-v1).
+`INVITE` may also carry `sdp` — an `offer` validated like a relayed `SDP`
+frame — which the server stores for the push-wake fast path
+(`GET /calls/{callId}/offer`); the callee still answers with an `SDP` frame
+after `ACCEPT`. `SDP` carries `sdp` only; `ICE` carries `candidate` only. The
+caller generates the UUID on `INVITE` and reuses it for the rest of the call.
 
 Server events are delivered to the authenticated participant's own
 `/user/queue/calls` subscription:
@@ -146,15 +287,18 @@ Server events are delivered to the authenticated participant's own
     "sdp": null,
     "candidate": null,
     "reason": "COMPLETED|REJECTED|CANCELLED|MISSED|BUSY|FAILED",
-    "durationSeconds": 0
+    "durationSeconds": 0,
+    "e2ee": null
   }
 }
 ```
 
 Fields that do not apply to an event are null/omitted according to the server's
 Jackson configuration. `e2eeEnabled`, `callerDisplayName`, and
-`callerAvatarUrl` are populated on `CALL_INVITE`; other events leave them
-null. End reasons and duration appear on terminal events.
+`callerAvatarUrl` are populated on `CALL_INVITE`; `payload.e2ee` carries the
+normalized INVITE offer on `CALL_INVITE` and the accepted `{v, mode, pub}` on
+`CALL_ACCEPTED` (omitted on other events). End reasons and duration appear on
+terminal events.
 Malformed frames and call failures use the existing
 `/user/queue/errors` envelope, correlated to the rejected signal —
 for example
@@ -273,11 +417,13 @@ negotiated by the Android client; signaling does not carry audio bytes.
   but cannot open the full-screen ringing UI from the background.
 - Presence privacy settings do not affect calling. A user who hides presence
   can still place and receive calls.
-- Web calls are not offered in E2EE conversations; a web session ignores an
-  E2EE `CALL_INVITE` without ringing, accepting, or sending a terminal signal,
-  and may show the Android-only notice. This leaves the ringing call available
-  to an Android session on the same account. The server does not block those
-  calls because Android E2EE calls use unencrypted media by design.
+- Calls in text-E2EE conversations require Call E2EE v1 and the server enforces
+  the handshake. A session without a compatible mode or runtime support ignores
+  the invite locally (no ring, no terminal signal) so another device of the same
+  account can still answer; older clients and Web ↔ Android native 1:1 pairs
+  cannot complete those calls until they share a mode. Normal conversations
+  fall back to transport-security only when ACCEPT omits `e2ee`. See
+  [Call E2EE v1](#call-e2ee-v1) for the trust model and per-mode limits.
 - The audio path has not been verified between two real devices: the live E2E
   and on-device verification exercised signaling, SDP/ICE relay, mute/speaker
   routing and teardown, but not an audio stream between two WebRTC endpoints.
@@ -287,6 +433,34 @@ negotiated by the Android client; signaling does not carry audio bytes.
 
 ## Verification
 
+- Call E2EE web: `node --test tools/site-tests/call-e2ee.test.mjs` (crypto,
+  offer/accept validation, fixed JS/Java vector, frame wire/AAD/tamper/drop
+  tests, codec restrictions) and `tools/site-tests/social-call.test.mjs`
+  (caller/callee handshake, badge/SAS, fallback, fail-closed paths).
+  `python tools/site-tests/call_e2ee_browser.py --channel chrome` runs two real
+  Chromium peers through a required-E2EE relay, asserts matching SAS, VP8+Opus
+  SDP, wire-frame version/ciphertext checks at the Encoded Transform boundary,
+  and decoded remote media; `social_call_browser.py` covers the legacy-peer
+  fallback.
+- Call E2EE group mesh: `group-call-e2ee.test.mjs` (handshake/hello-first,
+  locked ciphers, timeout fallback, invalid vs failing hello, rejoin rotation,
+  ICE restart reuse, codec prefs, audio-only pre-bind) and
+  `group-call-e2ee-browser.py` (3 real Chromium peers incl. an audio-only
+  APK-CSP answerer; pairwise SAS, encrypted wire frames, no plaintext leak,
+  decoded remote cameras; legacy fallback after ~5 s with audio resuming only
+  after passthrough). `group-call-browser.py` keeps the existing 3-peer layout,
+  audio-panel, camera/mute/exit and responsive grid matrix passing with E2EE
+  active.
+- Call E2EE server: `CallE2eeSignalingTest`, `CallRegistryTest`,
+  `CallServiceTest`, `CallControllerTest` cover offer/accept relay, required
+  enforcement, malformed frames, and cleanup.
+- Call E2EE Android: JVM `CallE2eeTest` (including the pinned JS/Java
+  `web-v1` vector `F609-E467`), `CallManagerE2eeTest`, `CallFrameCodecTest`,
+  `CallSessionTest`, badge/UI contract tests, and
+  `WebRtcPeerConfigurationTest`; emulator `FrameCryptorNativeInstrumentedTest`
+  (10 cases: two-way/one-way frame decode, wrong/missing send/receive key drops
+  every frame, static no-ratchet key recovery) and
+  `CallE2eeBadgeInstrumentedTest` (large-text badge layouts).
 - `python tools/e2e/calls/call_e2e.py` passes against a live server: invite →
   accept → SDP/ICE relay → end, busy, reject, cancel, and the production 45 s
   ring timeout. The run asserts the timeout is not early and that the caller

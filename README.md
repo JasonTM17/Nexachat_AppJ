@@ -73,6 +73,7 @@ integrations (both off by default).
 **Calls**
 
 - 1-to-1 WebRTC voice and video calls, STOMP signaling, localized call log, FCM call invites
+- End-to-end encrypted calls (Call E2EE v1): ephemeral per-call P-256 ECDH, AES-256-GCM frame encryption, short authentication string; Web 1:1, Web/WebView group mesh, and Android native 1:1 (FrameCryptor) - [docs](docs/architecture/calls.md#call-e2ee-v1)
 
 **Social feed, 24h notes, short videos & streaks**
 
@@ -91,6 +92,7 @@ integrations (both off by default).
 - JWT access tokens + rotating refresh tokens with replay detection; BCrypt (cost 10; legacy cost-12 hashes rehash on successful sign-in)
 - Email-OTP recovery and self-service account deletion, in-app and on the web
 - Optional per-conversation E2EE for direct chats (X25519 + AES-256-GCM; v1 preview, rollout-gated)
+- Calls in E2EE conversations require the server-enforced Call E2EE v1 handshake; normal calls upgrade automatically when both ends support it and show a verification code
 
 **AI (consent-gated)**
 

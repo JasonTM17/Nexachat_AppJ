@@ -73,6 +73,7 @@ và nhà cung cấp AI tùy chọn (mặc định đều tắt).
 **Cuộc gọi**
 
 - Gọi thoại và gọi video 1-1 bằng WebRTC, báo hiệu qua STOMP, nhật ký cuộc gọi đã bản địa hóa, mời gọi qua FCM
+- Mã hóa đầu cuối cho cuộc gọi (Call E2EE v1): khóa P-256 tạm thời theo cuộc gọi, AES-256-GCM trên từng khung media, mã xác minh SAS; Web 1-1, nhóm Web/WebView và Android 1-1 (FrameCryptor) — [tài liệu](docs/architecture/calls.md#call-e2ee-v1)
 
 **Bảng tin Social, ghi chú 24h, video ngắn & chuỗi ngày**
 
@@ -91,6 +92,7 @@ và nhà cung cấp AI tùy chọn (mặc định đều tắt).
 - Access token JWT + refresh token xoay vòng có phát hiện dùng lại; BCrypt (cost 10; hash cost 12 cũ tự nâng cấp khi đăng nhập thành công)
 - Khôi phục bằng OTP qua email và tự xóa tài khoản, trong ứng dụng lẫn trên web
 - E2EE tùy chọn theo hội thoại cho chat 1-1 (X25519 + AES-256-GCM; bản xem trước v1, có cổng rollout)
+- Cuộc gọi trong hội thoại đã bật E2EE bắt buộc bắt tay Call E2EE v1 ở phía máy chủ; cuộc gọi thường tự động nâng cấp khi hai đầu hỗ trợ và hiển thị mã xác minh để đối chiếu
 
 **AI (cần sự đồng ý)**
 
