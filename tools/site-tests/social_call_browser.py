@@ -46,7 +46,11 @@ class CallRelay:
                     "fromUserId": f"u-{sender}",
                     "callerDisplayName": "Minh Anh" if sender == "a" else "Bao Nam",
                     "e2eeEnabled": False,
-                    "payload": {"callId": call_id, "mediaType": sig.get("mediaType", "AUDIO")},
+                    "payload": {
+                        "callId": call_id,
+                        "mediaType": sig.get("mediaType", "AUDIO"),
+                        "e2ee": sig.get("e2ee"),
+                    },
                 })
         elif kind == "ACCEPT":
             # Server broadcasts CALL_ACCEPTED to BOTH caller and callee (all tabs/devices).
@@ -56,7 +60,7 @@ class CallRelay:
                     "callId": call_id,
                     "conversationId": conv_id,
                     "fromUserId": f"u-{sender}",
-                    "payload": {"callId": call_id},
+                    "payload": {"callId": call_id, "e2ee": sig.get("e2ee")},
                 })
         elif kind == "SDP":
             sdp = sig.get("sdp")
@@ -382,7 +386,9 @@ def run_suite(channel=None, executable=None):
 
             # 2) Simulated Android separate-stream interop (P0-1 regression!)
             relay.reset()
-            page_a.evaluate("window.__pcs = []; window.__localStreams = [];")
+            # The raw Android peer below drains actor "a" itself; stop the web
+            # controller's poll loop so it cannot consume CALL_SDP/CALL_ICE first.
+            page_a.evaluate("clearInterval(window.__pollId); window.__pcs = []; window.__localStreams = [];")
             page_b.evaluate("window.__pcs = []; window.__localStreams = [];")
             page_a.evaluate("""async () => {
               const ac = new AudioContext();
@@ -418,17 +424,27 @@ def run_suite(channel=None, executable=None):
               const offer = await window.__androidPc.createOffer();
               await window.__androidPc.setLocalDescription(offer);
               window.__relaySend('conv-dm-1', { type: 'SDP', callId: 'android-sep-1', sdp: { type: 'offer', description: offer.sdp } });
-              const timer = setInterval(async () => {
+              let remoteSet = false;
+              const pendingIce = [];
+              const drainAndroidSignals = async () => {
                 const evs = await window.__relayDrain();
                 for (const ev of evs) {
-                  if (ev.eventType === 'CALL_SDP' && ev.payload?.sdp?.type === 'answer') {
+                  if (ev.callId !== 'android-sep-1') continue;
+                  if (ev.eventType === 'CALL_SDP' && ev.payload?.sdp?.type === 'answer' && !remoteSet) {
+                    remoteSet = true;
                     await window.__androidPc.setRemoteDescription({ type: 'answer', sdp: ev.payload.sdp.description });
-                    clearInterval(timer);
+                    for (const candidate of pendingIce.splice(0)) {
+                      await window.__androidPc.addIceCandidate(candidate).catch(() => {});
+                    }
                   } else if (ev.eventType === 'CALL_ICE' && ev.payload?.candidate) {
-                    await window.__androidPc.addIceCandidate(ev.payload.candidate).catch(() => {});
+                    if (remoteSet) await window.__androidPc.addIceCandidate(ev.payload.candidate).catch(() => {});
+                    else pendingIce.push(ev.payload.candidate);
                   }
                 }
-              }, 40);
+              };
+              // Keep draining after the answer: candidates may arrive both before
+              // and after the SDP answer, and pre-answer candidates must be buffered.
+              window.__androidDrain = setInterval(() => { void drainAndroidSignals(); }, 40);
             }""")
             wait_for(page_b, "window.__pcs[0]?.connectionState === 'connected'", label="b android connected")
             wait_for(page_b, """() => {
@@ -441,7 +457,7 @@ def run_suite(channel=None, executable=None):
                 && rv.videoWidth > 0;
             }""", label="b keeps BOTH audio and video from Android separate streams")
             page_b.evaluate("window.__call.hangup('endedStatus')")
-            page_a.evaluate("window.__androidPc.close()")
+            page_a.evaluate("clearInterval(window.__androidDrain); window.__androidPc.close()")
             print("PASS P0-1 simulated Android separate-stream audio+video interop", flush=True)
 
             assert not errs, f"Page errors: {errs}"

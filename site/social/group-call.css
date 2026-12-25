@@ -57,6 +57,43 @@
   text-overflow: clip;
   white-space: normal;
 }
+/* Honest per-call E2EE state; hidden until a remote peer exists. `order: 1`
+   keeps it directly under the status line even though it is appended last so
+   existing dialog child indices stay stable. */
+.gc-room .gc-e2ee {
+  order: 1;
+  flex: 0 0 auto;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: calc(100% - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  margin: 0 0 6px;
+  padding: 3px 10px;
+  border: 1px solid #ffffff1f;
+  border-radius: 999px;
+  background: #171822cc;
+  color: #c9c7d8;
+  font-size: .74em;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gc-e2ee svg {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.gc-e2ee-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.gc-room .gc-e2ee[data-state="active"] { border-color: #a5e9ce55; background: #14322bcc; color: #a5e9ce; }
+.gc-room .gc-e2ee[data-state="transport"] { border-color: #f3d19c44; color: #f3d19c; }
+.gc-room .gc-e2ee[data-state="failed"] { border-color: #ffb4c055; color: #ffb4c0; }
 .gc-room .gc-fallback {
   position: absolute;
   z-index: 6;
@@ -368,6 +405,7 @@
 @media (orientation: landscape) and (max-height: 480px) {
   .gc-room .gc-heading { padding-top: 5px; font-size: .98em; }
   .gc-room .gc-status { margin: 1px 0 4px; font-size: .8em; }
+  .gc-room .gc-e2ee { margin-bottom: 3px; padding: 2px 8px; font-size: .68em; }
   .gc-grid { padding-bottom: 4px; }
   .gc-controls { padding-top: 3px; padding-bottom: 6px; }
   .gc-room .gc-control { min-height: 46px; display: flex; align-items: center; justify-content: center; gap: 6px; }

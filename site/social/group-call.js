@@ -1,4 +1,16 @@
 // Shared by Social and the bundled, origin-locked Android call screen.
+import {
+  attachCallE2eeStream,
+  buildCallE2eeOffer,
+  createCallE2eeIdentity,
+  createLockedCallFrameCipher,
+  deriveCallE2eeKeys,
+  groupCallE2eeScope,
+  isCallE2eeSupported,
+  parseCallE2eeOffer,
+  preferCallE2eeCodecs,
+} from './call-e2ee.js';
+
 const labels = {
   vi: {
     lostCamera: 'Camera đã dừng',
@@ -24,6 +36,8 @@ const labels = {
     gainUnsupported: 'Trình duyệt này không hỗ trợ chỉnh âm lượng micro.',
     audioSwitchFailed: 'Không chuyển được thiết bị âm thanh. Đã giữ thiết bị cũ.',
     audioApplyFailed: 'Không áp dụng được thiết lập âm thanh.',
+    e2eeActive: 'Mã hóa đầu cuối', e2eePending: 'Đang mã hóa…',
+    e2eeTransport: 'Mã hóa vận chuyển', e2eeFailed: 'Không thể mã hóa đầu cuối',
   },
   en: {
     lostCamera: 'Camera stopped',
@@ -49,6 +63,8 @@ const labels = {
     gainUnsupported: 'This browser does not support microphone volume.',
     audioSwitchFailed: 'Could not switch audio device. Kept the previous one.',
     audioApplyFailed: 'Could not apply audio settings.',
+    e2eeActive: 'End-to-end encrypted', e2eePending: 'Encrypting…',
+    e2eeTransport: 'Transport encryption', e2eeFailed: 'Could not encrypt end-to-end',
   },
 };
 
@@ -57,6 +73,7 @@ const icons = {
   camera: 'M4 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM16 10l6-4v12l-6-4',
   leave: 'M2 15Q0 12 4 10C8 7 16 7 20 10Q24 12 22 15L18 17Q16 17 16 15V13Q12 11 8 13V15Q8 17 6 17Z',
   audio: 'M4 14v-2a8 8 0 0 1 16 0v2M4 14H3a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1h2v-5H4ZM20 14h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-2v-5h1Z',
+  lock: 'M7 10V7a5 5 0 0 1 10 0v3M6 10h12v9H6z',
 };
 
 const AUDIO_PREFS_KEY = 'nexachat.groupCall.audio.v1';
@@ -227,6 +244,9 @@ const REJOIN_MAX_ATTEMPTS = 8;
 const REJOIN_BACKOFF_BASE_MS = 1000;
 const REJOIN_BACKOFF_MAX_MS = 5000;
 const REJOIN_RESUME_COOLDOWN_MS = 1000;
+// Older group-call clients ignore the E2EE hello and never send one back; a
+// new peer locks media for at most this long before falling back to DTLS-SRTP.
+export const GROUP_CALL_E2EE_HELLO_TIMEOUT_MS = 5000;
 
 function makeRoom(doc, text, video, groupName) {
   function element(tag, name, content = '') {
@@ -272,6 +292,21 @@ function makeRoom(doc, text, video, groupName) {
   fallback.setAttribute('role', 'status');
   fallback.setAttribute('aria-live', 'polite');
   fallback.hidden = true;
+
+  // Appended last so existing dialog child indices stay stable; CSS `order`
+  // places it under the status line. Hidden until at least one peer exists.
+  const e2ee = element('p', 'e2ee', '');
+  e2ee.hidden = true;
+  e2ee.setAttribute('role', 'status');
+  e2ee.setAttribute('aria-live', 'polite');
+  const e2eeIcon = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  e2eeIcon.setAttribute('viewBox', '0 0 24 24');
+  e2eeIcon.setAttribute('aria-hidden', 'true');
+  const e2eePath = doc.createElementNS(e2eeIcon.namespaceURI, 'path');
+  e2eePath.setAttribute('d', icons.lock);
+  e2eeIcon.append(e2eePath);
+  const e2eeText = element('span', 'e2ee-text', '');
+  e2ee.append(e2eeIcon, e2eeText);
 
   const audioPanel = element('aside', 'audio');
   audioPanel.id = 'gc-audio-panel';
@@ -368,7 +403,7 @@ function makeRoom(doc, text, video, groupName) {
   audioFoot.append(audioReset, audioStatus);
   audioPanel.append(audioHead, micField, micLevel, toggles, speakerField, speakerLevel, audioFoot);
 
-  dialog.append(title, status, grid, controls, fallback, audioPanel);
+  dialog.append(title, status, grid, controls, fallback, audioPanel, e2ee);
   const previousFocus = doc.activeElement;
   doc.body.append(dialog);
   dialog.showModal();
@@ -415,6 +450,12 @@ function makeRoom(doc, text, video, groupName) {
     return {
       player,
       notice,
+      e2ee(state = '', sas = '') {
+        if (state) panel.dataset.e2ee = state;
+        else delete panel.dataset.e2ee;
+        if (sas) panel.dataset.e2eeSas = sas;
+        else delete panel.dataset.e2eeSas;
+      },
       showCamera(visible) { cameraActive = visible; refresh(); },
       stream(stream) {
         if (player.srcObject !== stream) player.srcObject = stream;
@@ -432,7 +473,7 @@ function makeRoom(doc, text, video, groupName) {
     };
   }
   return {
-    dialog, grid, status, mic, camera, audio, leave, tile, fallback, audioPanel, previousFocus,
+    dialog, grid, status, mic, camera, audio, leave, tile, fallback, audioPanel, e2ee, e2eeText, previousFocus,
     audioUi: {
       close: audioClose, micSelect, devicesHint, micGain, micGainOutput,
       noiseToggle, echoToggle, autoGainToggle, processingHint, speakerField, speakerSelect,
@@ -550,7 +591,7 @@ function normalizeIceServers(raw) {
 
 // Each member owns a single connection to each other member. Compare opaque
 // session ids, not user names, so both ends select exactly one offerer.
-export function startGroupCall({ conversationId, video, client, doc, win, lang, groupName, onClose, onEnded }) {
+export function startGroupCall({ conversationId, video, client, doc, win, lang, groupName, onClose, onEnded, e2eeHelloTimeoutMs }) {
   const t = labels[lang] || labels.en;
   const ui = makeRoom(doc, t, video, groupName);
   const peers = new Map();
@@ -575,6 +616,11 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
   let gainBusy = false, gainDirty = false, audioQueue = Promise.resolve(), processingRequestId = 0;
   let pendingResetAudio = false, deviceListenerBound = false;
   let speakerBusy = false, speakerRequestId = 0, deviceRefreshSeq = 0;
+  const helloTimeoutMs = Number.isFinite(e2eeHelloTimeoutMs) && e2eeHelloTimeoutMs > 0
+    ? e2eeHelloTimeoutMs : GROUP_CALL_E2EE_HELLO_TIMEOUT_MS;
+  const e2eeSource = () => (win?.crypto?.subtle ? win : globalThis);
+  const e2eeSupported = isCallE2eeSupported(win);
+  let e2eeIdentity = null;
 
   function runAudioTask(task) {
     const run = audioQueue.then(task, task);
@@ -620,6 +666,246 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     });
   }
 
+  async function ensureE2eeIdentity() {
+    e2eeIdentity = null;
+    if (!e2eeSupported) return null;
+    try {
+      const identity = await createCallE2eeIdentity(e2eeSource());
+      if (ended || closed) return null;
+      e2eeIdentity = identity;
+    } catch {
+      e2eeIdentity = null;
+    }
+    return e2eeIdentity;
+  }
+
+  // Aggregate honest E2EE state: one transport-only or failed leg must never be
+  // hidden behind an "encrypted" badge; pending hides until every leg resolves.
+  function e2eeSummary() {
+    let total = 0, active = 0, pending = 0, legacy = 0, fallback = 0, failed = 0;
+    for (const peer of peers.values()) {
+      total += 1;
+      const e = peer.e2ee;
+      if (!e) { legacy += 1; continue; }
+      if (e.state === 'active') active += 1;
+      else if (e.state === 'pending') pending += 1;
+      else if (e.state === 'fallback') fallback += 1;
+      else if (e.state === 'failed') failed += 1;
+    }
+    if (!total) return { state: 'none', text: '' };
+    if (failed) return { state: 'failed', text: t.e2eeFailed };
+    if (fallback || legacy) return { state: 'transport', text: t.e2eeTransport };
+    if (pending) return { state: 'pending', text: t.e2eePending };
+    if (active === total) return { state: 'active', text: t.e2eeActive };
+    return { state: 'none', text: '' };
+  }
+
+  function updateE2eeUi() {
+    const summary = e2eeSummary();
+    ui.dialog.dataset.e2ee = summary.state;
+    ui.e2ee.dataset.state = summary.state;
+    ui.e2ee.hidden = summary.state === 'none';
+    if (ui.e2eeText.textContent !== summary.text) ui.e2eeText.textContent = summary.text;
+  }
+
+  function trackPeerCipher(peer, cipher) {
+    const e = peer.e2ee;
+    e.ciphers.push(cipher);
+    if (e.state === 'active' && e.keys) cipher.unlock(e.keys);
+    else if (e.state === 'fallback') cipher.fallback();
+    return cipher;
+  }
+
+  function failPeerE2ee(peer) {
+    const e = peer?.e2ee;
+    if (!e || e.state === 'failed' || e.state === 'fallback') return;
+    if (e.timer !== null) {
+      cancelTimer(e.timer);
+      e.timer = null;
+    }
+    e.state = 'failed';
+    for (const cipher of e.ciphers) {
+      try { cipher.lock(); } catch { /* ignore */ }
+    }
+    peer.tile.e2ee('failed');
+    updateE2eeUi();
+  }
+
+  function fallbackPeerE2ee(peer) {
+    const e = peer?.e2ee;
+    if (!e || e.state !== 'pending') return;
+    if (e.timer !== null) {
+      cancelTimer(e.timer);
+      e.timer = null;
+    }
+    e.state = 'fallback';
+    for (const cipher of e.ciphers) {
+      try { cipher.fallback(); } catch { /* ignore */ }
+    }
+    peer.tile.e2ee('fallback');
+    updateE2eeUi();
+  }
+
+  function sendE2eeHello(peer) {
+    const e = peer?.e2ee;
+    if (!e || e.state !== 'pending' || e.helloQueued) return;
+    e.helloQueued = true;
+    e.timer = schedule(() => {
+      e.timer = null;
+      if (!activePeer(peer) || peer.e2ee !== e || e.state !== 'pending') return;
+      fallbackPeerE2ee(peer);
+    }, helloTimeoutMs);
+    enqueue(peer, { kind: 'e2ee', payload: { e2ee: e.offer } });
+  }
+
+  function bindPeerReceivers(peer) {
+    const e = peer.e2ee;
+    const { pc } = peer;
+    if (!e) return;
+    if (typeof pc.getTransceivers !== 'function') throw new Error('Transceivers unavailable');
+    for (const transceiver of pc.getTransceivers() || []) {
+      const receiver = transceiver?.receiver;
+      if (!receiver || e.receiverSet.has(receiver)) continue;
+      const kind = receiver.track?.kind || transceiver.sender?.track?.kind || 'audio';
+      const cipher = createLockedCallFrameCipher(kind, {
+        source: e2eeSource(),
+        onError: () => { e.errors += 1; },
+      });
+      // Receivers must be bound before setRemoteDescription: Chrome rejects
+      // createEncodedStreams() once the remote description has been applied.
+      attachCallE2eeStream(win, receiver, cipher, 'decrypt');
+      e.receiverSet.add(receiver);
+      trackPeerCipher(peer, cipher);
+    }
+  }
+
+  function attachPeerSender(peer, sender, kind) {
+    const e = peer?.e2ee;
+    if (!e || !sender) return;
+    const cipher = createLockedCallFrameCipher(kind, {
+      source: e2eeSource(),
+      onError: () => { e.errors += 1; },
+    });
+    attachCallE2eeStream(win, sender, cipher, 'encrypt');
+    trackPeerCipher(peer, cipher);
+  }
+
+  function setupPeerE2ee(peer) {
+    const e = peer?.e2ee;
+    if (!e || e.state !== 'pending') return;
+    try {
+      bindPeerReceivers(peer);
+      preferCallE2eeCodecs(peer.pc, win);
+    } catch {
+      // No safe encoded transform or required codec: keep the call alive on
+      // transport security and never send a hello this leg cannot honor.
+      fallbackPeerE2ee(peer);
+      return;
+    }
+    sendE2eeHello(peer);
+  }
+
+  // Chrome ignores transceivers created by addTransceiver() when an answerer
+  // applies a remote offer: it creates a fresh receiver during SRD instead,
+  // too late for createEncodedStreams(). A transceiver created by addTrack()
+  // IS matched with the remote m-line, and removeTrack() turns it recvonly,
+  // so announce the missing video kind with a throwaway 2x2 canvas track.
+  function addAnswererRecvonlyTransceiver(pc, kind) {
+    if (kind === 'video') {
+      let track = null;
+      try {
+        const canvas = doc.createElement('canvas');
+        canvas.width = 2;
+        canvas.height = 2;
+        if (typeof canvas.captureStream === 'function') {
+          track = canvas.captureStream(0).getVideoTracks?.()[0] || null;
+          if (track) {
+            const stream = typeof win.MediaStream === 'function' ? new win.MediaStream([track]) : undefined;
+            const sender = stream ? pc.addTrack(track, stream) : pc.addTrack(track);
+            if (sender) {
+              pc.removeTrack(sender);
+              return;
+            }
+          }
+        }
+      } catch {
+        // Fall through to the plain recvonly transceiver below.
+      } finally {
+        try { track?.stop?.(); } catch { /* ignore */ }
+      }
+    }
+    if (typeof pc.addTransceiver !== 'function') throw new Error('Transceiver unavailable');
+    pc.addTransceiver(kind, { direction: 'recvonly' });
+  }
+
+  // Remote offer m-lines for a kind we did not add (an audio-only answerer
+  // receiving video) would create receivers during SRD, too late to encrypt.
+  // Add a matched recvonly transceiver and bind its receiver before SRD.
+  function prepareRemoteOfferE2ee(peer, description) {
+    const e = peer.e2ee;
+    if (!e || e.state === 'fallback' || e.state === 'failed') return;
+    const { pc } = peer;
+    const sdp = typeof description?.sdp === 'string' ? description.sdp : '';
+    const have = new Set();
+    for (const transceiver of (typeof pc.getTransceivers === 'function' ? pc.getTransceivers() || [] : [])) {
+      const kind = transceiver?.receiver?.track?.kind || transceiver?.sender?.track?.kind;
+      if (kind) have.add(kind);
+    }
+    let added = false;
+    for (const match of sdp.matchAll(/^m=(audio|video)\b/gm)) {
+      const kind = match[1];
+      if (have.has(kind)) continue;
+      have.add(kind);
+      addAnswererRecvonlyTransceiver(pc, kind);
+      added = true;
+    }
+    if (added) bindPeerReceivers(peer);
+    preferCallE2eeCodecs(pc, win);
+  }
+
+  function handlePeerE2eeHello(peer, raw) {
+    const e = peer?.e2ee;
+    if (!e || e.state !== 'pending' || e.remotePub) return;
+    const offer = parseCallE2eeOffer(raw);
+    if (!offer || !offer.modes.includes('web-v1')) return;
+    const identity = e2eeIdentity;
+    if (!identity) return;
+    // A valid hello commits this leg to E2EE: a later failure locks media
+    // instead of ever falling back to plaintext.
+    e.remotePub = offer.pub;
+    e.remoteHello = offer;
+    if (e.timer !== null) {
+      cancelTimer(e.timer);
+      e.timer = null;
+    }
+    const session = sessionId;
+    const localRole = peer.offerer ? 'a' : 'b';
+    const scope = groupCallE2eeScope(conversationId, session, peer.id);
+    Promise.resolve().then(() => deriveCallE2eeKeys({
+      source: e2eeSource(),
+      privateKey: identity.privateKey,
+      localPub: identity.pub,
+      peerPub: offer.pub,
+      localRole,
+      mode: 'web-v1',
+      scope,
+    })).then(keys => {
+      if (!activePeer(peer) || peer.e2ee !== e || e.state !== 'pending'
+          || e.remotePub !== offer.pub || sessionId !== session) return;
+      e.keys = { sendKey: keys.sendKey, receiveKey: keys.receiveKey };
+      e.sas = keys.sas;
+      e.state = 'active';
+      for (const cipher of e.ciphers) {
+        try { cipher.unlock(e.keys); } catch { /* a cipher that cannot unlock stays locked */ }
+      }
+      peer.tile.e2ee('active', keys.sas);
+      updateE2eeUi();
+    }, () => {
+      if (!activePeer(peer) || peer.e2ee !== e || e.state !== 'pending' || sessionId !== session) return;
+      failPeerE2ee(peer);
+    });
+  }
+
   function removePeer(id) {
     const peer = peers.get(id);
     if (!peer) return;
@@ -631,11 +917,21 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     cancelTimer(peer.pendingOffer?.timer);
     peer.candidateTimer = peer.cooldownTimer = peer.pendingOffer = null;
     peer.disconnectTimer = peer.restartTimer = null;
+    if (peer.e2ee) {
+      cancelTimer(peer.e2ee.timer);
+      peer.e2ee.timer = null;
+      for (const cipher of peer.e2ee.ciphers) {
+        try { cipher.lock(); } catch { /* ignore */ }
+      }
+      peer.e2ee.ciphers.length = 0;
+      peer.e2ee = null;
+    }
     peer.queue.length = 0;
     peer.current = null;
     peer.pc.close();
     peer.tile.remove();
     syncGridCount();
+    updateE2eeUi();
   }
   function notifyEnded() {
     try { onEnded?.(); } catch { /* ignore */ }
@@ -656,6 +952,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     pollKick = false;
     detachResumeListeners();
     for (const id of [...peers.keys()]) removePeer(id);
+    e2eeIdentity = null;
     disposeAudio();
     self.remove();
     const sid = sessionId;
@@ -698,6 +995,8 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     ui.dialog.classList.add('gc-failed');
     ui.status.textContent = reason;
     ui.grid.hidden = ui.mic.hidden = ui.camera.hidden = ui.fallback.hidden = ui.audio.hidden = true;
+    ui.e2ee.hidden = true;
+    ui.dialog.dataset.e2ee = 'none';
     ui.audioPanel.hidden = true;
     ui.leave.lastElementChild.textContent = t.close;
     ui.leave.focus();
@@ -1006,8 +1305,23 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
       disconnectTimer: null, restartTimer: null, restartAttempts: 0,
       pendingOffer: null, offerSeq: 0, lastRemoteOfferSeq: 0,
       iceTimedOut: false, offering: false, closed: false,
+      e2ee: null,
     };
+    if (e2eeIdentity && e2eeSupported) {
+      try {
+        peer.e2ee = {
+          state: 'pending',
+          offer: buildCallE2eeOffer(e2eeIdentity, { modes: ['web-v1'], required: false }),
+          remotePub: '', remoteHello: null, timer: null, helloQueued: false,
+          keys: null, sas: '', ciphers: [], receiverSet: new Set(),
+          decryptFailures: 0, errors: 0, droppedTracks: 0,
+        };
+      } catch {
+        peer.e2ee = null;
+      }
+    }
     peers.set(id, peer);
+    tile.e2ee(peer.e2ee ? 'pending' : 'off');
     syncGridCount();
     const active = () => activePeer(peer);
     function registerPendingOffer(seq, restart, attempt) {
@@ -1145,6 +1459,16 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     };
     pc.ontrack = event => {
       if (!active()) return;
+      const e = peer.e2ee;
+      if (e && e.state !== 'fallback' && event.receiver && !e.receiverSet.has(event.receiver)) {
+        const inactive = event.transceiver?.currentDirection === 'inactive';
+        if (!inactive) {
+          // A receiving transceiver appeared without a decrypt transform while
+          // this leg is E2EE-locked: fail closed, never hand plaintext to a tile.
+          e.droppedTracks += 1;
+          return;
+        }
+      }
       stream.addTrack(event.track);
       tile.stream(stream);
     };
@@ -1192,13 +1516,26 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
         attemptIceRecovery();
       }
     };
+    let e2eeSendersReady = Boolean(peer.e2ee);
     for (const track of local.getTracks()) {
       if (track.kind === 'video') tuneVideoTrack(track);
       const sender = pc.addTrack(track, local);
       if (track.kind === 'video') tuneVideoSender(sender);
+      if (e2eeSendersReady) {
+        try { attachPeerSender(peer, sender, track.kind); }
+        catch { e2eeSendersReady = false; }
+      }
     }
     // An audio-only initiator still needs a video m-line for a video answer.
     if (!effectiveVideo && member.video && offerer) pc.addTransceiver('video', { direction: 'recvonly' });
+    if (peer.e2ee) {
+      if (e2eeSendersReady) {
+        setupPeerE2ee(peer);
+      } else {
+        fallbackPeerE2ee(peer);
+      }
+    }
+    updateE2eeUi();
     if (offerer) void offer(false).catch(() => { if (active()) tile.notice.textContent = t.failed; });
     sendFlags(peer, true);
     return peer;
@@ -1222,6 +1559,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     const message = JSON.parse(payload);
     if (!message || typeof message !== 'object') return;
     const { pc } = peer;
+    if (message.e2ee !== undefined) handlePeerE2eeHello(peer, message.e2ee);
     const addCandidate = async candidate => {
       if (!pc.remoteDescription) {
         if (peer.pending.length < CANDIDATE_LIMIT) peer.pending.push(candidate);
@@ -1258,6 +1596,11 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
       } else {
         const offerSeq = Number.isInteger(message.offerSeq) ? message.offerSeq : null;
         if (offerSeq !== null && offerSeq <= peer.lastRemoteOfferSeq) return;
+        try {
+          prepareRemoteOfferE2ee(peer, message.description);
+        } catch {
+          failPeerE2ee(peer);
+        }
         try {
           await pc.setRemoteDescription(message.description);
         } catch {
@@ -1557,6 +1900,11 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     cursor = 0;
     failures = 0;
     stablePolls = 0;
+    // A recovered seat gets a new sessionId, so the old pairwise transcripts
+    // and identity must not be reused: derive fresh keys per peer.
+    e2eeIdentity = null;
+    await ensureE2eeIdentity();
+    if (ended || closed) return;
     renewLease();
     roster(data.peers || []);
     void poll();
@@ -2514,6 +2862,8 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
       }
       renewLease();
       iceServers = normalizeIceServers(data.iceServers);
+      await ensureE2eeIdentity();
+      if (ended) return;
       roster(data.peers);
       control(ui.mic, () => outgoingAudioTrack, t.mute, t.unmute);
       control(ui.camera, local.getVideoTracks()[0], t.off, t.on);

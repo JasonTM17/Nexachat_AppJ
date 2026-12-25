@@ -31,7 +31,7 @@ export function createThreadHeader({
     const kind = String(conv.type || '').toUpperCase();
     const isGroup = kind === 'GROUP';
     const isDirect = kind === 'DIRECT';
-    const canCall = Boolean(enabled && account && (isDirect || isGroup) && !encrypted);
+    const canCall = Boolean(enabled && account && (isDirect || isGroup));
     if (els.callAudioBtn) {
       els.callAudioBtn.hidden = !canCall;
       const audioLabel = tr('callAudioBtn');

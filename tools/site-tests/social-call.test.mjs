@@ -2,6 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initSocialCall } from '../../site/social/social-call.js';
+import {
+  buildCallE2eeAccept,
+  buildCallE2eeOffer,
+  createCallE2eeIdentity,
+  deriveCallE2eeKeys,
+  oneToOneCallE2eeScope,
+} from '../../site/social/call-e2ee.js';
 
 const HTML = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
 const CALL_JS = readFileSync(new URL('../../site/social/social-call.js', import.meta.url), 'utf8');
@@ -287,6 +294,38 @@ function makeTimers() {
   };
 }
 
+function makeClosedEncodedStreams() {
+  return {
+    readable: new ReadableStream({ start(controller) { controller.close(); } }),
+    writable: new WritableStream({}),
+  };
+}
+
+function makeE2eeWin({ videoCodecs = [{ mimeType: 'video/VP8' }, { mimeType: 'video/rtx' }, { mimeType: 'video/H264' }] } = {}) {
+  class FakeRTCRtpSender {
+    static getCapabilities(kind) {
+      return {
+        codecs: kind === 'video'
+          ? videoCodecs
+          : [{ mimeType: 'audio/opus' }, { mimeType: 'audio/PCMU' }],
+      };
+    }
+  }
+  FakeRTCRtpSender.prototype.createEncodedStreams = function createEncodedStreams() {
+    return makeClosedEncodedStreams();
+  };
+  class FakeRTCRtpReceiver {}
+  FakeRTCRtpReceiver.prototype.createEncodedStreams = function createEncodedStreams() {
+    return makeClosedEncodedStreams();
+  };
+  return {
+    crypto: globalThis.crypto,
+    RTCRtpSender: FakeRTCRtpSender,
+    RTCRtpReceiver: FakeRTCRtpReceiver,
+    TransformStream: globalThis.TransformStream,
+  };
+}
+
 function makeEnv({
   stompConnected = true,
   iceServers = [{ urls: ['stun:stun.example:3478'], username: null, credential: null }],
@@ -298,6 +337,7 @@ function makeEnv({
   makeAvatar = undefined,
   timers = makeTimers(),
   getLang = () => 'vi',
+  win = {},
 } = {}) {
   const doc = parseDoc(HTML);
   const sentSignals = [];
@@ -321,11 +361,18 @@ function makeEnv({
     }
     addTrack(track) {
       this.addedTracks.push(track);
+      const sender = {
+        track,
+        createEncodedStreams: () => makeClosedEncodedStreams(),
+      };
       this.transceivers.push({
-        sender: { track },
-        receiver: { track: { kind: track.kind } },
+        sender,
+        receiver: { track: { kind: track.kind }, createEncodedStreams: () => makeClosedEncodedStreams() },
         direction: 'sendrecv',
+        codecPreferences: null,
+        setCodecPreferences(list) { this.codecPreferences = list; },
       });
+      return sender;
     }
     getTransceivers() { return this.transceivers; }
     getSenders() { return this.addedTracks.map((t) => ({ track: t, async replaceTrack() {} })); }
@@ -373,7 +420,7 @@ function makeEnv({
 
   const controller = initSocialCall({
     doc,
-    win: {},
+    win,
     client,
     getAccount: () => ({ id: 'u-me', displayName: 'Me' }),
     getConversation: getConversation || (cacheConversation ? (id) => (id === 'conv-dm-1' ? conv : null) : () => null),
@@ -397,6 +444,15 @@ function makeEnv({
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
+
+async function waitUntil(predicate, label = 'condition', timeoutMs = 2000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.fail(`Timed out waiting for ${label}`);
+}
 
 test('social-call source stays free of em-dash characters', () => {
   assert.equal(CALL_JS.includes('\u2014'), false);
@@ -647,7 +703,7 @@ test('E2EE CALL_INVITE is ignored without ringing or signaling even when the con
   assert.equal(env.controller.hasActiveCall(), false);
   assert.equal(env.doc.getElementById('chat-call-overlay').hidden, true);
   assert.deepEqual(env.sentSignals, []);
-  assert.match(env.doc.getElementById('chat-call-toast').textContent, /Android/);
+  assert.match(env.doc.getElementById('chat-call-toast').textContent, /mã hóa đầu cuối/);
 });
 
 test('E2EE CALL_INVITE is ignored when only the cached conversation is marked encrypted', () => {
@@ -662,7 +718,7 @@ test('E2EE CALL_INVITE is ignored when only the cached conversation is marked en
 
   assert.equal(env.controller.hasActiveCall(), false);
   assert.equal(env.sentSignals.length, 0);
-  assert.match(env.doc.getElementById('chat-call-toast').textContent, /Android/);
+  assert.match(env.doc.getElementById('chat-call-toast').textContent, /mã hóa đầu cuối/);
 });
 
 test('E2EE CALL_INVITE leaves an existing outgoing ringing call untouched', async () => {
@@ -703,7 +759,7 @@ test('acceptIncoming refuses a call whose conversation became E2EE while ringing
   assert.equal(env.controller.hasActiveCall(), false);
   assert.equal(env.streams.length, 0);
   assert.equal(env.sentSignals.length, 0);
-  assert.match(env.doc.getElementById('chat-call-toast').textContent, /Android/);
+  assert.match(env.doc.getElementById('chat-call-toast').textContent, /mã hóa đầu cuối/);
 });
 
 test('incoming call identity uses the server CALL_INVITE identity for uncached conversations', () => {
@@ -1250,4 +1306,200 @@ test('P2-1 & P2-3: double accept is blocked and timer ticks do not rebuild avata
   for (const fn of intervalCallbacks) fn();
   assert.equal(avatarCalls, beforeTicks, 'timer ticks must not rebuild avatar nodes');
   env.controller.clear();
+});
+
+test('web caller negotiates required E2EE, derives the matching SAS, and shows the badge', async () => {
+  const env = makeEnv({ e2eeEnabled: true, win: makeE2eeWin() });
+  assert.equal(await env.controller.startCall('conv-dm-1', 'VIDEO'), true);
+  const invite = env.sentSignals[0].sig;
+  assert.equal(invite.type, 'INVITE');
+  assert.equal(invite.e2ee.v, 1);
+  assert.deepEqual(invite.e2ee.modes, ['web-v1']);
+  assert.equal(invite.e2ee.required, true);
+  assert.match(invite.e2ee.pub, /^[A-Za-z0-9_-]{87}$/);
+  assert.equal(env.controller.getCallSnapshot().e2eeActive, false);
+  assert.equal(env.doc.getElementById('chat-call-e2ee').hidden, true);
+
+  const callee = await createCallE2eeIdentity(globalThis);
+  const accept = buildCallE2eeAccept(callee, invite.e2ee);
+  assert.deepEqual(Object.keys(accept).sort(), ['mode', 'pub', 'v']);
+  env.controller.handleCallEvent({
+    eventType: 'CALL_ACCEPTED',
+    callId: invite.callId,
+    conversationId: 'conv-dm-1',
+    fromUserId: 'u-peer',
+    payload: { type: 'ACCEPT', callId: invite.callId, e2ee: accept },
+  });
+  await waitUntil(() => env.controller.getCallSnapshot()?.e2eeActive === true && env.sentSignals.some((s) => s.sig.type === 'SDP'), 'caller E2EE offer');
+
+  const snapshot = env.controller.getCallSnapshot();
+  assert.equal(snapshot.e2eeActive, true);
+  assert.equal(snapshot.e2eeMode, 'web-v1');
+  assert.match(snapshot.e2eeCode, /^[0-9A-F]{4}-[0-9A-F]{4}$/);
+  const calleeKeys = await deriveCallE2eeKeys({
+    source: globalThis, privateKey: callee.privateKey, localPub: callee.pub, peerPub: invite.e2ee.pub,
+    localRole: 'b', mode: 'web-v1', scope: oneToOneCallE2eeScope('conv-dm-1', invite.callId),
+  });
+  assert.equal(snapshot.e2eeCode, calleeKeys.sas);
+  const badge = env.doc.getElementById('chat-call-e2ee');
+  assert.equal(badge.hidden, false);
+  assert.equal(env.doc.getElementById('chat-call-e2ee-text').textContent, `Mã hóa đầu cuối · ${snapshot.e2eeCode}`);
+  assert.equal(env.peerConnections.length, 1);
+  assert.deepEqual(
+    env.peerConnections[0].transceivers.map((t) => t.codecPreferences?.map((c) => c.mimeType)),
+    [['audio/opus'], ['video/VP8', 'video/rtx']],
+  );
+  assert.equal(env.sentSignals[1].sig.type, 'SDP');
+
+  env.controller.hangup();
+  assert.equal(badge.hidden, true);
+  assert.equal(env.sentSignals.at(-1).sig.type, 'END');
+});
+
+test('web callee answers a required E2EE call with its ephemeral key and matching SAS', async () => {
+  const env = makeEnv({ e2eeEnabled: true, win: makeE2eeWin() });
+  const caller = await createCallE2eeIdentity(globalThis);
+  const offer = buildCallE2eeOffer(caller, { required: true });
+  const callId = 'call-in-e2ee';
+  env.controller.handleCallEvent({
+    eventType: 'CALL_INVITE', callId, conversationId: 'conv-dm-1', fromUserId: 'u-peer',
+    e2eeEnabled: true, callerDisplayName: 'Quyen Ngoc',
+    payload: { type: 'INVITE', callId, mediaType: 'VIDEO', e2ee: offer },
+  });
+  assert.equal(env.controller.hasActiveCall(), true);
+  assert.equal(await env.controller.acceptIncoming({ video: true }), true);
+  env.controller.handleCallEvent({
+    eventType: 'CALL_SDP', callId, conversationId: 'conv-dm-1', fromUserId: 'u-peer',
+    payload: {
+      type: 'SDP', callId,
+      sdp: { type: 'offer', description: 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n' },
+    },
+  });
+  await waitUntil(() => env.sentSignals.some((entry) => entry.sig.type === 'SDP'), 'callee SDP answer');
+
+  const accept = env.sentSignals.find((entry) => entry.sig.type === 'ACCEPT')?.sig.e2ee;
+  assert.ok(accept);
+  assert.equal(accept.v, 1);
+  assert.equal(accept.mode, 'web-v1');
+  assert.match(accept.pub, /^[A-Za-z0-9_-]{87}$/);
+  const snapshot = env.controller.getCallSnapshot();
+  assert.equal(snapshot.e2eeActive, true);
+  const callerKeys = await deriveCallE2eeKeys({
+    source: globalThis, privateKey: caller.privateKey, localPub: caller.pub, peerPub: accept.pub,
+    localRole: 'a', mode: 'web-v1', scope: oneToOneCallE2eeScope('conv-dm-1', callId),
+  });
+  assert.equal(snapshot.e2eeCode, callerKeys.sas);
+  assert.equal(env.doc.getElementById('chat-call-e2ee').hidden, false);
+  assert.equal(env.doc.getElementById('chat-call-e2ee-text').textContent, `Mã hóa đầu cuối · ${snapshot.e2eeCode}`);
+  assert.equal(env.sentSignals.at(-1).sig.type, 'SDP');
+  assert.equal(env.sentSignals.at(-1).sig.sdp.type, 'answer');
+  env.controller.clear();
+});
+
+test('clear() while generating the ephemeral E2EE identity cancels the outgoing call', async () => {
+  const base = globalThis.crypto;
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const delayedCrypto = {
+    randomUUID: () => base.randomUUID(),
+    getRandomValues: (arr) => base.getRandomValues(arr),
+    subtle: new Proxy(base.subtle, {
+      get(target, prop) {
+        const value = target[prop];
+        if (prop === 'generateKey') {
+          return async (...args) => { await gate; return value.apply(target, args); };
+        }
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    }),
+  };
+  const win = { ...makeE2eeWin(), crypto: delayedCrypto };
+  const env = makeEnv({ e2eeEnabled: true, win });
+  const pending = env.controller.startCall('conv-dm-1', 'VIDEO');
+  await waitUntil(() => env.streams.length === 1, 'media acquired');
+  await flush();
+  env.controller.clear();
+  release();
+  assert.equal(await pending, false);
+  assert.equal(env.controller.hasActiveCall(), false);
+  assert.deepEqual(env.sentSignals, []);
+  assert.equal(env.streams[0].getTracks().every((track) => track.stopped), true);
+});
+
+test('required E2EE invite with no compatible mode is ignored without ringing or signaling', async () => {
+  const env = makeEnv({ e2eeEnabled: true, win: makeE2eeWin() });
+  const caller = await createCallE2eeIdentity(globalThis);
+  const offer = { v: 1, modes: ['android-v1'], pub: caller.pub, required: true };
+  env.controller.handleCallEvent({
+    eventType: 'CALL_INVITE', callId: 'call-incompatible', conversationId: 'conv-dm-1',
+    fromUserId: 'u-peer', e2eeEnabled: true,
+    payload: { type: 'INVITE', callId: 'call-incompatible', mediaType: 'VIDEO', e2ee: offer },
+  });
+  assert.equal(env.controller.hasActiveCall(), false);
+  assert.deepEqual(env.sentSignals, []);
+  assert.match(env.doc.getElementById('chat-call-toast').textContent, /mã hóa đầu cuối/);
+
+  // Missing E2EE offer in an encrypted conversation is also refused locally.
+  env.controller.handleCallEvent({
+    eventType: 'CALL_INVITE', callId: 'call-missing-e2ee', conversationId: 'conv-dm-1',
+    fromUserId: 'u-peer', e2eeEnabled: true,
+    payload: { type: 'INVITE', callId: 'call-missing-e2ee', mediaType: 'AUDIO' },
+  });
+  assert.equal(env.controller.hasActiveCall(), false);
+  assert.deepEqual(env.sentSignals, []);
+});
+
+test('normal conversation falls back to transport security when ACCEPT omits E2EE', async () => {
+  const env = makeEnv({ win: makeE2eeWin() });
+  assert.equal(await env.controller.startCall('conv-dm-1', 'AUDIO'), true);
+  const invite = env.sentSignals[0].sig;
+  assert.equal(invite.e2ee.required, false);
+  env.controller.handleCallEvent({
+    eventType: 'CALL_ACCEPTED', callId: invite.callId, conversationId: 'conv-dm-1',
+    fromUserId: 'u-peer', payload: { type: 'ACCEPT', callId: invite.callId },
+  });
+  await flush();
+  await flush();
+  const snapshot = env.controller.getCallSnapshot();
+  assert.equal(snapshot.e2eeActive, false);
+  assert.equal(snapshot.e2eeMode, null);
+  assert.equal(snapshot.e2eeCode, null);
+  assert.equal(env.doc.getElementById('chat-call-e2ee').hidden, true);
+  assert.equal(env.sentSignals[1].sig.type, 'SDP');
+  env.controller.hangup();
+});
+
+test('malformed E2EE ACCEPT or unusable codec support fails closed with e2eeFailed', async () => {
+  const env = makeEnv({ win: makeE2eeWin() });
+  assert.equal(await env.controller.startCall('conv-dm-1', 'AUDIO'), true);
+  const invite = env.sentSignals[0].sig;
+  env.controller.handleCallEvent({
+    eventType: 'CALL_ACCEPTED', callId: invite.callId, conversationId: 'conv-dm-1', fromUserId: 'u-peer',
+    payload: { type: 'ACCEPT', callId: invite.callId, e2ee: { v: 1, mode: 'web-v1', pub: 'not-a-key' } },
+  });
+  await flush();
+  await flush();
+  assert.equal(env.controller.hasActiveCall(), false);
+  assert.equal(env.sentSignals.at(-1).sig.type, 'END');
+  assert.match(env.doc.getElementById('chat-call-toast').textContent, /Không thể thiết lập mã hóa đầu cuối/);
+  assert.equal(env.streams[0].getTracks().every((track) => track.stopped), true);
+
+  // Incoming required call on a runtime that cannot force VP8 fails before ACCEPT.
+  const noVp8 = makeEnv({
+    e2eeEnabled: true,
+    win: makeE2eeWin({ videoCodecs: [{ mimeType: 'video/H264' }] }),
+  });
+  const caller = await createCallE2eeIdentity(globalThis);
+  const offer = buildCallE2eeOffer(caller, { required: true });
+  noVp8.controller.handleCallEvent({
+    eventType: 'CALL_INVITE', callId: 'call-no-vp8', conversationId: 'conv-dm-1',
+    fromUserId: 'u-peer', e2eeEnabled: true,
+    payload: { type: 'INVITE', callId: 'call-no-vp8', mediaType: 'VIDEO', e2ee: offer },
+  });
+  assert.equal(await noVp8.controller.acceptIncoming({ video: true }), false);
+  await flush();
+  assert.equal(noVp8.sentSignals.filter((entry) => entry.sig.type === 'ACCEPT').length, 0);
+  assert.equal(noVp8.controller.hasActiveCall(), false);
+  assert.equal(noVp8.streams[0].getTracks().every((track) => track.stopped), true);
+  assert.match(noVp8.doc.getElementById('chat-call-toast').textContent, /Không thể thiết lập mã hóa đầu cuối/);
 });

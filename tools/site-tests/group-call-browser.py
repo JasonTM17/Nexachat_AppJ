@@ -2,6 +2,7 @@
 import argparse
 import io
 import json
+import re
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -76,7 +77,9 @@ def serve(route):
             "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; "
                                        "media-src blob:; frame-src 'none'; base-uri 'none'; form-action 'none'"
         })
-    elif route.request.url in {APK + "group-call.js", APK + "group-call.css"}:
+    elif route.request.url in {APK + "group-call.js", APK + "group-call.css", APK + "call-e2ee.js"}:
+        # Mirrors the APK asset allowlist: the shared E2EE module must be
+        # served from the same origin so the strict script-src 'self' CSP holds.
         route.fulfill(path=SITE / url.path.split("/")[-1],
                       content_type="text/javascript" if url.path.endswith(".js") else "text/css")
     elif url.hostname != "call.test":
@@ -85,7 +88,7 @@ def serve(route):
         route.fulfill(body='<!doctype html><html lang="vi"><meta charset="utf-8">'
                            '<link rel="stylesheet" href="/group-call.css"><body></body></html>',
                       content_type="text/html")
-    elif url.path in {"/group-call.js", "/group-call.css"}:
+    elif url.path in {"/group-call.js", "/group-call.css", "/call-e2ee.js"}:
         route.fulfill(path=SITE / url.path[1:],
                       content_type="text/javascript" if url.path.endswith(".js") else "text/css")
     else:
@@ -442,6 +445,71 @@ def all_remote_audio_live(info):
     )
 
 
+def e2ee_snapshot(page):
+    return page.evaluate("""() => {
+      const room = document.querySelector('dialog.gc-room');
+      const badge = room?.querySelector('.gc-e2ee');
+      return {
+        state: room?.dataset.e2ee || '',
+        badgeHidden: badge ? badge.hidden : true,
+        badgeText: badge?.querySelector('.gc-e2ee-text')?.textContent || '',
+        badgeVisible: badge ? badge.getClientRects().length > 0 : false,
+        tiles: [...(room?.querySelectorAll('.gc-tile:not(.gc-local)') || [])].map(tile => ({
+          name: tile.querySelector('.gc-name')?.textContent || '',
+          state: tile.dataset.e2ee || '',
+          sas: tile.dataset.e2eeSas || '',
+        })),
+      };
+    }""")
+
+
+def assert_e2ee_sdp_codecs(room):
+    checked = 0
+    for signal in room.signals:
+        payload = json.loads(signal["payload"])
+        description = payload.get("description")
+        if not isinstance(description, dict):
+            continue
+        sdp = description.get("sdp") or ""
+        if "m=video" not in sdp or "m=audio" not in sdp:
+            continue
+        for line_start in ("m=audio", "m=video"):
+            block = sdp[sdp.index(line_start):]
+            next_m = block.find("\r\nm=", 1)
+            if next_m > 0:
+                block = block[:next_m]
+            rtpmaps = [line for line in block.split("\r\n") if line.startswith("a=rtpmap:")]
+            joined = "\n".join(rtpmaps).lower()
+            if line_start == "m=video":
+                assert "vp8/90000" in joined, (signal["from"], signal["to"], description["type"], rtpmaps)
+                for forbidden in ("h264", "vp9", "av1"):
+                    assert forbidden not in joined, (signal["from"], signal["to"], forbidden, rtpmaps)
+            else:
+                assert "opus/48000" in joined, (signal["from"], signal["to"], description["type"], rtpmaps)
+                for forbidden in ("pcmu", "pcma", "g722"):
+                    assert forbidden not in joined, (signal["from"], signal["to"], forbidden, rtpmaps)
+        checked += 1
+    assert checked >= 6, f"expected offer+answer descriptions for all mesh legs, got {checked}"
+
+
+def verify_e2ee(pages, room):
+    names = {"a": "An", "b": "Bình", "c": "Chi"}
+    snapshots = {actor: e2ee_snapshot(page) for actor, page in pages.items()}
+    for actor, snap in snapshots.items():
+        assert snap["state"] == "active", (actor, snap)
+        assert snap["badgeHidden"] is False and snap["badgeVisible"] is True, (actor, snap)
+        assert snap["badgeText"] == "Mã hóa đầu cuối", (actor, snap)
+        assert len(snap["tiles"]) == 2, (actor, snap)
+        assert all(tile["state"] == "active" for tile in snap["tiles"]), (actor, snap)
+        assert all(re.fullmatch(r"[0-9A-F]{4}-[0-9A-F]{4}", tile["sas"]) for tile in snap["tiles"]), (actor, snap)
+    for left, right in (("a", "b"), ("a", "c"), ("b", "c")):
+        sas_left = next(tile["sas"] for tile in snapshots[left]["tiles"] if tile["name"] == names[right])
+        sas_right = next(tile["sas"] for tile in snapshots[right]["tiles"] if tile["name"] == names[left])
+        assert sas_left == sas_right, (left, right, sas_left, sas_right)
+    assert_e2ee_sdp_codecs(room)
+    return snapshots
+
+
 def browser_smoke(browsers, output):
     room = LocalRoom()
     pages = {}
@@ -511,6 +579,14 @@ def browser_smoke(browsers, output):
         if output:
             output.mkdir(exist_ok=True, parents=True)
             page.screenshot(path=output / f"group-call-{actor}.png")
+    # Pairwise web-v1 E2EE: every mesh leg is active with matching SAS on both
+    # sides (including the audio-only web peer and the simulated APK WebView
+    # peer whose strict CSP allows only same-origin scripts), and every SDP is
+    # restricted to VP8(+RTX) video and Opus audio before media flows.
+    e2ee = verify_e2ee(pages, room)
+    print("E2EE " + json.dumps({actor: {"state": snap["state"], "badge": snap["badgeText"],
+                                        "tiles": sorted(tile["sas"] for tile in snap["tiles"])}
+                                for actor, snap in e2ee.items()}, ensure_ascii=True), flush=True)
     # Full-screen/full-face layout: the web room covers the whole viewport at
     # phone, landscape and desktop sizes; remote tiles own the stage and self is PiP.
     layout = {}

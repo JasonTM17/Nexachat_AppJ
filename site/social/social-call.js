@@ -2,6 +2,21 @@ const CALL_RING_TIMEOUT_MS = 45_000;
 const CALL_SETUP_TIMEOUT_MS = 25_000;
 const STATUS_TOAST_MS = 4_000;
 import { showChatToast, hideChatToast } from './chat/ui/toast.js';
+import {
+  attachCallE2eeStream,
+  buildCallE2eeAccept,
+  buildCallE2eeOffer,
+  canAcceptCallE2ee,
+  createCallE2eeIdentity,
+  createWebCallFrameCipher,
+  deriveCallE2eeKeys,
+  isCallE2eeSupported,
+  oneToOneCallE2eeScope,
+  parseCallE2eeAccept,
+  parseCallE2eeOffer,
+  preferCallE2eeCodecs,
+  WEB_E2EE_MODES,
+} from './call-e2ee.js';
 
 const CALL_LABELS = {
   vi: {
@@ -37,7 +52,9 @@ const CALL_LABELS = {
     notConnected: 'Đang mất kết nối thời gian thực. Vui lòng thử lại sau giây lát.',
     callFailed: 'Không thể thiết lập cuộc gọi.',
     unknownCaller: 'Người gọi không xác định',
-    e2eeUnsupported: 'Cuộc trò chuyện mã hóa đầu cuối hiện chỉ hỗ trợ gọi trên ứng dụng Android.',
+    e2eeUnsupported: 'Cuộc trò chuyện này yêu cầu mã hóa đầu cuối nhưng cuộc gọi không thể thiết lập mã hóa đầu cuối.',
+    e2eeFailed: 'Không thể thiết lập mã hóa đầu cuối.',
+    e2eeBadge: 'Mã hóa đầu cuối · {code}',
     directOnly: 'Hiện chỉ hỗ trợ gọi 1-1 trong cuộc trò chuyện trực tiếp.',
     alreadyInCall: 'Bạn đang trong một cuộc gọi khác.',
     playAudio: 'Phát âm thanh',
@@ -78,7 +95,9 @@ const CALL_LABELS = {
     notConnected: 'Realtime connection is not ready yet. Please try again in a moment.',
     callFailed: 'Could not establish the call.',
     unknownCaller: 'Unknown caller',
-    e2eeUnsupported: 'Calling in end-to-end encrypted chats is only available on the Android app.',
+    e2eeUnsupported: 'This conversation requires end-to-end encryption, but this call could not establish it.',
+    e2eeFailed: 'Could not establish end-to-end encryption.',
+    e2eeBadge: 'End-to-end encrypted · {code}',
     directOnly: 'Calling is supported in 1-to-1 direct conversations.',
     alreadyInCall: 'You are already in another call.',
     playAudio: 'Play audio',
@@ -173,6 +192,8 @@ export function initSocialCall({
     peerName: $('chat-call-peer-name'),
     statusLabel: $('chat-call-status'),
     timerLabel: $('chat-call-timer'),
+    e2eeBadge: $('chat-call-e2ee'),
+    e2eeBadgeText: $('chat-call-e2ee-text'),
     remoteVideo: $('chat-call-remote-video'),
     remoteAudio: $('chat-call-remote-audio'),
     localWrap: $('chat-call-local-wrap'),
@@ -217,6 +238,81 @@ export function initSocialCall({
     const dict = CALL_LABELS[lang] || CALL_LABELS.vi;
     const raw = dict[key] || CALL_LABELS.en[key] || key;
     return String(raw).replace(/\{(\w+)\}/g, (_, k) => (vars[k] ?? ''));
+  }
+
+  function e2eeSource() {
+    return win?.crypto?.subtle ? win : globalThis;
+  }
+
+  function e2eeCryptoUsable() {
+    return isCallE2eeSupported(win);
+  }
+
+  async function deriveOneToOneKeys(targetCall, identity, peerPub, mode, role) {
+    return deriveCallE2eeKeys({
+      source: e2eeSource(),
+      privateKey: identity.privateKey,
+      localPub: identity.pub,
+      peerPub,
+      localRole: role,
+      mode,
+      scope: oneToOneCallE2eeScope(targetCall.conversationId, targetCall.callId),
+    });
+  }
+
+  function acceptedE2eeForOffer(offer, rawAccept) {
+    const accept = parseCallE2eeAccept(rawAccept);
+    if (!accept || !offer || !Array.isArray(offer.modes) || !offer.modes.includes(accept.mode)) return null;
+    return accept;
+  }
+
+  async function prepareAccepterE2ee(targetCall, offer) {
+    if (!offer || !e2eeCryptoUsable()) return null;
+    try {
+      const identity = await createCallE2eeIdentity(e2eeSource());
+      const accept = buildCallE2eeAccept(identity, offer, { supportedModes: WEB_E2EE_MODES });
+      if (!accept) return null;
+      const keys = await deriveOneToOneKeys(targetCall, identity, offer.pub, accept.mode, 'b');
+      return { accept, material: { mode: accept.mode, sas: keys.sas, keys, transcript: keys.transcript } };
+    } catch {
+      return null;
+    }
+  }
+
+  async function completeCallerE2ee(targetCall, rawAccept) {
+    const offer = targetCall.e2eeOffer;
+    const identity = targetCall.e2eeIdentity;
+    if (!offer || !identity) return null;
+    const accept = acceptedE2eeForOffer(offer, rawAccept);
+    if (!accept) return null;
+    try {
+      const keys = await deriveOneToOneKeys(targetCall, identity, accept.pub, accept.mode, 'a');
+      return { mode: accept.mode, sas: keys.sas, keys, transcript: keys.transcript };
+    } catch {
+      return null;
+    }
+  }
+
+  function attachSenderE2ee(targetCall, sender, kind) {
+    if (!targetCall?.e2ee?.keys || !sender) return;
+    const cipher = createWebCallFrameCipher(targetCall.e2ee.keys, kind, { source: e2eeSource() });
+    attachCallE2eeStream(win, sender, cipher, 'encrypt');
+    targetCall.e2ee.senderCiphers.push(cipher);
+  }
+
+  function attachReceiverE2ee(targetCall, receiver, kind) {
+    if (!targetCall?.e2ee?.keys || !receiver) return;
+    if (!targetCall.e2ee.receiverSet) targetCall.e2ee.receiverSet = new Set();
+    if (targetCall.e2ee.receiverSet.has(receiver)) return;
+    const cipher = createWebCallFrameCipher(targetCall.e2ee.keys, kind, {
+      source: e2eeSource(),
+      onError: () => {
+        targetCall.e2ee.decryptFailures = (targetCall.e2ee.decryptFailures || 0) + 1;
+      },
+    });
+    attachCallE2eeStream(win, receiver, cipher, 'decrypt');
+    targetCall.e2ee.receiverSet.add(receiver);
+    targetCall.e2ee.receiverCiphers.push(cipher);
   }
 
   function avatarNode(userLike, sizeClass) {
@@ -687,6 +783,14 @@ export function initSocialCall({
     if (els.miniTimer) {
       els.miniTimer.textContent = call.state === 'ACTIVE' ? formattedDuration : statusText;
     }
+    if (els.e2eeBadge) {
+      const e2eeCode = call.e2eeStatus === 'active' && call.e2ee?.sas ? call.e2ee.sas : '';
+      const badgeText = e2eeCode ? tr('e2eeBadge', { code: e2eeCode }) : '';
+      els.e2eeBadge.hidden = !e2eeCode;
+      if (els.e2eeBadgeText && els.e2eeBadgeText.textContent !== badgeText) {
+        els.e2eeBadgeText.textContent = badgeText;
+      }
+    }
 
     const isIncomingRinging = call.state === 'INCOMING_RINGING';
     if (els.incomingActions) els.incomingActions.hidden = !isIncomingRinging;
@@ -787,7 +891,16 @@ export function initSocialCall({
       }
       stopStream(current.pendingCamera);
       stopStream(current.localStream);
+      if (current.e2ee) {
+        for (const cipher of [...(current.e2ee.senderCiphers || []), ...(current.e2ee.receiverCiphers || [])]) {
+          try { cipher.lock(); } catch { /* ignore */ }
+        }
+      }
+      current.e2ee = null;
+      current.e2eeIdentity = null;
+      current.e2eeOffer = null;
     }
+    if (els.e2eeBadge) els.e2eeBadge.hidden = true;
     renderUi();
     if (toast) {
       showToast(toast);
@@ -899,8 +1012,19 @@ export function initSocialCall({
 
     if (targetCall.localStream && typeof targetCall.localStream.getTracks === 'function') {
       for (const track of targetCall.localStream.getTracks()) {
-        pc.addTrack(track, targetCall.localStream);
+        const sender = pc.addTrack(track, targetCall.localStream);
+        attachSenderE2ee(targetCall, sender, track.kind);
       }
+    }
+    // Receivers must be bound before setRemoteDescription: Chrome rejects
+    // createEncodedStreams() once the remote description is applied.
+    if (targetCall.e2ee?.keys) {
+      if (typeof pc.getTransceivers !== 'function') throw new Error('Call E2EE transceivers unavailable');
+      for (const transceiver of pc.getTransceivers() || []) {
+        const receiver = transceiver?.receiver;
+        if (receiver) attachReceiverE2ee(targetCall, receiver, receiver.track?.kind || 'audio');
+      }
+      preferCallE2eeCodecs(pc, win);
     }
 
     pc.onicecandidate = (event) => {
@@ -920,6 +1044,18 @@ export function initSocialCall({
 
     pc.ontrack = (event) => {
       if (call !== targetCall) return;
+      if (targetCall.e2ee?.keys && event.receiver && !targetCall.e2ee.receiverSet?.has(event.receiver)) {
+        const kind = event.track?.kind || 'audio';
+        const inactive = event.transceiver?.currentDirection === 'inactive';
+        const hasLocalKind = (targetCall.localStream?.getTracks?.() || []).some((track) => track.kind === kind);
+        // A voice-only answer (or a video track that appeared after our local
+        // transceivers were fixed) has no pre-bound decrypt transform. Video is
+        // dropped fail-closed; the negotiated answer marks that m-line inactive
+        // so the peer stops sending it. Audio without a transform ends the call.
+        if (inactive || (kind === 'video' && !hasLocalKind)) return;
+        void hangup('e2eeFailed');
+        return;
+      }
       const remoteStream = mergeIncomingTrack(targetCall, event);
       if (remoteStream) {
         attachStream(els.remoteVideo, remoteStream, { muted: true });
@@ -1041,7 +1177,7 @@ export function initSocialCall({
       showToast(tr('directOnly'));
       return false;
     }
-    if (isEncryptedConversation(conv)) {
+    if (isEncryptedConversation(conv) && !e2eeCryptoUsable()) {
       showToast(tr('e2eeUnsupported'));
       return false;
     }
@@ -1069,15 +1205,51 @@ export function initSocialCall({
     }
 
     const stillPending = pendingStart === request;
-    if (stillPending) pendingStart = null;
+    function releasePendingStart() {
+      if (pendingStart === request) pendingStart = null;
+    }
     const currentConv = getConversation(conversationId);
     if (!stillPending || call || getAccount()?.id !== me.id || !isStompConnected()
-        || currentConv?.type !== 'DIRECT' || isEncryptedConversation(currentConv)) {
+        || currentConv?.type !== 'DIRECT') {
+      releasePendingStart();
       stopStream(stream);
+      return false;
+    }
+    const encryptedNow = isEncryptedConversation(currentConv);
+    if (encryptedNow && !e2eeCryptoUsable()) {
+      releasePendingStart();
+      stopStream(stream);
+      showToast(tr('e2eeUnsupported'));
       return false;
     }
 
     const callId = generateCallUuid(randomUUID);
+    let e2eeIdentity = null;
+    let e2eeOffer = null;
+    if (e2eeCryptoUsable()) {
+      try {
+        e2eeIdentity = await createCallE2eeIdentity(e2eeSource());
+        e2eeOffer = buildCallE2eeOffer(e2eeIdentity, { required: encryptedNow });
+      } catch {
+        e2eeIdentity = null;
+        e2eeOffer = null;
+      }
+    }
+    // The caller may cancel (clear/pagehide) while the ephemeral identity is
+    // being generated; pendingStart is the ownership token for this start.
+    if (pendingStart !== request || call || getAccount()?.id !== me.id || !isStompConnected()) {
+      releasePendingStart();
+      stopStream(stream);
+      return false;
+    }
+    if (encryptedNow && !e2eeOffer) {
+      releasePendingStart();
+      stopStream(stream);
+      showToast(tr('e2eeFailed'));
+      return false;
+    }
+    pendingStart = null;
+
     const nextCall = {
       callId,
       conversationId,
@@ -1098,6 +1270,12 @@ export function initSocialCall({
       canFlipCamera: false,
       minimized: false,
       connectedAtMs: 0,
+      e2eeEnabled: encryptedNow,
+      e2eeRequired: encryptedNow,
+      e2eeIdentity,
+      e2eeOffer,
+      e2ee: null,
+      e2eeStatus: e2eeOffer ? 'pending' : 'none',
     };
     call = nextCall;
     attachStream(els.localVideo, stream);
@@ -1125,13 +1303,15 @@ export function initSocialCall({
       }
     }, CALL_RING_TIMEOUT_MS);
 
-    const sent = sendSignal(conversationId, {
+    const invite = {
       type: 'INVITE',
       callId,
       sdp: null,
       candidate: null,
       mediaType: resolvedType,
-    });
+    };
+    if (e2eeOffer) invite.e2ee = e2eeOffer;
+    const sent = sendSignal(conversationId, invite);
     if (!sent) {
       cleanupCall({ toast: tr('notConnected') });
       return false;
@@ -1145,24 +1325,27 @@ export function initSocialCall({
       return false;
     }
     if (targetCall.accepting) return false;
-    function cancelEncryptedAcceptance() {
-      if (call !== targetCall) return true;
-      if (targetCall.e2eeEnabled !== true && !isEncryptedConversation(getConversation(targetCall.conversationId))) {
-        return false;
-      }
-      // Do not signal a decline: the same account may still answer on Android.
-      cleanupCall({ toast: tr('e2eeUnsupported'), refreshConvId: targetCall.conversationId });
-      return true;
-    }
-    if (cancelEncryptedAcceptance()) return false;
     targetCall.accepting = true;
-    renderUi();
     const wantVideo = video && targetCall.mediaType === 'VIDEO';
+    const encryptedNow = isEncryptedConversation(getConversation(targetCall.conversationId));
+    const e2eeRequired = targetCall.e2eeRequired === true || targetCall.e2eeEnabled === true || encryptedNow;
+    let prepared = null;
+    if (targetCall.e2eeOffer) {
+      prepared = await prepareAccepterE2ee(targetCall, targetCall.e2eeOffer);
+    }
+    if (call !== targetCall) return false;
+    if ((e2eeRequired && !prepared) || (!prepared && isEncryptedConversation(getConversation(targetCall.conversationId)))) {
+      targetCall.accepting = false;
+      // Do not signal a decline: the same account may still answer on another client.
+      cleanupCall({ toast: tr('e2eeUnsupported'), refreshConvId: targetCall.conversationId });
+      return false;
+    }
+    renderUi();
     let stream;
     try {
       stream = await requestLocalMedia(wantVideo, 'user');
     } catch (error) {
-      if (cancelEncryptedAcceptance()) return false;
+      if (call !== targetCall) return false;
       if (wantVideo && (error?.name === 'NotFoundError' || error?.name === 'OverconstrainedError')) {
         try {
           stream = await requestLocalMedia(false, 'user');
@@ -1179,17 +1362,34 @@ export function initSocialCall({
         return false;
       }
     }
-    if (cancelEncryptedAcceptance() || targetCall.state !== 'INCOMING_RINGING') {
+    if (call !== targetCall || targetCall.state !== 'INCOMING_RINGING') {
+      if (call === targetCall) targetCall.accepting = false;
+      stopStream(stream);
+      return false;
+    }
+    function encryptedWhileUnprepared() {
+      if (call !== targetCall) return true;
+      if (prepared || !isEncryptedConversation(getConversation(targetCall.conversationId))) return false;
       targetCall.accepting = false;
+      // No ACCEPT was sent yet, so stop locally without declining for other devices.
+      cleanupCall({ toast: tr('e2eeUnsupported'), refreshConvId: targetCall.conversationId });
+      return true;
+    }
+    if (encryptedWhileUnprepared()) {
       stopStream(stream);
       return false;
     }
 
     targetCall.accepting = false;
+    targetCall.e2ee = prepared
+      ? { ...prepared.material, senderCiphers: [], receiverCiphers: [], receiverSet: new Set() }
+      : null;
+    targetCall.e2eeStatus = prepared ? 'active' : 'none';
     targetCall.localStream = stream;
     if (!wantVideo) targetCall.cameraMuted = true;
     attachStream(els.localVideo, stream);
     markConnecting(targetCall);
+    renderUi();
     // Cover the ICE-config and stored-offer fetches too: a stalled request
     // must not leave the callee in CONNECTING with live camera/microphone.
     armSetupTimeout(targetCall);
@@ -1206,18 +1406,22 @@ export function initSocialCall({
     try {
       await setupPeerConnection(targetCall);
     } catch (error) {
-      if (cancelEncryptedAcceptance()) return false;
-      cleanupCall({ toast: mapMediaError(error), refreshConvId: targetCall.conversationId });
+      if (call === targetCall) {
+        cleanupCall({
+          toast: prepared ? tr('e2eeFailed') : mapMediaError(error),
+          refreshConvId: targetCall.conversationId,
+        });
+      }
       return false;
     }
-    if (cancelEncryptedAcceptance()) return false;
+    if (encryptedWhileUnprepared()) return false;
 
     if (!targetCall.pendingOffer && typeof client?.getCallOffer === 'function') {
       try {
         // The server only serves the stored offer while the call is RINGING,
         // so fetch it before ACCEPT flips the server-side state to ACTIVE.
         const fetched = await client.getCallOffer(targetCall.callId);
-        if (cancelEncryptedAcceptance()) return false;
+        if (call !== targetCall) return false;
         if (fetched?.sdp?.description) {
           targetCall.pendingOffer = fetched.sdp;
         }
@@ -1225,14 +1429,16 @@ export function initSocialCall({
         // The caller may still relay its offer over CALL_SDP after acceptance.
       }
     }
-    if (cancelEncryptedAcceptance()) return false;
+    if (encryptedWhileUnprepared()) return false;
 
-    const sent = sendSignal(targetCall.conversationId, {
+    const acceptSignal = {
       type: 'ACCEPT',
       callId: targetCall.callId,
       sdp: null,
       candidate: null,
-    });
+    };
+    if (prepared?.accept) acceptSignal.e2ee = prepared.accept;
+    const sent = sendSignal(targetCall.conversationId, acceptSignal);
     if (!sent) {
       cleanupCall({ toast: tr('notConnected') });
       return false;
@@ -1348,10 +1554,36 @@ export function initSocialCall({
     renderUi();
   }
 
-  async function handleCallAccepted(targetCall) {
+  async function handleCallAccepted(targetCall, payload = {}) {
     if (call !== targetCall || targetCall.state !== 'OUTGOING_RINGING') return;
     markConnecting(targetCall);
     armSetupTimeout(targetCall);
+    if (targetCall.e2eeOffer) {
+      const rawAccept = payload?.e2ee;
+      if (rawAccept == null) {
+        targetCall.e2eeIdentity = null;
+        targetCall.e2eeOffer = null;
+        targetCall.e2eeStatus = 'none';
+        if (targetCall.e2eeRequired) {
+          await hangup('e2eeFailed');
+          return;
+        }
+      } else {
+        const material = await completeCallerE2ee(targetCall, rawAccept);
+        if (call !== targetCall) return;
+        if (!material) {
+          await hangup('e2eeFailed');
+          return;
+        }
+        targetCall.e2ee = { ...material, senderCiphers: [], receiverCiphers: [], receiverSet: new Set() };
+        targetCall.e2eeIdentity = null;
+        targetCall.e2eeStatus = 'active';
+        renderUi();
+      }
+    } else if (targetCall.e2eeRequired) {
+      await hangup('e2eeFailed');
+      return;
+    }
     try {
       const pc = await setupPeerConnection(targetCall);
       if (!pc || call !== targetCall) return;
@@ -1371,7 +1603,7 @@ export function initSocialCall({
         cleanupCall({ toast: tr('notConnected'), refreshConvId: targetCall.conversationId });
       }
     } catch {
-      if (call === targetCall) await hangup('callFailed');
+      if (call === targetCall) await hangup(targetCall.e2ee ? 'e2eeFailed' : 'callFailed');
     }
   }
 
@@ -1428,8 +1660,12 @@ export function initSocialCall({
       if (call && call.callId === callId) return;
       const conv = getConversation(event.conversationId);
       const serverE2ee = inviteE2eeFlag(event, payload);
-      if (serverE2ee === true || isEncryptedConversation(conv)) {
-        // Stay silent: the same account may still answer this E2EE call on Android.
+      const e2eeOffer = parseCallE2eeOffer(payload.e2ee);
+      const convEncrypted = serverE2ee === true || isEncryptedConversation(conv);
+      const e2eeRequired = convEncrypted || e2eeOffer?.required === true;
+      const compatible = Boolean(e2eeOffer && canAcceptCallE2ee(e2eeOffer, WEB_E2EE_MODES) && e2eeCryptoUsable());
+      if (e2eeRequired && !compatible) {
+        // Stay silent: the same account may still answer this call on another client.
         // Sending REJECT/END/CANCEL here would end the ringing call for that device.
         showToast(tr('e2eeUnsupported'));
         return;
@@ -1458,7 +1694,12 @@ export function initSocialCall({
         facingMode: 'user',
         peerName: peer.displayName,
         peerAvatarUrl: peer.avatarUrl,
-        e2eeEnabled: false,
+        e2eeEnabled: convEncrypted,
+        e2eeRequired,
+        e2eeOffer: compatible ? e2eeOffer : null,
+        e2eeIdentity: null,
+        e2ee: null,
+        e2eeStatus: compatible ? 'pending' : 'none',
         localStream: null,
         remoteStream: null,
         pc: null,
@@ -1494,7 +1735,7 @@ export function initSocialCall({
         cleanupCall();
         return;
       }
-      void handleCallAccepted(call);
+      void handleCallAccepted(call, payload);
       return;
     }
 
@@ -1651,6 +1892,9 @@ export function initSocialCall({
       micMuted: call.micMuted,
       cameraMuted: call.cameraMuted,
       minimized: call.minimized,
+      e2eeActive: call.e2eeStatus === 'active' && Boolean(call.e2ee?.keys),
+      e2eeMode: call.e2eeStatus === 'active' ? call.e2ee?.mode || null : null,
+      e2eeCode: call.e2eeStatus === 'active' ? call.e2ee?.sas || null : null,
     } : null),
   };
 }

@@ -636,6 +636,31 @@ html:has(#chat-call-overlay:not([hidden])) {
   font-variant-numeric: tabular-nums;
 }
 
+.chat-call-e2ee {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgb(36 107 87 / 0.38);
+  color: #d7f7e8;
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.chat-call-e2ee[hidden] {
+  display: none;
+}
+
+.chat-call-e2ee svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
 .chat-call-local-wrap {
   position: absolute;
   top: 16px;
