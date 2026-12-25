@@ -395,8 +395,10 @@ public final class GroupCallForegroundServiceTest {
         assertEquals(mic | camera, GroupCallForegroundService.foregroundType(34, true, true));
         assertEquals(mic, GroupCallForegroundService.foregroundType(34, true, false));
         assertEquals(mic, GroupCallForegroundService.foregroundType(34, false, true));
-        assertEquals(mic | camera, GroupCallForegroundService.foregroundType(29, true, true));
-        assertEquals(mic, GroupCallForegroundService.foregroundType(29, false, true));
+        assertEquals(mic | camera, GroupCallForegroundService.foregroundType(30, true, true));
+        assertEquals(mic, GroupCallForegroundService.foregroundType(30, false, true));
+        assertEquals(0, GroupCallForegroundService.foregroundType(29, true, true));
+        assertEquals(0, GroupCallForegroundService.foregroundType(29, false, true));
     }
 
     private void setField(String name, Object value) throws Exception {
