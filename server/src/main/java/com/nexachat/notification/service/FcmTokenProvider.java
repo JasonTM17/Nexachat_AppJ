@@ -95,6 +95,27 @@ public final class FcmTokenProvider {
         }
     }
 
+    /**
+     * Refreshes only when the cached token is still the rejected value (or
+     * missing/near expiry). Concurrent 401 handlers that already rotated the
+     * cache share the newer token instead of doing another OAuth exchange.
+     */
+    public String refreshTokenIfMatches(String rejectedAccessToken) {
+        lock.lock();
+        try {
+            Token current = cached;
+            if (current != null && !current.isNearExpiry()
+                    && (rejectedAccessToken == null || !rejectedAccessToken.equals(current.value))) {
+                return current.value;
+            }
+            Token fresh = exchange();
+            cached = fresh;
+            return fresh.value;
+        } finally {
+            lock.unlock();
+        }
+    }
+
     private Token exchange() {
         String assertion = signAssertion();
         String form = "grant_type=" + urlEncode(GRANT_TYPE) + "&assertion=" + urlEncode(assertion);

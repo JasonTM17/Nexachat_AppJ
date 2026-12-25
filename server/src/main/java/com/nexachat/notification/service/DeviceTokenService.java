@@ -3,6 +3,7 @@ package com.nexachat.notification.service;
 
 import com.nexachat.notification.entity.UserDeviceToken;
 import com.nexachat.notification.repository.UserDeviceTokenRepository;
+import com.nexachat.notification.support.DeviceTokenOwners;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.notification.dto.DeviceTokenRequest;
@@ -15,8 +16,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -92,7 +96,33 @@ public class DeviceTokenService {
         if (userRepository.findById(userId).map(User::isBot).orElse(false)) {
             throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
         }
-        tokenRepository.deleteByUserIdAndToken(userId, token.strip());
+        String cleanToken = token.strip();
+        List<UserDeviceToken> rows = tokenRepository.findAllByTokenOrderByUpdatedAtDesc(cleanToken);
+        if (rows == null || rows.isEmpty()) {
+            tokenRepository.deleteByUserIdAndToken(userId, cleanToken);
+            log.info("Unregistered device token for user {}", userId);
+            return;
+        }
+        Map<UUID, List<UserDeviceToken>> rowsByAccount = new LinkedHashMap<>();
+        for (UserDeviceToken row : rows) {
+            if (row != null && row.getUser() != null && row.getUser().getId() != null) {
+                rowsByAccount.computeIfAbsent(row.getUser().getId(), ignored -> new ArrayList<>())
+                        .add(row);
+            }
+        }
+        boolean callerIsCurrentOwner = DeviceTokenOwners.byCurrentOwner(rowsByAccount)
+                .getOrDefault(userId, List.of()).stream()
+                .anyMatch(row -> cleanToken.equals(row.getToken()));
+        if (callerIsCurrentOwner) {
+            // The account currently signed in on this physical device logged
+            // out; remove every legacy row for this install so an older,
+            // logged-out account cannot become the owner again.
+            tokenRepository.deleteByToken(cleanToken);
+        } else {
+            // Superseded account: remove only its own row, preserving the
+            // current owner on the shared device.
+            tokenRepository.deleteByUserIdAndToken(userId, cleanToken);
+        }
         log.info("Unregistered device token for user {}", userId);
     }
 
