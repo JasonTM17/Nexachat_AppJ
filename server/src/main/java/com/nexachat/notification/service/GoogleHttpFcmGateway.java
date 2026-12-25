@@ -96,7 +96,7 @@ public class GoogleHttpFcmGateway implements FcmGateway {
             log.warn("FCM send failed: request payload could not be built");
             return CompletableFuture.completedFuture(PushResult.failure("SERIALIZATION_ERROR", false));
         }
-        return sendWithToken(payload, 0, false);
+        return sendWithToken(payload, 0, false, false, deadlineEpochMs(data));
     }
 
     @Override
@@ -114,7 +114,27 @@ public class GoogleHttpFcmGateway implements FcmGateway {
             log.warn("FCM topic send failed: request payload could not be built");
             return CompletableFuture.completedFuture(PushResult.failure("SERIALIZATION_ERROR", false));
         }
-        return sendWithToken(payload, 0, false);
+        return sendWithToken(payload, 0, false, false, deadlineEpochMs(data));
+    }
+
+    /**
+     * Time-critical pushes (call invites/terminal alerts/group call banners)
+     * carry an absolute expiry in the pointer payload. Retrying past it only
+     * wastes quota or risks a stale ring, so the retry loop stops before then.
+     */
+    private static long deadlineEpochMs(Map<String, String> data) {
+        if (data == null) return 0L;
+        for (String key : new String[] {"ringExpiresAt", "expiresAt"}) {
+            String raw = data.get(key);
+            if (raw == null || raw.isBlank()) continue;
+            try {
+                long value = Long.parseLong(raw.trim());
+                if (value > 0L) return value;
+            } catch (NumberFormatException ignored) {
+                // Ignore malformed optional deadline; normal TTL applies.
+            }
+        }
+        return 0L;
     }
 
     private String buildPayload(String targetField, String targetValue, Map<String, String> data,
@@ -133,12 +153,19 @@ public class GoogleHttpFcmGateway implements FcmGateway {
 
     private CompletableFuture<PushResult> sendWithToken(String payload, int transientAttempt,
                                                         boolean retriedAfterAuth) {
-        return sendWithToken(payload, transientAttempt, retriedAfterAuth, false);
+        return sendWithToken(payload, transientAttempt, retriedAfterAuth, false, 0L);
     }
 
     private CompletableFuture<PushResult> sendWithToken(String payload, int transientAttempt,
                                                         boolean retriedAfterAuth,
                                                         boolean forceRefresh) {
+        return sendWithToken(payload, transientAttempt, retriedAfterAuth, forceRefresh, 0L);
+    }
+
+    private CompletableFuture<PushResult> sendWithToken(String payload, int transientAttempt,
+                                                        boolean retriedAfterAuth,
+                                                        boolean forceRefresh,
+                                                        long deadlineEpochMs) {
         String accessToken;
         try {
             accessToken = forceRefresh
@@ -148,7 +175,8 @@ public class GoogleHttpFcmGateway implements FcmGateway {
             log.warn("FCM access token unavailable: {}", ex.getMessage());
             if (ex.isRetryable() && transientAttempt < maxRetries) {
                 return retryAfterDelay(payload, transientAttempt,
-                        retriedAfterAuth || forceRefresh, forceRefresh);
+                        retriedAfterAuth || forceRefresh, forceRefresh, deadlineEpochMs,
+                        PushResult.failure("TOKEN_UNAVAILABLE", false));
             }
             return CompletableFuture.completedFuture(PushResult.failure("TOKEN_UNAVAILABLE", false));
         }
@@ -160,14 +188,15 @@ public class GoogleHttpFcmGateway implements FcmGateway {
             }
             if ("HTTP_401".equals(result.errorCode()) && !retriedAfterAuth) {
                 try {
-                    tokenProvider.forceRefreshToken();
-                    return sendWithToken(payload, 0, true);
+                    tokenProvider.refreshTokenIfMatches(accessToken);
+                    return sendWithToken(payload, 0, true, false, deadlineEpochMs);
                 } catch (FcmTokenException ex) {
                     log.warn("FCM token refresh after 401 failed: {}", ex.getMessage());
                     if (ex.isRetryable() && transientAttempt < maxRetries) {
                         // Retry the forced refresh directly instead of resending
                         // the cached token Google just rejected.
-                        return retryAfterDelay(payload, transientAttempt, true, true);
+                        return retryAfterDelay(payload, transientAttempt, true, true,
+                                deadlineEpochMs, result);
                     }
                     return CompletableFuture.completedFuture(result);
                 }
@@ -175,11 +204,16 @@ public class GoogleHttpFcmGateway implements FcmGateway {
             if (isTransient(result.errorCode()) && transientAttempt < maxRetries) {
                 long delayMillis = retryDelayMillis(result.errorCode(), transientAttempt,
                         outcome.retryAfterMillis());
+                if (deadlineEpochMs > 0L
+                        && System.currentTimeMillis() + delayMillis >= deadlineEpochMs) {
+                    return CompletableFuture.completedFuture(result);
+                }
                 return CompletableFuture
                         .supplyAsync(() -> null,
                                 CompletableFuture.delayedExecutor(delayMillis, TimeUnit.MILLISECONDS))
                         .thenCompose(ignored -> sendWithToken(
-                                payload, transientAttempt + 1, retriedAfterAuth, false));
+                                payload, transientAttempt + 1, retriedAfterAuth, false,
+                                deadlineEpochMs));
             }
             return CompletableFuture.completedFuture(result);
         });
@@ -187,13 +221,18 @@ public class GoogleHttpFcmGateway implements FcmGateway {
 
     private CompletableFuture<PushResult> retryAfterDelay(
             String payload, int transientAttempt, boolean retriedAfterAuth,
-            boolean forceRefresh) {
+            boolean forceRefresh, long deadlineEpochMs, PushResult skippedResult) {
         long delayMillis = retryDelayMillis("TOKEN_UNAVAILABLE", transientAttempt, NO_RETRY_AFTER);
+        if (deadlineEpochMs > 0L
+                && System.currentTimeMillis() + delayMillis >= deadlineEpochMs) {
+            return CompletableFuture.completedFuture(skippedResult);
+        }
         return CompletableFuture
                 .supplyAsync(() -> null,
                         CompletableFuture.delayedExecutor(delayMillis, TimeUnit.MILLISECONDS))
                 .thenCompose(ignored -> sendWithToken(
-                        payload, transientAttempt + 1, retriedAfterAuth, forceRefresh));
+                        payload, transientAttempt + 1, retriedAfterAuth, forceRefresh,
+                        deadlineEpochMs));
     }
 
     private CompletableFuture<SendOutcome> execute(String accessToken, String payload) {
@@ -261,8 +300,16 @@ public class GoogleHttpFcmGateway implements FcmGateway {
             return PushResult.failure("HTTP_" + status, false);
         }
         if (status == 404 || "NOT_FOUND".equals(error.status())) {
-            log.warn("FCM token no longer valid (HTTP {}), removing it", status);
-            return PushResult.unregistered("UNREGISTERED");
+            if (error.structured()) {
+                log.warn("FCM token no longer valid (HTTP {}), removing it", status);
+                return PushResult.unregistered("UNREGISTERED");
+            }
+            // A proxy or misconfigured API path can answer 404 with HTML/empty
+            // body. Deleting every token on an unstructured 404 would wipe all
+            // device registrations, so keep tokens unless Google's JSON error
+            // shape confirms the target is gone.
+            log.warn("FCM send failed with HTTP 404 without structured Google error; device token kept");
+            return PushResult.failure("HTTP_" + status, false);
         }
         if (status == 429 || "RESOURCE_EXHAUSTED".equals(error.status())) {
             return PushResult.failure("RESOURCE_EXHAUSTED", false);
@@ -316,7 +363,7 @@ public class GoogleHttpFcmGateway implements FcmGateway {
                 }
             }
         }
-        return new GoogleError(fcmErrorCode, hasFcmErrorDetail, text(error.get("status")), badRequest);
+        return new GoogleError(fcmErrorCode, hasFcmErrorDetail, text(error.get("status")), badRequest, true);
     }
 
     private static String text(JsonNode node) {
@@ -397,8 +444,8 @@ public class GoogleHttpFcmGateway implements FcmGateway {
 
     /** Structured view of a Google error body; only the actionable fields are kept. */
     private record GoogleError(String fcmErrorCode, boolean hasFcmErrorDetail,
-                               String status, boolean badRequest) {
-        public static final GoogleError NONE = new GoogleError(null, false, null, false);
+                               String status, boolean badRequest, boolean structured) {
+        public static final GoogleError NONE = new GoogleError(null, false, null, false, false);
     }
 
     @Override

@@ -71,28 +71,7 @@ public final class DeviceTokenRegistrationManagerTest {
     }
 
     @Test
-    public void logoutQueuesUnregisterAndReturnsBeforeItsCallback() {
-        Call<Void> call = mock(Call.class);
-        when(tokenStore.readTokens()).thenReturn(Maybe.just(tokens()));
-        when(tokenStore.readFcmDeviceToken()).thenReturn(Maybe.just(DEVICE_TOKEN));
-        when(tokenStore.savePendingDeviceTokenUnregister(DEVICE_TOKEN, "user-1"))
-                .thenReturn(Completable.complete());
-        when(deviceTokenApi.unregister(any(), anyString())).thenReturn(call);
-
-        manager.onLogout().test().assertComplete();
-
-        verify(tokenStore).savePendingDeviceTokenUnregister(DEVICE_TOKEN, "user-1");
-        ArgumentCaptor<Callback<Void>> callbackCaptor = ArgumentCaptor.forClass(Callback.class);
-        verify(call).enqueue(callbackCaptor.capture());
-        verify(scheduler, never()).enqueueSync();
-
-        callbackCaptor.getValue().onFailure(call, new IOException("offline"));
-
-        verify(scheduler).enqueueSync();
-    }
-
-    @Test
-    public void successfulLogoutUnregisterClearsOnlyItsPendingRequest() {
+    public void logoutUnregistersWhileBearerIsValidAndClearsPendingOnSuccess() throws Exception {
         Call<Void> call = mock(Call.class);
         when(tokenStore.readTokens()).thenReturn(Maybe.just(tokens()));
         when(tokenStore.readFcmDeviceToken()).thenReturn(Maybe.just(DEVICE_TOKEN));
@@ -101,15 +80,33 @@ public final class DeviceTokenRegistrationManagerTest {
         when(tokenStore.clearPendingDeviceTokenUnregister(DEVICE_TOKEN, "user-1"))
                 .thenReturn(Completable.complete());
         when(deviceTokenApi.unregister(any(), anyString())).thenReturn(call);
+        when(call.execute()).thenReturn(Response.success(204, null));
 
         manager.onLogout().test().assertComplete();
 
-        ArgumentCaptor<Callback<Void>> callbackCaptor = ArgumentCaptor.forClass(Callback.class);
-        verify(call).enqueue(callbackCaptor.capture());
-        callbackCaptor.getValue().onResponse(call, Response.success(204, null));
-
+        verify(tokenStore).savePendingDeviceTokenUnregister(DEVICE_TOKEN, "user-1");
+        verify(deviceTokenApi).unregister(any(), org.mockito.ArgumentMatchers.eq(
+                "Bearer " + ACCESS_TOKEN));
+        verify(call).execute();
         verify(tokenStore).clearPendingDeviceTokenUnregister(DEVICE_TOKEN, "user-1");
         verify(scheduler, never()).enqueueSync();
+    }
+
+    @Test
+    public void failedLogoutUnregisterKeepsPendingSchedulesRetryAndCompletes() throws Exception {
+        Call<Void> call = mock(Call.class);
+        when(tokenStore.readTokens()).thenReturn(Maybe.just(tokens()));
+        when(tokenStore.readFcmDeviceToken()).thenReturn(Maybe.just(DEVICE_TOKEN));
+        when(tokenStore.savePendingDeviceTokenUnregister(DEVICE_TOKEN, "user-1"))
+                .thenReturn(Completable.complete());
+        when(deviceTokenApi.unregister(any(), anyString())).thenReturn(call);
+        when(call.execute()).thenThrow(new IOException("offline"));
+
+        manager.onLogout().test().assertComplete();
+
+        verify(tokenStore).savePendingDeviceTokenUnregister(DEVICE_TOKEN, "user-1");
+        verify(tokenStore, never()).clearPendingDeviceTokenUnregister(anyString(), any());
+        verify(scheduler).enqueueSync();
     }
 
     @Test

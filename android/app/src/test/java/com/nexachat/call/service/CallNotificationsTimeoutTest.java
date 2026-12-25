@@ -1,6 +1,8 @@
 package com.nexachat.call.service;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import com.nexachat.call.model.CallMediaType;
 import com.nexachat.call.core.IncomingCallPushData;
 import org.junit.Test;
@@ -24,5 +26,13 @@ public final class CallNotificationsTimeoutTest {
                 "me", now + 150_000L, 7L, CallMediaType.VIDEO);
         assertEquals(60_000L, CallNotifications.incomingTimeoutMs(longRing, now));
         assertEquals(45_000L, CallNotifications.incomingTimeoutMs(null, now));
+    }
+
+    @Test
+    public void callStyleRequiresFullScreenAccessOnAndroid14AndNewer() {
+        assertTrue(CallNotifications.useCallStyle(33, false));
+        assertTrue(CallNotifications.useCallStyle(34, true));
+        assertFalse(CallNotifications.useCallStyle(34, false));
+        assertFalse(CallNotifications.useCallStyle(36, false));
     }
 }

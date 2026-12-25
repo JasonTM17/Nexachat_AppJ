@@ -1114,6 +1114,8 @@
     <string name="notification_health_channels">Message &amp; call channels: %1$s</string>
     <string name="notification_health_open_settings">System settings</string>
     <string name="inbox_notifications_off_message">Notifications are off. Turn them on to receive new message alerts.</string>
+    <string name="admin_test_notification_channel">Administrator alerts</string>
+    <string name="admin_test_notification_channel_description">Test notifications sent by NexaChat administrators</string>
     <string name="notification_fullscreen_prompt_title">Allow full-screen call alerts</string>
     <string name="notification_fullscreen_prompt_message">To show incoming calls on the lock screen while NexaChat is closed, allow full-screen notifications in system settings.</string>
     <string name="notification_fullscreen_prompt_open">Open settings</string>

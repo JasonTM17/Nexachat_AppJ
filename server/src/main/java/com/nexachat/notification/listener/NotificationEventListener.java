@@ -23,6 +23,8 @@ import com.nexachat.presence.support.PresenceSessionState;
 import com.nexachat.user.entity.User;
 import com.nexachat.user.repository.UserBlockRepository;
 import com.nexachat.user.repository.UserRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -40,6 +42,8 @@ import java.util.UUID;
 
 @Component
 public class NotificationEventListener {
+
+    private static final Logger log = LoggerFactory.getLogger(NotificationEventListener.class);
 
     private final FcmPushService fcmPushService;
     private final ConversationMemberRepository memberRepository;
@@ -95,6 +99,15 @@ public class NotificationEventListener {
      */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onMessageCreated(MessageCreatedEvent event) {
+        try {
+            dispatchMessageCreated(event);
+        } catch (RuntimeException failure) {
+            log.warn("Notification listener failed: {}",
+                    failure.getClass().getSimpleName());
+        }
+    }
+
+    private void dispatchMessageCreated(MessageCreatedEvent event) {
         if (event.replay()) {
             return;
         }
@@ -201,7 +214,16 @@ public class NotificationEventListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onCallRinging(CallRingingEvent event) {
-        // W2A-01: a call always rings on every device — presence never gates
+        try {
+            dispatchCallRinging(event);
+        } catch (RuntimeException failure) {
+            log.warn("Notification listener failed: {}",
+                    failure.getClass().getSimpleName());
+        }
+    }
+
+    private void dispatchCallRinging(CallRingingEvent event) {
+        // W2A-01: a call always rings on every device - presence never gates
         // it (a socket can look online while half-open), so the invite is
         // sent unconditionally; the client self-drops a duplicate.
         callRegistry.find(event.callId()).ifPresent(session -> {
@@ -235,6 +257,15 @@ public class NotificationEventListener {
      */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onCallAccepted(CallAcceptedEvent event) {
+        try {
+            dispatchCallAccepted(event);
+        } catch (RuntimeException failure) {
+            log.warn("Notification listener failed: {}",
+                    failure.getClass().getSimpleName());
+        }
+    }
+
+    private void dispatchCallAccepted(CallAcceptedEvent event) {
         if (event == null || event.callId() == null) {
             return;
         }
@@ -253,6 +284,15 @@ public class NotificationEventListener {
      */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onCallTerminal(CallTerminalEvent event) {
+        try {
+            dispatchCallTerminal(event);
+        } catch (RuntimeException failure) {
+            log.warn("Notification listener failed: {}",
+                    failure.getClass().getSimpleName());
+        }
+    }
+
+    private void dispatchCallTerminal(CallTerminalEvent event) {
         if (event == null || event.callId() == null) {
             return;
         }
@@ -296,6 +336,15 @@ public class NotificationEventListener {
      */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onActivityCreated(ActivityCreatedEvent event) {
+        try {
+            dispatchActivityCreated(event);
+        } catch (RuntimeException failure) {
+            log.warn("Notification listener failed: {}",
+                    failure.getClass().getSimpleName());
+        }
+    }
+
+    private void dispatchActivityCreated(ActivityCreatedEvent event) {
         if (event == null || event.recipientId() == null || event.kind() == null) {
             return;
         }
@@ -328,6 +377,15 @@ public class NotificationEventListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onGroupCallState(GroupCallStateEvent event) {
+        try {
+            dispatchGroupCallState(event);
+        } catch (RuntimeException failure) {
+            log.warn("Notification listener failed: {}",
+                    failure.getClass().getSimpleName());
+        }
+    }
+
+    private void dispatchGroupCallState(GroupCallStateEvent event) {
         if (event == null || event.conversationId() == null || (!event.started() && !event.ended())) {
             return;
         }

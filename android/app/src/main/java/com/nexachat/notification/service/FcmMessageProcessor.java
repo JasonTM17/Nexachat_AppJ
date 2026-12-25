@@ -72,6 +72,7 @@ public final class FcmMessageProcessor {
     public static final String TYPE_GROUP_CALL_STARTED = "GROUP_CALL_STARTED";
     public static final String TYPE_GROUP_CALL_ENDED = "GROUP_CALL_ENDED";
     public static final String TYPE_APP_UPDATE_AVAILABLE = "APP_UPDATE_AVAILABLE";
+    public static final String TYPE_ADMIN_TEST_PUSH = "ADMIN_TEST_PUSH";
     private static final int MAX_VERSION_NAME_LENGTH = 32;
 
     @FunctionalInterface
@@ -336,6 +337,7 @@ public final class FcmMessageProcessor {
                         || TYPE_CALL_CANCELLED.equalsIgnoreCase(type)
                         || TYPE_GROUP_CALL_STARTED.equalsIgnoreCase(type)
                         || TYPE_GROUP_CALL_ENDED.equalsIgnoreCase(type)
+                        || TYPE_ADMIN_TEST_PUSH.equalsIgnoreCase(type)
                 ? MAX_REMINDER_PAYLOAD_BYTES
                 : MAX_PAYLOAD_BYTES;
         if (exceedsPayloadLimit(data, maxPayloadBytes)) {
@@ -360,8 +362,26 @@ public final class FcmMessageProcessor {
             return handleGroupCallEnded(data).onErrorComplete();
         } else if (TYPE_APP_UPDATE_AVAILABLE.equalsIgnoreCase(type)) {
             return handleAppUpdateAvailable(data).onErrorComplete();
+        } else if (TYPE_ADMIN_TEST_PUSH.equalsIgnoreCase(type)) {
+            return handleAdminTestPush(data).onErrorComplete();
         }
         return Completable.complete();
+    }
+
+    private Completable handleAdminTestPush(@NonNull Map<String, String> data) {
+        String recipientId = data.get("recipientId");
+        if (!hasText(recipientId)
+                || !hasText(data.get("title"))
+                || !hasText(data.get("body"))
+                || !hasText(data.get("historyId"))) {
+            return Completable.complete();
+        }
+        return notificationAdmission.admitAudience(recipientId)
+                .subscribeOn(ioScheduler)
+                .doOnSuccess(session -> tokenRefresher.runIfSessionCurrent(
+                        session.sessionEpoch(),
+                        () -> AdminTestNotifications.show(context, data)))
+                .ignoreElement();
     }
 
     private Completable handleAppUpdateAvailable(@NonNull Map<String, String> data) {
@@ -725,12 +745,15 @@ public final class FcmMessageProcessor {
 
     private Completable handleStreakReminder(@NonNull Map<String, String> data) {
         String conversationId = data.get("conversationId");
-        if (!hasText(conversationId)) {
+        String recipientId = data.get("recipientId");
+        if (!hasText(conversationId) || !hasText(recipientId)) {
             return Completable.complete();
         }
         String peerName = data.get("peerName");
         int count = parseStreakCount(data.get("count"));
-        return notificationAdmission.admitCurrentSession(conversationId)
+        // Bound to the push's explicit audience; admitPush verifies the JWT
+        // subject matches recipientId and that membership can be hydrated.
+        return notificationAdmission.admitPush(recipientId, conversationId)
                 .subscribeOn(ioScheduler)
                 .doOnSuccess(session -> {
                     if (foregroundConversationTracker.isForegroundConversation(conversationId)) {

@@ -66,6 +66,7 @@ public final class AuthRepositoryDeleteAccountTest {
         verify(tokenRefresher).onLogout();
         verify(tokenStore).clear();
         verify(sessionEvents).emitLoggedOut();
+        verify(tokenManager, org.mockito.Mockito.never()).onLogout();
         assertEquals(Integer.valueOf(com.nexachat.R.string.login_account_deleted_notice),
                 loginNotice.consume());
 

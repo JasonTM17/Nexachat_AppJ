@@ -67,7 +67,13 @@ public final class CallNotificationObserver implements CallManager.CallListener 
     public void onCallChanged(CallSession session) {
         if (CallNotifications.isIncomingRinging(session)) {
             IncomingCallPushData pushData = callManager.currentIncomingPushData(session.getCallId());
-            boolean posted = CallNotifications.showIncoming(appContext, session, pushData);
+            boolean posted = false;
+            try {
+                posted = CallNotifications.showIncoming(appContext, session, pushData);
+            } catch (RuntimeException rejectedByOs) {
+                // A rejected call notification must never crash the process; the
+                // fallback path still tries to surface the incoming-call activity.
+            }
             if (posted) {
                 activityFallbackCallId = null;
             }

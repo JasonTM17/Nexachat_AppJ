@@ -9,6 +9,7 @@ import androidx.annotation.StringRes;
 import com.nexachat.R;
 import com.nexachat.core.common.AppLocaleManager;
 import com.nexachat.feature.groupcall.service.GroupCallNotifications;
+import com.nexachat.notification.service.AdminTestNotifications;
 import com.nexachat.notification.service.AppUpdateNotifications;
 import com.nexachat.notification.service.MessageNotifications;
 /**
@@ -46,7 +47,10 @@ public final class NotificationChannelLabels {
                     R.string.live_location_channel_description),
             new Entry(AppUpdateNotifications.CHANNEL_ID,
                     R.string.app_update_notification_channel,
-                    R.string.app_update_notification_channel_description)
+                    R.string.app_update_notification_channel_description),
+            new Entry(AdminTestNotifications.CHANNEL_ID,
+                    R.string.admin_test_notification_channel,
+                    R.string.admin_test_notification_channel_description)
     };
 
     private NotificationChannelLabels() {

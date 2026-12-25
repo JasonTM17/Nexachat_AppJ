@@ -140,6 +140,17 @@ public class ReminderDeliveryFailureTest {
     }
 
     @Test
+    public void permanentPushFailureAdvancesInsteadOfStarvingNewerReminders() {
+        Fixture fixture = Fixture.withDevices("token-a");
+        when(fixture.fcmGateway.sendDataPush(eq("token-a"), anyMap(), anyString(), anyLong()))
+                .thenReturn(CompletableFuture.completedFuture(PushResult.failure("HTTP_400", false)));
+
+        assertThat(fixture.scheduler.runOnce()).isEqualTo(1);
+
+        verify(fixture.claimService).advance(eq(fixture.reminderId), any(UUID.class));
+    }
+
+    @Test
     public void unregisteredTokenAdvancesWithoutRetry() {
         Fixture fixture = Fixture.withDevices("token-a");
         when(fixture.fcmGateway.sendDataPush(eq("token-a"), anyMap(), anyString(), anyLong()))

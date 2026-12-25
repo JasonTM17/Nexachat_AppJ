@@ -27,25 +27,71 @@ public final class FirebaseTokenProvider {
         String fetchToken() throws Exception;
     }
 
+    /** Seam so JVM tests can model devices without Google Play Services. */
+    @FunctionalInterface
+    public interface PlayServicesProbe {
+        boolean isAvailable();
+    }
+
     private final FirebaseConfigProbe configProbe;
     private final TokenSource tokenSource;
+    private final PlayServicesProbe playServicesProbe;
 
     @Inject
     public FirebaseTokenProvider(@ApplicationContext @NonNull Context context) {
-        this(() -> FirebaseConfigDetector.isDefaultAppConfigured(context), new FirebaseTokenSource());
+        this(() -> FirebaseConfigDetector.isDefaultAppConfigured(context),
+                new FirebaseTokenSource(), () -> PlayServicesAvailability.isAvailable(context));
     }
 
     @VisibleForTesting
     public FirebaseTokenProvider(
             @NonNull FirebaseConfigProbe configProbe,
             @NonNull TokenSource tokenSource) {
+        this(configProbe, tokenSource, () -> true);
+    }
+
+    @VisibleForTesting
+    public FirebaseTokenProvider(
+            @NonNull FirebaseConfigProbe configProbe,
+            @NonNull TokenSource tokenSource,
+            @NonNull PlayServicesProbe playServicesProbe) {
         this.configProbe = configProbe;
         this.tokenSource = tokenSource;
+        this.playServicesProbe = playServicesProbe;
     }
 
     /** True only when a default Firebase app is initialized, so a token fetch is safe to attempt. */
     public boolean isConfigured() {
         return configProbe.isDefaultAppConfigured();
+    }
+
+    /** False on de-Googled/Huawei devices even when google-services resources exist. */
+    public boolean isPlayServicesAvailable() {
+        return playServicesProbe.isAvailable();
+    }
+
+    /**
+     * Resolves Google Play Services availability without a hard compile-time
+     * dependency. Missing runtime classes mean the device cannot use FCM.
+     */
+    private static final class PlayServicesAvailability {
+        private PlayServicesAvailability() { }
+
+        static boolean isAvailable(@NonNull Context context) {
+            try {
+                Class<?> availability = Class.forName(
+                        "com.google.android.gms.common.GoogleApiAvailability");
+                Object instance = availability.getMethod("getInstance").invoke(null);
+                int status = (Integer) availability
+                        .getMethod("isGooglePlayServicesAvailable", Context.class)
+                        .invoke(instance, context.getApplicationContext());
+                int success = Class.forName("com.google.android.gms.common.ConnectionResult")
+                        .getField("SUCCESS").getInt(null);
+                return status == success;
+            } catch (Throwable unavailable) {
+                return false;
+            }
+        }
     }
 
     /** Returns null when this build has no Firebase options; retrieval failures propagate for retry. */

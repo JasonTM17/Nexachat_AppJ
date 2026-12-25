@@ -106,6 +106,17 @@ class NotificationEventListenerTest {
     }
 
     @Test
+    void afterCommitDispatchFailureNeverEscapesToTheCommittedCaller() {
+        MessageResponse message = message(Message.Type.TEXT, 13L);
+        when(memberRepository.findPushRecipients(eq(conversationId), any(Instant.class), any(Instant.class)))
+                .thenThrow(new RuntimeException("statement timeout"));
+
+        org.assertj.core.api.Assertions.assertThatCode(() -> listener.onMessageCreated(
+                        new MessageCreatedEvent(conversationId, message)))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
     void replayedSendDoesNotDispatchPushOrReadRecipients() {
         listener.onMessageCreated(new MessageCreatedEvent(
                 conversationId, message(Message.Type.TEXT, 7L), null, true));

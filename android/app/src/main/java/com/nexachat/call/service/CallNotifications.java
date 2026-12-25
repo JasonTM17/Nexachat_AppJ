@@ -123,6 +123,46 @@ public final class CallNotifications {
                 .setImportant(true)
                 .build();
         long timeoutMs = incomingTimeoutMs(pushData, System.currentTimeMillis());
+        boolean useCallStyle = useCallStyle(Build.VERSION.SDK_INT, canUseFullScreen);
+        Notification notification = buildIncomingNotification(
+                appContext, session, copy, callerPerson, open, accept, decline,
+                canUseFullScreen, useCallStyle, isVideo, timeoutMs);
+        // Keep ringing like the system dialer when full-screen intent is suppressed.
+        notification.flags |= Notification.FLAG_INSISTENT;
+        boolean posted = notifySafely(appContext, INCOMING_NOTIFICATION_ID, notification);
+        if (!posted && useCallStyle) {
+            // Android 14+ can reject CallStyle when full-screen access was revoked
+            // between the capability check and notify(); fall back to a plain
+            // high-priority call notification with Accept/Decline actions.
+            Notification fallback = buildIncomingNotification(
+                    appContext, session, copy, callerPerson, open, accept, decline,
+                    canUseFullScreen, false, isVideo, timeoutMs);
+            fallback.flags |= Notification.FLAG_INSISTENT;
+            posted = notifySafely(appContext, INCOMING_NOTIFICATION_ID, fallback);
+        }
+        if (posted) {
+            postedIncomingCallId = session.getCallId();
+        }
+        return posted;
+    }
+
+    /** Android 14+ rejects CallStyle unless a full-screen intent is attached or FGS/UIJ backed. */
+    static boolean useCallStyle(int sdkInt, boolean canUseFullScreen) {
+        return sdkInt < 34 || canUseFullScreen;
+    }
+
+    private static Notification buildIncomingNotification(
+            Context appContext,
+            CallSession session,
+            CallNotificationPrivacyPolicy.Content copy,
+            Person callerPerson,
+            PendingIntent open,
+            PendingIntent accept,
+            PendingIntent decline,
+            boolean canUseFullScreen,
+            boolean useCallStyle,
+            boolean isVideo,
+            long timeoutMs) {
         NotificationCompat.Builder builder = new NotificationCompat.Builder(appContext, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(copy.getPrivateTitle())
@@ -134,25 +174,24 @@ public final class CallNotifications {
                 .setOngoing(true)
                 .setAutoCancel(false)
                 .setTimeoutAfter(timeoutMs)
-                .setStyle(NotificationCompat.CallStyle.forIncomingCall(callerPerson, decline, accept)
-                        .setIsVideo(isVideo))
                 .setContentIntent(open);
+        if (useCallStyle) {
+            builder.setStyle(NotificationCompat.CallStyle.forIncomingCall(
+                            callerPerson, decline, accept)
+                    .setIsVideo(isVideo));
+        } else {
+            builder.addAction(android.R.drawable.sym_action_call,
+                            appContext.getString(R.string.call_accept), accept)
+                    .addAction(android.R.drawable.ic_menu_close_clear_cancel,
+                            appContext.getString(R.string.call_decline), decline);
+        }
         if (canUseFullScreen) {
             builder.setFullScreenIntent(open, true);
-        } else {
-            builder.setPriority(NotificationCompat.PRIORITY_MAX);
         }
         Bundle extras = new Bundle();
         extras.putString(EXTRA_INCOMING_CALL_ID, session.getCallId());
         builder.addExtras(extras);
-        Notification notification = builder.build();
-        // Keep ringing like the system dialer when full-screen intent is suppressed.
-        notification.flags |= Notification.FLAG_INSISTENT;
-        boolean posted = notifySafely(appContext, INCOMING_NOTIFICATION_ID, notification);
-        if (posted) {
-            postedIncomingCallId = session.getCallId();
-        }
-        return posted;
+        return builder.build();
     }
 
     /** Remaining server ring window for a push invite, clamped to a sane notification timeout. */
@@ -585,8 +624,9 @@ public final class CallNotifications {
         try {
             NotificationManagerCompat.from(context).notify(id, notification);
             return true;
-        } catch (SecurityException ignored) {
-            // Android 13+ may suppress notifications until the user grants POST_NOTIFICATIONS.
+        } catch (SecurityException | IllegalArgumentException ignored) {
+            // Android 13+ may suppress notifications until permission is granted;
+            // Android 14+ rejects CallStyle without full-screen/FGS backing.
             return false;
         }
     }

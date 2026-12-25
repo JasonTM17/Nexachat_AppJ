@@ -2,7 +2,7 @@ package com.nexachat.notification.policy;
 
 /** Bounded retry policy shared by device-token work and its JVM tests. */
 public final class DeviceTokenRetryPolicy {
-    public static final int MAX_RETRIES = 4;
+    public static final int MAX_RETRIES = 7;
 
     private DeviceTokenRetryPolicy() { }
 

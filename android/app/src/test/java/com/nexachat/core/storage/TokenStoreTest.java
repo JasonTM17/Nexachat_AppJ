@@ -241,6 +241,8 @@ public final class TokenStoreTest {
                 state.getValue().get(PreferencesKeys.stringKey("fcm_device_token")));
         assertNotEquals("pending-token-fixture",
                 state.getValue().get(PreferencesKeys.stringKey("pending_device_unregister_token")));
+        assertNotEquals("user-1",
+                state.getValue().get(PreferencesKeys.stringKey("pending_device_unregister_user_id")));
     }
 
     @Test

@@ -112,13 +112,23 @@ public class AdminNotificationService {
             throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
         }
 
+        // A token can be shared by several accounts on one physical device.
+        // Only send to tokens whose CURRENT owner is the target account; an
+        // older target-owned row on a phone now signed into another account
+        // must not receive this admin test payload.
         List<DeviceRow> rows = jdbc.query("""
-                SELECT token, platform FROM user_device_tokens
+                SELECT token, platform FROM (
+                    SELECT DISTINCT ON (token) token, platform, user_id
+                    FROM user_device_tokens
+                    WHERE token IN (SELECT token FROM user_device_tokens WHERE user_id = ?)
+                    ORDER BY token,
+                             updated_at DESC NULLS LAST,
+                             last_used_at DESC NULLS LAST
+                ) current_owner
                 WHERE user_id = ?
-                ORDER BY COALESCE(last_used_at, updated_at) DESC
                 LIMIT ?
                 """, (rs, rowNum) -> new DeviceRow(rs.getString("token"), rs.getString("platform")),
-                targetUserId, MAX_DEVICES);
+                targetUserId, targetUserId, MAX_DEVICES);
         Map<String, String> uniqueTokens = new LinkedHashMap<>();
         for (DeviceRow row : rows) {
             if (row.token() != null && !row.token().isBlank()) {
@@ -142,22 +152,27 @@ public class AdminNotificationService {
         } else {
             Map<String, String> data = new LinkedHashMap<>();
             data.put("type", "ADMIN_TEST_PUSH");
+            data.put("recipientId", targetUserId.toString());
             data.put("historyId", historyId.toString());
             data.put("title", title);
             data.put("body", body);
             data.put("sentAt", createdAt.toString());
             // Dispatch every device push first, then await them under one shared
             // deadline so N devices never multiply the request latency.
+            long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(PUSH_TIMEOUT_SECONDS);
             List<CompletableFuture<PushResult>> pushes = new ArrayList<>(uniqueTokens.size());
+            List<String> pushTokens = new ArrayList<>(uniqueTokens.size());
             for (Map.Entry<String, String> entry : uniqueTokens.entrySet()) {
+                pushTokens.add(entry.getKey());
                 try {
                     pushes.add(fcmGateway.sendDataPush(entry.getKey(), data, "HIGH", 600L));
                 } catch (RuntimeException failure) {
                     pushes.add(null);
                 }
             }
-            long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(PUSH_TIMEOUT_SECONDS);
-            for (CompletableFuture<PushResult> future : pushes) {
+            for (int i = 0; i < pushes.size(); i++) {
+                CompletableFuture<PushResult> future = pushes.get(i);
+                String pushToken = pushTokens.get(i);
                 try {
                     long remaining = deadlineNanos - System.nanoTime();
                     PushResult result = future == null || remaining <= 0L ? null
@@ -168,6 +183,10 @@ public class AdminNotificationService {
                         rejected++;
                         if (result != null && result.unregistered()) {
                             unregistered++;
+                            jdbc.update("""
+                                    DELETE FROM user_device_tokens
+                                    WHERE user_id = ? AND token = ?
+                                    """, targetUserId, pushToken);
                         }
                     }
                 } catch (InterruptedException interrupted) {

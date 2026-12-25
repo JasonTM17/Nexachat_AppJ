@@ -3,6 +3,7 @@ package com.nexachat.notification.service;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.nexachat.core.network.api.DeviceTokenApi;
+import com.nexachat.core.storage.SessionSnapshot;
 import com.nexachat.core.storage.TokenStore;
 import com.nexachat.core.storage.TokenStore.PendingDeviceTokenUnregister;
 import com.nexachat.core.storage.Tokens;
@@ -24,6 +25,8 @@ public final class DeviceTokenSyncExecutor {
     private final DeviceTokenApi deviceTokenApi;
     private final FirebaseTokenProvider firebaseTokenProvider;
     private final Moshi moshi;
+    /** Serializes overlapping one-time/periodic/cancelled worker bodies. */
+    private final Object reconcileLock = new Object();
 
     @Inject
     public DeviceTokenSyncExecutor(
@@ -40,7 +43,9 @@ public final class DeviceTokenSyncExecutor {
     @NonNull
     public Outcome execute(int runAttemptCount) {
         try {
-            return reconcile(runAttemptCount);
+            synchronized (reconcileLock) {
+                return reconcile(runAttemptCount);
+            }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             DeviceTokenDiagnostics.warnError(InterruptedException.class);
@@ -52,42 +57,87 @@ public final class DeviceTokenSyncExecutor {
     }
 
     private Outcome reconcile(int runAttemptCount) throws Exception {
-        Tokens session = tokenStore.readTokens().blockingGet();
-        PendingDeviceTokenUnregister pending = tokenStore.readPendingDeviceTokenUnregister().blockingGet();
+        PendingDeviceTokenUnregister pending =
+                tokenStore.readPendingDeviceTokenUnregister().blockingGet();
+        SessionSnapshot snapshot = tokenStore.readSessionSnapshot().blockingGet();
+        Tokens session = null;
+        if (snapshot != null && snapshot.admitsRefresh()) {
+            session = tokenStore.readTokensForSession(snapshot.getEpoch()).blockingGet();
+        }
         if (session == null) {
-            if (pending == null) {
+            if (snapshot != null && snapshot.getLifecycle() != SessionSnapshot.Lifecycle.ACTIVE) {
+                DeviceTokenDiagnostics.info(DeviceTokenDiagnostics.SESSION_INACTIVE);
+            } else if (pending != null) {
+                // Keep the encrypted pending request for the owner's next active
+                // session instead of burning retries with no bearer to send it.
+                DeviceTokenDiagnostics.warn(DeviceTokenDiagnostics.PENDING_UNREGISTER_NO_SESSION);
+            } else {
                 DeviceTokenDiagnostics.info(DeviceTokenDiagnostics.NO_SESSION);
-                return Outcome.SUCCESS;
             }
-            DeviceTokenDiagnostics.warn("PENDING_UNREGISTER_NO_SESSION");
-            return retryOrFail(runAttemptCount);
+            return Outcome.SUCCESS;
         }
 
         String userId = TimeAndJwt.userIdFromJwt(session.getAccessToken(), moshi);
-        boolean firebaseConfigured = false;
-        String deviceToken = tokenStore.readFcmDeviceToken().blockingGet();
-        if (deviceToken == null) {
-            firebaseConfigured = firebaseTokenProvider.isConfigured();
-            if (firebaseConfigured) {
-                deviceToken = firebaseTokenProvider.getTokenIfConfigured();
-                if (deviceToken != null) {
-                    tokenStore.saveFcmDeviceToken(deviceToken).blockingAwait();
+        boolean firebaseConfigured = firebaseTokenProvider.isConfigured();
+        if (firebaseConfigured && !firebaseTokenProvider.isPlayServicesAvailable()) {
+            // A build with google-services resources on a device without Google
+            // Play Services cannot obtain or refresh an FCM token. Fail fast
+            // instead of retrying four long timeouts on every foreground.
+            DeviceTokenDiagnostics.warn(DeviceTokenDiagnostics.PLAY_SERVICES_UNAVAILABLE);
+            return Outcome.SUCCESS;
+        }
+
+        String storedToken = tokenStore.readFcmDeviceToken().blockingGet();
+        String deviceToken = storedToken;
+        if (firebaseConfigured) {
+            String fetched = null;
+            try {
+                fetched = firebaseTokenProvider.getTokenIfConfigured();
+            } catch (Exception fetchFailure) {
+                if (storedToken == null) {
+                    DeviceTokenDiagnostics.warn(DeviceTokenDiagnostics.TOKEN_NULL);
+                    return retryOrFail(runAttemptCount);
                 }
+                // Keep the last known token usable while Firebase recovers; the
+                // next sync still re-fetches and reconciles a rotated token.
+                DeviceTokenDiagnostics.warn(DeviceTokenDiagnostics.TOKEN_REFRESH_FAILED);
+            }
+            if (fetched != null && !fetched.isBlank()) {
+                if (!fetched.equals(storedToken)) {
+                    tokenStore.saveFcmDeviceToken(fetched).blockingAwait();
+                }
+                deviceToken = fetched;
+            } else if (storedToken == null) {
+                DeviceTokenDiagnostics.warn(DeviceTokenDiagnostics.TOKEN_NULL);
+                return retryOrFail(runAttemptCount);
             }
         }
 
-        if (pending != null && canUnregister(pending, userId, deviceToken)) {
-            Response<Void> unregisterResponse = deviceTokenApi
-                    .unregister(new DeviceTokenApi.UnregisterRequest(pending.getToken()), null)
-                    .execute();
-            if (!unregisterResponse.isSuccessful()) {
-                DeviceTokenDiagnostics.warnHttp(unregisterResponse.code());
-                return retryOrFail(runAttemptCount);
+        boolean pendingForCurrentOwner = pending != null
+                && (pending.getOwnerUserId() == null
+                        || pending.getOwnerUserId().equals(userId));
+        if (pendingForCurrentOwner) {
+            if (deviceToken != null && deviceToken.equals(pending.getToken())) {
+                // The owner signed back in on the same install; registering this
+                // token again supersedes the logout unregister.
+                tokenStore.clearPendingDeviceTokenUnregister(
+                        pending.getToken(), pending.getOwnerUserId()).blockingAwait();
+                pending = null;
+            } else {
+                Response<Void> unregisterResponse = deviceTokenApi
+                        .unregister(new DeviceTokenApi.UnregisterRequest(pending.getToken()), null)
+                        .execute();
+                if (unregisterResponse.isSuccessful()) {
+                    tokenStore.clearPendingDeviceTokenUnregister(
+                            pending.getToken(), pending.getOwnerUserId()).blockingAwait();
+                    DeviceTokenDiagnostics.info(DeviceTokenDiagnostics.UNREGISTERED);
+                    pending = null;
+                } else {
+                    // Leave the pending request for a later sync; never block
+                    // registering the active session's token behind it.
+                    DeviceTokenDiagnostics.warnHttp(unregisterResponse.code());
+                }
             }
-            tokenStore.clearPendingDeviceTokenUnregister(
-                    pending.getToken(), pending.getOwnerUserId()).blockingAwait();
-            DeviceTokenDiagnostics.info(DeviceTokenDiagnostics.UNREGISTERED);
-            pending = null;
         }
 
         if (deviceToken == null) {
@@ -103,11 +153,16 @@ public final class DeviceTokenSyncExecutor {
                 new DeviceTokenApi.RegistrationRequest(deviceToken)).execute();
         if (!registerResponse.isSuccessful()) {
             DeviceTokenDiagnostics.warnHttp(registerResponse.code());
-            return retryOrFail(runAttemptCount);
+            return shouldRetryHttp(registerResponse.code())
+                    ? retryOrFail(runAttemptCount)
+                    : Outcome.FAILURE;
         }
 
-        // A successful registration transfers a shared token to this session on the server.
-        if (pending != null && deviceToken.equals(pending.getToken())) {
+        // A successful registration transfers a shared token to this session on
+        // the server. Clear only a pending unregister owned by this account (or
+        // ownerless); another signed-out account's pending request stays intact.
+        if (pending != null && pendingForCurrentOwner
+                && deviceToken.equals(pending.getToken())) {
             tokenStore.clearPendingDeviceTokenUnregister(
                     pending.getToken(), pending.getOwnerUserId()).blockingAwait();
         }
@@ -115,14 +170,8 @@ public final class DeviceTokenSyncExecutor {
         return Outcome.SUCCESS;
     }
 
-    private static boolean canUnregister(
-            PendingDeviceTokenUnregister pending,
-            @Nullable String currentUserId,
-            @Nullable String currentDeviceToken) {
-        if (pending.getOwnerUserId() == null || pending.getOwnerUserId().equals(currentUserId)) {
-            return true;
-        }
-        return pending.getToken().equals(currentDeviceToken);
+    private static boolean shouldRetryHttp(int status) {
+        return status == 408 || status == 425 || status == 429 || status >= 500;
     }
 
     private static Outcome retryOrFail(int runAttemptCount) {
@@ -130,5 +179,4 @@ public final class DeviceTokenSyncExecutor {
                 ? Outcome.RETRY
                 : Outcome.FAILURE;
     }
-
 }

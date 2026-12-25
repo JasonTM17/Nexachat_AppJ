@@ -91,6 +91,24 @@ public class FcmReminderPushSenderTest {
     }
 
     @Test
+    public void sharedTokenOwnedByNonMemberIsSkippedForMemberReminder() {
+        UUID member = UUID.randomUUID();
+        UUID outsider = UUID.randomUUID();
+        UserDeviceToken oldMemberRow = device(
+                "shared-token", member, Instant.parse("2026-11-10T08:00:00Z"));
+        UserDeviceToken newOutsiderRow = device(
+                "shared-token", outsider, Instant.parse("2026-11-11T08:00:00Z"));
+        when(tokenRepository.findByUserIdIn(any())).thenReturn(List.of(oldMemberRow));
+        when(tokenRepository.findByTokenIn(any()))
+                .thenReturn(List.of(oldMemberRow, newOutsiderRow));
+
+        sender.send(delivery, List.of(member));
+
+        verify(fcmGateway, never())
+                .sendDataPush(anyString(), anyMap(), anyString(), anyLong());
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     public void aSharedDeviceTokenIsAddressedToTheAccountSignedInLast() {
         UUID earlier = UUID.randomUUID();
