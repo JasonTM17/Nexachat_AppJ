@@ -51,12 +51,12 @@
   function resolvedTheme() {
     return storedTheme() || systemTheme();
   }
-  function reportTheme() {
+  function reportTheme(explicitTheme) {
     try {
-      if (typeof window !== 'undefined') window.nexachatDesktop?.setTheme?.(theme);
+      if (typeof window !== 'undefined') window.nexachatDesktop?.setTheme?.(explicitTheme || storedTheme() || 'system');
     } catch { /* Desktop bridge is optional. */ }
   }
-  function applyTheme(value) {
+  function applyTheme(value, explicitTheme) {
     theme = value === 'dark' ? 'dark' : 'light';
     root.setAttribute('data-theme', theme);
     if (landing) {
@@ -65,7 +65,7 @@
         source.media = theme === 'dark' ? 'all' : 'not all';
       }
     }
-    reportTheme();
+    reportTheme(explicitTheme);
   }
   try {
     applyTheme(resolvedTheme());
@@ -93,8 +93,9 @@
       const toggle = document.getElementById('home-theme');
       toggle.hidden = false;
       toggle.addEventListener('click', () => {
-        applyTheme(theme === 'dark' ? 'light' : 'dark');
-        try { localStorage.setItem(themeKey, theme); } catch { /* Tab only. */ }
+        const next = theme === 'dark' ? 'light' : 'dark';
+        try { localStorage.setItem(themeKey, next); } catch { /* Tab only. */ }
+        applyTheme(next, next);
       });
     }
     apply(selected);

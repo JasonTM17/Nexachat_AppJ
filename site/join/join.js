@@ -47,6 +47,36 @@
       });
     }
 
+    function syncJoinLangButtons(lang) {
+      var resolved = lang === 'en' ? 'en' : 'vi';
+      var buttons = (document.querySelectorAll && document.querySelectorAll('[data-join-lang]')) || [];
+      for (var i = 0; i < buttons.length; i += 1) {
+        var btn = buttons[i];
+        btn.setAttribute('aria-pressed', btn.getAttribute('data-join-lang') === resolved ? 'true' : 'false');
+      }
+    }
+    var initialJoinLang = (document.documentElement && ((document.documentElement.dataset && document.documentElement.dataset.lang) || document.documentElement.lang)) || 'vi';
+    syncJoinLangButtons(initialJoinLang);
+    var langButtons = (document.querySelectorAll && document.querySelectorAll('[data-join-lang]')) || [];
+    for (var j = 0; j < langButtons.length; j += 1) {
+      langButtons[j].addEventListener('click', function () {
+        var next = this.getAttribute('data-join-lang') === 'en' ? 'en' : 'vi';
+        document.documentElement.dataset.lang = next;
+        document.documentElement.lang = next;
+        var nextTitle = next === 'en'
+          ? document.documentElement.dataset.titleEn
+          : document.documentElement.dataset.titleVi;
+        if (nextTitle) document.title = nextTitle;
+        try {
+          localStorage.setItem('nexachat-lang', next);
+          localStorage.setItem('social.language', next);
+        } catch {
+          // Ignore storage restrictions in private browsing.
+        }
+        syncJoinLangButtons(next);
+      });
+    }
+
     // The pending state is the default markup so first paint is never blank;
     // whichever outcome resolves replaces it.
     if (pendingSection) {

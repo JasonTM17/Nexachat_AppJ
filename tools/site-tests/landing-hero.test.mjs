@@ -27,11 +27,11 @@ test('landing HTML eagerly ships only the default Vietnamese hero; English hydra
 
   assert.match(vi, /<img\b[^>]*\bsrc="\/assets\/social-preview-vi-light\.webp"/);
   assert.doesNotMatch(vi, /\bdata-src=/);
-  assert.match(vi, /<source media="not all" srcset="\/assets\/social-preview-vi-dark\.webp">/);
+  assert.match(vi, /<source media="\(prefers-color-scheme: dark\)" srcset="\/assets\/social-preview-vi-dark-640\.webp 640w, \/assets\/social-preview-vi-dark-960\.webp 960w, \/assets\/social-preview-vi-dark\.webp 1600w"/);
 
   assert.match(en, /<img\b[^>]*\bdata-src="\/assets\/social-preview-en-light\.webp"/);
   assert.doesNotMatch(en, /\ssrc=/, 'the inactive English hero must not have an eager src');
-  assert.match(en, /<source media="not all" data-srcset="\/assets\/social-preview-en-dark\.webp">/);
+  assert.match(en, /<source media="\(prefers-color-scheme: dark\)" data-srcset="\/assets\/social-preview-en-dark-640\.webp 640w, \/assets\/social-preview-en-dark-960\.webp 960w, \/assets\/social-preview-en-dark\.webp 1600w"/);
   assert.doesNotMatch(en, /\ssrcset=/, 'the inactive English dark source must not have an eager srcset');
 
   for (const [tag, label] of [[vi, 'vi'], [en, 'en']]) {
@@ -44,8 +44,8 @@ test('landing HTML eagerly ships only the default Vietnamese hero; English hydra
 
   assert.equal((INDEX_HTML.match(/\ssrc="\/assets\/social-preview-(en|vi)-light\.webp"/g) || []).length, 1);
   assert.equal((INDEX_HTML.match(/\sdata-src="\/assets\/social-preview-(en|vi)-light\.webp"/g) || []).length, 1);
-  assert.equal((INDEX_HTML.match(/\ssrcset="\/assets\/social-preview-(en|vi)-dark\.webp"/g) || []).length, 1);
-  assert.equal((INDEX_HTML.match(/\sdata-srcset="\/assets\/social-preview-(en|vi)-dark\.webp"/g) || []).length, 1);
+  assert.equal((INDEX_HTML.match(/\ssrcset="\/assets\/social-preview-(en|vi)-dark-640\.webp 640w, \/assets\/social-preview-(en|vi)-dark-960\.webp 960w, \/assets\/social-preview-(en|vi)-dark\.webp 1600w"/g) || []).length, 1);
+  assert.equal((INDEX_HTML.match(/\sdata-srcset="\/assets\/social-preview-(en|vi)-dark-640\.webp 640w, \/assets\/social-preview-(en|vi)-dark-960\.webp 960w, \/assets\/social-preview-(en|vi)-dark\.webp 1600w"/g) || []).length, 1);
 
   // Without JavaScript or when lang.js fails to load, html stays Vietnamese and
   // the default visible pane already carries a static hero image src.

@@ -522,6 +522,12 @@
   overflow-wrap: anywhere;
 }
 
+@media (pointer: coarse) {
+  .chat-call-card-action {
+    min-height: 44px;
+  }
+}
+
 .chat-call-card-action {
   display: inline-flex;
   align-items: center;

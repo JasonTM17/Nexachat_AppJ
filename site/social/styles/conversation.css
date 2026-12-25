@@ -486,6 +486,23 @@ button.chat-ask-source small { color: var(--primary); font-weight: 600; }
   min-height: 44px;
 }
 
+html:has(#chat-call-overlay:not([hidden])) {
+  overflow: hidden;
+}
+
+@media (pointer: coarse) {
+  .chat-wallpaper-head .button,
+  .chat-call-mini-btn {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+  }
+  .chat-call-play-audio {
+    min-height: 44px;
+  }
+}
+
 .chat-call-overlay {
   position: fixed;
   inset: 0;
@@ -1029,7 +1046,7 @@ body:has(.personal-wallpaper:not([hidden])) :is(.home-nav, .home-online) {
   font-weight: 600;
   cursor: pointer;
 }
-#look-sync { width: 20px; height: 20px; flex: none; margin: 0; accent-color: var(--primary); }
+#look-sync { width: 20px; height: 20px; min-height: 0; flex: none; margin: 0; accent-color: var(--primary); }
 .look-body input[type=range] { width: 100%; margin: 0; accent-color: var(--primary); }
 .look-body .chat-wallpaper-swatches { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .chat-wallpaper-swatch[aria-pressed=true]::after {

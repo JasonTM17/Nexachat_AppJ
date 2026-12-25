@@ -1262,7 +1262,7 @@ function updateThemeToggleUi() {
 
 function applyInitialTheme() {
   env.document.documentElement.setAttribute('data-theme', resolveTheme());
-  reportDesktopPreference('setTheme', isDarkActive() ? 'dark' : 'light');
+  reportDesktopPreference('setTheme', readStoredTheme() || 'system');
   updateThemeToggleUi();
 }
 

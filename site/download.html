@@ -64,7 +64,8 @@
           <a class="btn btn-lg" href="/social/#lang-vi" data-ios-web-app hidden>Mở NexaChat Web App</a>
           <a class="btn btn-lg" href="#desktop-electron-vi" data-desktop-options hidden>Chọn bản cho máy tính</a>
         </div>
-        <p class="install-hint"><span data-release-version-label hidden>Phiên bản ổn định <strong data-release-version></strong> · </span><a href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-release-link="notes">Trang phát hành</a> · <a href="https://github.com/JasonTM17/Nexachat_AppJ/releases">Nhật ký thay đổi</a></p>
+        <p class="install-hint"><span class="install-hint__item" data-release-version-label hidden>Phiên bản ổn định <strong data-release-version></strong></span><a class="install-hint__item" href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-release-link="notes">Trang phát hành</a><a class="install-hint__item" href="https://github.com/JasonTM17/Nexachat_AppJ/releases">Nhật ký thay đổi</a></p>
+        <p class="visually-hidden" data-download-live="vi" role="status" aria-live="polite"></p>
         <div class="download-status" data-download-status="vi" hidden>
           <p class="download-status__text" data-download-status-text="vi" role="status">Chưa kiểm tra được bản mới nhất. Mở trang phát hành để tải trực tiếp.</p>
           <button class="btn btn-secondary" type="button" data-download-retry="vi">Thử lại</button>
@@ -132,9 +133,16 @@
         <p><strong>Trên chính điện thoại:</strong> tải và mở tệp <code>.sha256</code>, sao chép chuỗi 64 ký tự hex đầu tiên, rồi dùng một công cụ kiểm tra checksum đáng tin cậy trên điện thoại để tính SHA-256 của APK đã tải. Hai chuỗi phải khớp hoàn toàn; nếu khác, hãy xóa APK và tải lại từ trang này.</p>
         <p><strong>Nâng cao trên máy tính (tùy chọn):</strong> đặt APK và tệp <code>.sha256</code> trong cùng một thư mục. Thay tên tệp trong lệnh mẫu bằng tên tệp đã tải.</p>
         <p>Trên Linux hoặc macOS:</p>
-        <pre><code>sha256sum -c nexachat-latest.apk.sha256</code></pre>
+        <div class="checksum-cmd">
+          <pre><code data-checksum-cmd="posix">sha256sum -c nexachat-latest.apk.sha256</code></pre>
+          <button class="btn btn-secondary btn-sm" type="button" data-copy-checksum="posix" data-copy-lang="vi">Sao chép</button>
+        </div>
         <p>Trên Windows (PowerShell):</p>
-        <pre><code>Get-FileHash .\nexachat-latest.apk -Algorithm SHA256</code></pre>
+        <div class="checksum-cmd">
+          <pre><code data-checksum-cmd="ps">Get-FileHash .\nexachat-latest.apk -Algorithm SHA256</code></pre>
+          <button class="btn btn-secondary btn-sm" type="button" data-copy-checksum="ps" data-copy-lang="vi">Sao chép</button>
+        </div>
+        <p class="visually-hidden" data-copy-status="vi" role="status" aria-live="polite"></p>
         <p>Với Windows, so sánh giá trị Hash với chuỗi trong tệp <code>.sha256</code> (không phân biệt chữ hoa/chữ thường).</p>
 
         <h2>Quy định và điều khoản</h2>
@@ -158,7 +166,8 @@
           <a class="btn btn-lg" href="/social/#lang-en" data-ios-web-app hidden>Open NexaChat Web App</a>
           <a class="btn btn-lg" href="#desktop-electron-en" data-desktop-options hidden>Choose a desktop download</a>
         </div>
-        <p class="install-hint"><span data-release-version-label hidden>Stable version <strong data-release-version></strong> · </span><a href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-release-link="notes">Release page</a> · <a href="https://github.com/JasonTM17/Nexachat_AppJ/releases">Changelog</a></p>
+        <p class="install-hint"><span class="install-hint__item" data-release-version-label hidden>Stable version <strong data-release-version></strong></span><a class="install-hint__item" href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-release-link="notes">Release page</a><a class="install-hint__item" href="https://github.com/JasonTM17/Nexachat_AppJ/releases">Changelog</a></p>
+        <p class="visually-hidden" data-download-live="en" role="status" aria-live="polite"></p>
         <div class="download-status" data-download-status="en" hidden>
           <p class="download-status__text" data-download-status-text="en" role="status">Couldn't check the latest downloads. Use the release page to download directly.</p>
           <button class="btn btn-secondary" type="button" data-download-retry="en">Retry</button>
@@ -226,9 +235,16 @@
         <p><strong>On the phone itself:</strong> download and open the small <code>.sha256</code> file, copy the first 64 hexadecimal characters, then use a checksum utility you trust on the phone to calculate the downloaded APK's SHA-256. The two strings must match exactly; if they differ, delete the APK and download it again from this page.</p>
         <p><strong>Optional advanced desktop check:</strong> place the APK and the <code>.sha256</code> file in the same directory. Replace the example filename in the command with the one you downloaded.</p>
         <p>On Linux or macOS:</p>
-        <pre><code>sha256sum -c nexachat-latest.apk.sha256</code></pre>
+        <div class="checksum-cmd">
+          <pre><code data-checksum-cmd="posix">sha256sum -c nexachat-latest.apk.sha256</code></pre>
+          <button class="btn btn-secondary btn-sm" type="button" data-copy-checksum="posix" data-copy-lang="en">Copy</button>
+        </div>
         <p>On Windows (PowerShell):</p>
-        <pre><code>Get-FileHash .\nexachat-latest.apk -Algorithm SHA256</code></pre>
+        <div class="checksum-cmd">
+          <pre><code data-checksum-cmd="ps">Get-FileHash .\nexachat-latest.apk -Algorithm SHA256</code></pre>
+          <button class="btn btn-secondary btn-sm" type="button" data-copy-checksum="ps" data-copy-lang="en">Copy</button>
+        </div>
+        <p class="visually-hidden" data-copy-status="en" role="status" aria-live="polite"></p>
         <p>On Windows, compare the Hash value with the string in the <code>.sha256</code> file (case does not matter).</p>
 
         <h2>Privacy and terms</h2>

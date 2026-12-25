@@ -417,6 +417,12 @@
   overflow-wrap: anywhere;
 }
 
+@media (pointer: coarse) {
+  #chat-inbox-retry {
+    min-height: 44px;
+  }
+}
+
 #chat-inbox-retry {
   display: flex;
   margin: 6px auto 12px;
@@ -543,7 +549,7 @@
   padding: 1px 6px;
   border-radius: 999px;
   background: var(--surface-highest);
-  color: var(--muted);
+  color: var(--ink);
   flex: 0 0 auto;
 }
 

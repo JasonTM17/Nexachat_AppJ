@@ -405,9 +405,14 @@ html[data-lang='en'] noscript [lang='vi'] {
   color: var(--logo-on-brand);
 }
 
+.btn[aria-disabled='true']:hover {
+  background-color: var(--btn-bg);
+  color: var(--logo-on-brand);
+}
+
 /* Instant tactile press; gated so reduced-motion users see no offset. */
 @media (prefers-reduced-motion: no-preference) {
-  .btn:not(:disabled):active {
+  .btn:not(:disabled):not([aria-disabled='true']):active {
     transform: translateY(1px);
   }
 }
@@ -424,6 +429,11 @@ html[data-lang='en'] noscript [lang='vi'] {
 
 .btn-secondary:hover {
   background-color: var(--secondary-hover);
+  color: var(--text-main);
+}
+
+.btn-secondary[aria-disabled='true']:hover {
+  background-color: var(--secondary-bg);
   color: var(--text-main);
 }
 
@@ -445,10 +455,12 @@ html[data-lang='en'] noscript [lang='vi'] {
 .site-footer a {
   color: var(--text-muted);
   font-size: 0.875rem;
+  min-width: 2.75rem;
   min-height: 2.75rem;
   display: inline-flex;
   align-items: center;
-  padding: 0.25rem 0.125rem;
+  justify-content: center;
+  padding: 0.25rem 0.25rem;
 }
 
 .site-footer a:hover {
@@ -604,9 +616,9 @@ html[data-lang='en'] .error-card p.lead[lang='vi'] {
 .prose .toc a:not(.btn) {
   display: inline-flex;
   align-items: center;
-  min-height: 2.25rem;
+  min-height: 2.75rem;
   max-inline-size: 100%;
-  padding: 0.1875rem 0.5625rem;
+  padding: 0.25rem 0.75rem;
   border: 1px solid var(--border-color);
   border-radius: 999px;
   background-color: var(--card-bg);
@@ -793,6 +805,11 @@ html[data-lang='en'] .error-card p.lead[lang='vi'] {
   accent-color: var(--btn-bg);
 }
 
+.form-field--checkbox input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 .form-error {
   color: var(--error);
   font-size: 0.875rem;
@@ -865,7 +882,7 @@ body.home {
 
 .home-header {
   position: sticky;
-  top: 0;
+  top: env(safe-area-inset-top);
   z-index: 30;
   display: flex;
   align-items: center;
@@ -1015,6 +1032,10 @@ html[data-lang='en'] .home .home-localized[lang="en"] {
 .home-lang-pane {
   /* Land below the sticky header (~4.25rem tall) when targeted. */
   scroll-margin-top: 5rem;
+}
+
+.home-lang-pane [id] {
+  scroll-margin-top: 5.5rem;
 }
 
 /* Fragment navigation moves focus to a language pane, which spans the page. */
@@ -1711,4 +1732,66 @@ html:not([data-lang]) body:has(#lang-en:target, #lang-en :target) .language-sect
   flex-wrap: wrap;
   gap: 0.55rem;
   margin-top: 0.75rem;
+}
+
+.prose .install-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem 0.9rem;
+}
+
+.prose .install-hint__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.prose a.install-hint__item {
+  min-height: 2.75rem;
+}
+
+.checksum-cmd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+}
+
+.checksum-cmd pre {
+  flex: 1 1 14rem;
+  min-inline-size: 0;
+  margin: 0;
+}
+
+.btn-sm {
+  min-height: 2.75rem;
+  padding: 0.35rem 0.85rem;
+  font-size: 0.875rem;
+}
+
+.language-switch--buttons button {
+  min-height: 2.75rem;
+  padding: 0.35rem 0.85rem;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--card-bg);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.language-switch--buttons button[aria-pressed='true'] {
+  background: var(--btn-bg);
+  border-color: var(--btn-bg);
+  color: var(--logo-on-brand);
+}
+
+.language-switch--buttons button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }

@@ -323,8 +323,13 @@ export function createMediaView({
     }
   }
 
-  async function downloadAuthenticatedFile(path, filename, statusTarget = els.composerStatus) {
+  async function downloadAuthenticatedFile(path, filename, statusTarget = els.composerStatus, triggerBtn = null) {
+    if (triggerBtn && triggerBtn.getAttribute?.('aria-busy') === 'true') return;
     const epoch = getEpoch();
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.setAttribute?.('aria-busy', 'true');
+    }
     try {
       const blob = await client.fetchChatAttachmentBlob(path);
       if (epoch !== getEpoch()) return;
@@ -348,6 +353,11 @@ export function createMediaView({
     } catch (error) {
       if (epoch === getEpoch() && !handleChatError(error)) {
         showStatus(statusTarget || els.composerStatus, tr('downloadFailed'));
+      }
+    } finally {
+      if (triggerBtn) {
+        triggerBtn.disabled = false;
+        triggerBtn.setAttribute?.('aria-busy', 'false');
       }
     }
   }
@@ -396,7 +406,7 @@ export function createMediaView({
     const btn = el('button', 'button button-secondary chat-file-download', `${tr('downloadFile', { name: label })}${sizeLabel}`);
     btn.type = 'button';
     btn.addEventListener('click', () => {
-      if (path) void downloadAuthenticatedFile(path, att.originalName || 'file');
+      if (path) void downloadAuthenticatedFile(path, att.originalName || 'file', els.composerStatus, btn);
     });
     wrap.append(btn);
     return wrap;
@@ -502,6 +512,7 @@ export function createMediaView({
         lightboxState.path,
         lightboxState.filename || 'image',
         els.imageLightboxStatus || els.composerStatus,
+        els.imageLightboxDownload,
       );
     }
   });

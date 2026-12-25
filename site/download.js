@@ -8,12 +8,40 @@
     vi: {
       checking: 'Đang kiểm tra bản mới nhất…',
       failed: 'Chưa kiểm tra được bản mới nhất. Mở trang phát hành để tải trực tiếp.',
+      loaded: 'Đã tải thông tin bản ',
+      copied: 'Đã sao chép lệnh kiểm tra.',
+      copyFailed: 'Không thể sao chép tự động. Hãy chọn và sao chép thủ công.',
+      copy: 'Sao chép',
+      copiedBtn: 'Đã sao chép',
     },
     en: {
       checking: 'Checking the latest release…',
       failed: "Couldn't check the latest downloads. Use the release page to download directly.",
+      loaded: 'Loaded release ',
+      copied: 'Verification command copied.',
+      copyFailed: 'Could not copy automatically. Select and copy manually.',
+      copy: 'Copy',
+      copiedBtn: 'Copied',
     },
   };
+
+  function announceLoaded(tag) {
+    for (const node of document.querySelectorAll?.('[data-download-live]') || []) {
+      const lang = node.dataset?.downloadLive === 'en' ? 'en' : 'vi';
+      node.textContent = (DOWNLOAD_STATUS[lang]?.loaded || '') + tag;
+    }
+  }
+
+  function restoreFocusAfterRetry() {
+    const active = document.activeElement;
+    if (!active) return;
+    const statusBox = active.closest?.('[data-download-status]');
+    if (!statusBox) return;
+    const pane = statusBox.closest?.('.language-section') || document;
+    const primary = Array.from(pane.querySelectorAll?.('[data-ios-web-app], [data-desktop-options], [data-release-link="apk"]') || [])
+      .find((el) => !el.hidden);
+    primary?.focus?.();
+  }
 
   // state: 'checking', 'failed', or null to hide the notice.
   function setDownloadStatus(state) {
@@ -197,6 +225,10 @@
       setDownloadStatus('failed');
       return;
     }
+    if (announce) {
+      restoreFocusAfterRetry();
+      announceLoaded(tag);
+    }
     setDownloadStatus(null);
 
     const assetBase = releasesUrl + '/download/' + tag + '/';
@@ -244,6 +276,11 @@
       for (const label of document.querySelectorAll?.('[data-release-version-label]') || []) {
         label.hidden = false;
       }
+      for (const code of document.querySelectorAll?.('[data-checksum-cmd]') || []) {
+        code.textContent = code.dataset?.checksumCmd === 'ps'
+          ? `Get-FileHash .\\${apkName} -Algorithm SHA256`
+          : `sha256sum -c ${apkName}.sha256`;
+      }
     }
 
     const findDesktopAsset = (suffix) => release.assets.find((asset) =>
@@ -256,29 +293,53 @@
     const macArm = findDesktopAsset('-mac-arm64.dmg');
     const macIntel = findDesktopAsset('-mac-x64.dmg');
     const macLegacy = macArm || macIntel ? undefined : findDesktopAsset('.dmg');
+    const winAsset = findDesktopAsset('-win-x64.exe') || findDesktopAsset('.exe');
+    const linuxAsset = findDesktopAsset('-linux-x64.AppImage')
+      || findDesktopAsset('-linux-x86_64.AppImage')
+      || findDesktopAsset('.AppImage');
     const desktopUrls = {
       'mac-arm64': macArm?.browser_download_url,
       'mac-x64': macIntel?.browser_download_url,
       mac: macLegacy?.browser_download_url,
-      win: (findDesktopAsset('-win-x64.exe') || findDesktopAsset('.exe'))?.browser_download_url,
-      linux: (findDesktopAsset('-linux-x64.AppImage') || findDesktopAsset('-linux-x86_64.AppImage') || findDesktopAsset('.AppImage'))?.browser_download_url,
+      win: winAsset?.browser_download_url,
+      linux: linuxAsset?.browser_download_url,
     };
-    let hasAnyDesktop = false;
     for (const link of document.querySelectorAll?.('[data-desktop-link]') || []) {
       const matched = desktopUrls[link.dataset?.desktopLink];
       if (matched) {
         link.href = matched;
         link.hidden = false;
-        hasAnyDesktop = true;
       }
     }
+    const allDesktopResolved = Boolean((macArm || macIntel || macLegacy) && winAsset && linuxAsset);
     for (const fb of document.querySelectorAll?.('[data-desktop-fallback]') || []) {
-      fb.hidden = hasAnyDesktop;
+      fb.hidden = allDesktopResolved;
     }
   }
 
   if (typeof document.addEventListener === 'function') {
     document.addEventListener('click', (event) => {
+      const copyBtn = event.target?.closest?.('[data-copy-checksum]');
+      if (copyBtn) {
+        const kind = copyBtn.dataset?.copyChecksum;
+        const lang = copyBtn.dataset?.copyLang === 'en' ? 'en' : 'vi';
+        const copy = DOWNLOAD_STATUS[lang];
+        const cmdEl = copyBtn.closest?.('.checksum-cmd')?.querySelector?.(`[data-checksum-cmd="${kind}"]`);
+        const text = cmdEl?.textContent || '';
+        const statusEl = copyBtn.closest?.('.language-section')?.querySelector?.(`[data-copy-status="${lang}"]`);
+        if (text && navigator?.clipboard?.writeText) {
+          navigator.clipboard.writeText(text).then(() => {
+            copyBtn.textContent = copy.copiedBtn;
+            if (statusEl) statusEl.textContent = copy.copied;
+            setTimeout(() => { copyBtn.textContent = copy.copy; }, 2000);
+          }).catch(() => {
+            if (statusEl) statusEl.textContent = copy.copyFailed;
+          });
+        } else if (statusEl) {
+          statusEl.textContent = copy.copyFailed;
+        }
+        return;
+      }
       const trigger = event.target?.closest?.('[data-download-retry]');
       if (!trigger || releaseCheckPending) return;
       void loadLatestRelease({ announce: true });
