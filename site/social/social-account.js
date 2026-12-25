@@ -17,6 +17,7 @@ const ACCOUNT_TEXT = {
   vi: {
     bannerTitle: 'Tài khoản NexaChat đã sẵn sàng',
     bannerBody: 'Bạn có thể bổ sung hoặc xem lại các phương thức đăng nhập của tài khoản.',
+    bannerBodyPhone: 'NexaChat chưa hỗ trợ gửi mã SMS. Hãy thêm và xác minh email trong Quản lý tài khoản để khôi phục mật khẩu hoặc xóa tài khoản trên web khi mất thiết bị.',
     bannerLinkBtn: 'Quản lý tài khoản',
     bannerDismiss: 'Đóng thông báo',
     companionTitle: 'NexaChat Android',
@@ -110,6 +111,7 @@ const ACCOUNT_TEXT = {
   en: {
     bannerTitle: 'Your NexaChat account is ready',
     bannerBody: 'Review or add ways to sign in to your account.',
+    bannerBodyPhone: 'NexaChat does not send SMS codes yet. Add and verify an email in Manage account so you can reset your password or delete your account on the web if you lose your device.',
     bannerLinkBtn: 'Manage account',
     bannerDismiss: 'Dismiss banner',
     companionTitle: 'NexaChat for Android',
@@ -230,6 +232,7 @@ export function initSocialAccount({
   let googleFormOpen = false;
   let returnFocusEl = null;
   let bannerVisible = false;
+  let bannerMethod = '';
   let fetchSeq = 0;
   let emailFlowSeq = 0;
   let phoneFlowSeq = 0;
@@ -832,6 +835,8 @@ export function initSocialAccount({
     emailFormStep = 0;
     if (els.emailPasswordInput) els.emailPasswordInput.value = '';
     bannerVisible = Boolean(options.justRegistered);
+    bannerMethod = bannerVisible && options.method === 'phone' ? 'phone' : '';
+    renderBannerCopy();
     if (els.appLinkBanner) {
       els.appLinkBanner.hidden = !bannerVisible;
     }
@@ -856,6 +861,8 @@ export function initSocialAccount({
     emailFormStep = 0;
     googleFormOpen = false;
     bannerVisible = false;
+    bannerMethod = '';
+    renderBannerCopy();
     if (els.emailInput) els.emailInput.value = '';
     if (els.emailPasswordInput) els.emailPasswordInput.value = '';
     if (els.emailCodeInput) els.emailCodeInput.value = '';
@@ -867,11 +874,21 @@ export function initSocialAccount({
     closeDialog();
   }
 
+  function renderBannerCopy() {
+    const bodyNode = typeof els.appLinkBanner?.querySelector === 'function'
+      ? els.appLinkBanner.querySelector('[data-account-i18n="bannerBody"]')
+      : null;
+    if (bodyNode) {
+      bodyNode.textContent = t(bannerMethod === 'phone' ? 'bannerBodyPhone' : 'bannerBody');
+    }
+  }
+
   function applyLanguage(nextLang) {
     lang = nextLang === 'en' ? 'en' : 'vi';
     for (const node of doc.querySelectorAll('[data-account-i18n]')) {
       node.textContent = t(node.dataset.accountI18n);
     }
+    renderBannerCopy();
     for (const node of doc.querySelectorAll('[data-account-placeholder]')) {
       node.placeholder = t(node.dataset.accountPlaceholder);
     }
@@ -1011,6 +1028,8 @@ export function initSocialAccount({
   });
   els.appLinkBannerDismiss?.addEventListener('click', () => {
     bannerVisible = false;
+    bannerMethod = '';
+    renderBannerCopy();
     if (els.appLinkBanner) els.appLinkBanner.hidden = true;
   });
 

@@ -776,8 +776,15 @@ export function createThreadView({
     paintedMessages = null;
   }
 
+  function dispose() {
+    cancelReposition();
+    els.messagesScroll?.removeEventListener?.('scroll', reposition);
+    doc?.defaultView?.removeEventListener?.('resize', reposition);
+    clear();
+  }
+
   return {
-    renderMessages, updateLastOwnReceiptInPlace, closeReaction, clear,
+    renderMessages, updateLastOwnReceiptInPlace, closeReaction, clear, dispose,
     isPainted: (messages) => paintedMessages === messages,
   };
 }
