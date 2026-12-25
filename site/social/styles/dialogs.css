@@ -2720,7 +2720,8 @@ html.profile-photo-viewer-locked {
   }
   .bots-btn-sm,
   .bots-tab,
-  .bots-link-btn {
+  .bots-link-btn,
+  .bots-radio-pill {
     min-height: 44px;
   }
 }
@@ -2815,6 +2816,14 @@ html.profile-photo-viewer-locked {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
   align-items: center;
+}
+
+@media (max-width: 34rem) {
+  .chat-bots-search,
+  .chat-bots-cmd-row,
+  .chat-bots-card-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .chat-slash-bar[hidden] {

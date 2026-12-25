@@ -2,7 +2,7 @@ export function createChatSession({
   groupInfo,
   groupCallBanner,
   groupCallAlert,
-  pins, archive, settings, contacts,
+  pins, archive, settings, convBots, contacts,
   state, win, els, tr, friends, groupPicker, ask, wallpaper, callController, header, inbox,
   thread, media, editor, direct, locationShare, sync, history, connection, threadLoads,
   failedHistory, submitting, pendingOpenedConvs, typingByConv, readReceiptByConv,
@@ -111,6 +111,7 @@ export function createChatSession({
     thread.clear();
     pins.clear();
     archive.clear();
+    convBots?.clear?.();
     settings?.sync();
     state.archivedConversationsLoaded = false;
     state.archivedConversationsLoading = false;
@@ -166,6 +167,8 @@ export function createChatSession({
     state.lang = next;
     friends.setLanguage(state.lang);
     groupPicker.setLanguage(state.lang);
+    groupInfo?.syncLanguage?.();
+    convBots?.syncLanguage?.();
     ask.sync(state.lang);
     wallpaper.sync(state.lang);
     callController.syncLanguage();

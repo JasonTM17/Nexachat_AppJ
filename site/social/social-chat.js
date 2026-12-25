@@ -441,7 +441,7 @@ export function initSocialChat({
   settings = createConversationSettings({
     $, el, state, client, preferences, submitting, handleChatError,
     onGroupInfo: () => groupInfo.open(),
-    onBots: () => convBots.open(),
+    onBots: (opener) => convBots.open(opener),
     onAvatar(id, avatarUrl) {
       state.conversations = state.conversations.map(c => c.id === id ? { ...c, avatarUrl } : c);
       renderInbox();
@@ -573,7 +573,7 @@ export function initSocialChat({
     groupInfo,
     groupCallBanner,
     groupCallAlert,
-    archive, settings, contacts,
+    archive, settings, convBots, contacts,
     pins,
     state, win, els, tr, friends, groupPicker, ask, wallpaper, callController, header, inbox,
     thread, media, editor, direct, locationShare, sync, history, connection, threadLoads,

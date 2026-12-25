@@ -517,7 +517,8 @@ export function createFeedMedia({
     container.replaceChildren();
   }
 
-  function failImage(post, container, media) {
+  function failImage(post, container, media, hadFocus = false) {
+    const shouldFocus = Boolean(hadFocus) || Boolean(container.contains?.(env.document.activeElement));
     container.removeAttribute('aria-busy');
     container.removeAttribute('aria-label');
     container.dataset.imageError = '1';
@@ -529,10 +530,12 @@ export function createFeedMedia({
     retry.type = 'button';
     retry.addEventListener('click', () => {
       if (!retry.isConnected || container.dataset.mediaUrl !== media.url) return;
+      const retryHadFocus = Boolean(container.contains?.(env.document.activeElement));
       prepareImage(container, media);
-      void loadImage(post, container, media, true);
+      void loadImage(post, container, media, true, retryHadFocus);
     });
     container.append(retry);
+    if (shouldFocus) retry.focus?.({ preventScroll: true });
   }
 
   async function decodedPhoto(cacheKey, media) {
@@ -552,13 +555,13 @@ export function createFeedMedia({
     return { image, objectUrl };
   }
 
-  async function loadImage(post, container, media, retrying = false) {
+  async function loadImage(post, container, media, retrying = false, hadFocus = false) {
     const epoch = session.epoch();
     const mediaUrl = media.url;
     const id = canonicalImageRequestPath(mediaUrl);
     const cacheKey = feedImageVariantPath(id);
     if (!cacheKey) {
-      failImage(post, container, media);
+      failImage(post, container, media, hadFocus);
       return;
     }
     try {
@@ -580,7 +583,7 @@ export function createFeedMedia({
       bindPostImageTrigger(trigger, post, objectUrl, container, id);
       trigger.append(image);
       container.append(trigger);
-      if (retrying && env.document.activeElement === env.document.body) trigger.focus({ preventScroll: true });
+      if (hadFocus || (retrying && env.document.activeElement === env.document.body)) trigger.focus({ preventScroll: true });
       if (expandIcon) container.append(expandBadge);
     } catch (error) {
       if (error instanceof SocialSessionError) {
@@ -590,15 +593,16 @@ export function createFeedMedia({
         return;
       }
       if (epoch === session.epoch() && container.isConnected && container.dataset.mediaUrl === mediaUrl) {
-        failImage(post, container, media);
+        failImage(post, container, media, hadFocus);
       }
     }
   }
 
-  function fillImageSetTile(post, imageWrap, tile, img, index, count, objectUrl, fullImagePath) {
+  function fillImageSetTile(post, imageWrap, tile, img, index, count, objectUrl, fullImagePath, hadFocus = false) {
     const label = t('photoAlt', { index: index + 1, count });
     tile.disabled = false;
-    tile.classList.remove('is-loading');
+    tile.removeAttribute?.('aria-disabled');
+    tile.classList.remove('is-loading', 'is-error');
     tile.classList.add('is-loaded');
     tile.removeAttribute('aria-busy');
     tile.dataset.imageError = '';
@@ -607,26 +611,29 @@ export function createFeedMedia({
     tile.replaceChildren(img);
     tile.setAttribute('aria-label', t('viewPhoto', { index: index + 1, count }));
     tile.setAttribute('aria-haspopup', 'dialog');
+    if (hadFocus && tile.isConnected) tile.focus?.({ preventScroll: true });
   }
 
-  function failImageSetTile(tile, index, count) {
+  function failImageSetTile(tile, index, count, hasRetry = false, hadFocus = false) {
     const label = t('photoAlt', { index: index + 1, count });
-    tile.disabled = true;
+    tile.disabled = !hasRetry;
+    tile.removeAttribute?.('aria-disabled');
     tile.classList.remove('is-loading');
     tile.classList.add('is-error');
     tile.removeAttribute('aria-busy');
     tile.dataset.imageError = '1';
     tile.textContent = t('imageUnavailable');
-    tile.setAttribute('aria-label', `${label}, ${t('imageUnavailable')}`);
+    tile.setAttribute('aria-label', hasRetry ? `${label}, ${t('imageUnavailable')} ${t('retry')}` : `${label}, ${t('imageUnavailable')}`);
+    if (hasRetry && hadFocus && tile.isConnected) tile.focus?.({ preventScroll: true });
   }
 
-  async function loadImageSetTile(post, imageWrap, tile, image, index, count, signature) {
+  async function loadImageSetTile(post, imageWrap, tile, image, index, count, signature, hadFocus = false) {
     const epoch = session.epoch();
     const id = canonicalImageRequestPath(image && image.url);
     const cacheKey = feedImageVariantPath(id);
     const mediaUrl = image && image.url;
     if (!cacheKey) {
-      failImageSetTile(tile, index, count);
+      failImageSetTile(tile, index, count, false, hadFocus);
       return;
     }
     try {
@@ -637,7 +644,7 @@ export function createFeedMedia({
           || !hasPost(post.id) || imageCache.peek(cacheKey) !== objectUrl) {
         return;
       }
-      fillImageSetTile(post, imageWrap, tile, photo.image, index, count, objectUrl, id);
+      fillImageSetTile(post, imageWrap, tile, photo.image, index, count, objectUrl, id, hadFocus);
     } catch (error) {
       if (error instanceof SocialSessionError) {
         if (epoch === session.epoch()) {
@@ -647,7 +654,7 @@ export function createFeedMedia({
       }
       if (epoch === session.epoch() && tile.isConnected && imageWrap.isConnected
           && imageWrap.dataset.mediaUrl === signature && tile.dataset.mediaUrl === mediaUrl) {
-        failImageSetTile(tile, index, count);
+        failImageSetTile(tile, index, count, true, hadFocus);
       }
     }
   }
@@ -667,6 +674,18 @@ export function createFeedMedia({
       tile.disabled = true;
       tile.setAttribute('aria-busy', 'true');
       tile.setAttribute('aria-label', t('viewPhoto', { index: index + 1, count: images.length }));
+      tile.addEventListener('click', () => {
+        if (tile.dataset.imageError !== '1' || tile.getAttribute('aria-busy') === 'true') return;
+        const retryHadFocus = env.document.activeElement === tile || Boolean(tile.contains?.(env.document.activeElement));
+        tile.classList.remove('is-error');
+        tile.classList.add('is-loading');
+        tile.dataset.imageError = '';
+        tile.setAttribute('aria-busy', 'true');
+        tile.setAttribute('aria-disabled', 'true');
+        tile.setAttribute('aria-label', t('loading'));
+        tile.textContent = '';
+        void loadImageSetTile(post, imageWrap, tile, image, index, images.length, signature, retryHadFocus);
+      });
       grid.append(tile);
       return tile;
     });
@@ -695,7 +714,7 @@ export function createFeedMedia({
       const label = t('photoAlt', { index: index + 1, count: images.length });
       if (tile.dataset.imageError === '1') {
         tile.textContent = t('imageUnavailable');
-        tile.setAttribute('aria-label', `${label}, ${t('imageUnavailable')}`);
+        tile.setAttribute('aria-label', !tile.disabled ? `${label}, ${t('imageUnavailable')} ${t('retry')}` : `${label}, ${t('imageUnavailable')}`);
         continue;
       }
       const img = tile.querySelector('img.post-image');
@@ -786,8 +805,8 @@ export function createFeedMedia({
     if (playback) selectVideo();
   }
 
-  function showVideoFailure(container, post, retry, playbackFailed) {
-    const hadFocus = container.contains(env.document.activeElement);
+  function showVideoFailure(container, post, retry, playbackFailed, initialHadFocus = false) {
+    const hadFocus = Boolean(initialHadFocus) || container.contains(env.document.activeElement);
     container.dataset.videoLoading = '';
     container.replaceChildren();
     const errorKey = playbackFailed ? 'videoPlaybackFailed' : 'videoUnavailable';
@@ -804,10 +823,11 @@ export function createFeedMedia({
   }
 
   async function loadVideo(post, container) {
+    const hadFocus = container.contains(env.document.activeElement);
     const epoch = session.epoch();
     const id = canonicalVideoRequestPath(post.video && post.video.url);
     if (!id) {
-      showVideoFailure(container, post, () => void loadVideo(post, container), false);
+      showVideoFailure(container, post, () => void loadVideo(post, container), false, hadFocus);
       return;
     }
     const token = Symbol();
@@ -823,9 +843,9 @@ export function createFeedMedia({
           || !container.isConnected || container.dataset.mediaUrl !== post.video.url) {
         return;
       }
-      const hadFocus = container.contains(env.document.activeElement);
+      const shouldFocus = hadFocus || container.contains(env.document.activeElement);
       appendVideoElement(container, objectUrl, post);
-      if (hadFocus) {
+      if (shouldFocus) {
         const video = container.querySelector('video');
         if (video) {
           video.focus();
@@ -840,7 +860,7 @@ export function createFeedMedia({
       }
       if (loadTokens.get(container) === token && epoch === session.epoch()
           && container.isConnected && container.dataset.mediaUrl === post.video.url) {
-        showVideoFailure(container, post, () => void loadVideo(post, container), false);
+        showVideoFailure(container, post, () => void loadVideo(post, container), false, hadFocus);
       }
     }
   }
@@ -951,7 +971,7 @@ export function createFeedMedia({
         const img = tile.querySelector('img.post-image');
         if (tile.dataset.imageError === '1') {
           const label = t('photoAlt', { index: index + 1, count });
-          tile.setAttribute('aria-label', `${label}, ${t('imageUnavailable')}`);
+          tile.setAttribute('aria-label', !tile.disabled ? `${label}, ${t('imageUnavailable')} ${t('retry')}` : `${label}, ${t('imageUnavailable')}`);
           continue;
         }
         const label = t('photoAlt', { index: index + 1, count });

@@ -14,27 +14,40 @@ export function createMediaView({
   const locationTileBlobs = new Map(); // "z/x/y" -> Promise<Blob>
   const locationObjectUrls = new Set();
   const pendingMediaLoads = new WeakMap(); // Element -> () => void
-  const mediaObservers = new Map(); // rootMargin -> IntersectionObserver
+  const mediaObservers = new Map(); // rootElement | VIEWPORT_ROOT -> Map<rootMargin, IntersectionObserver>
+  const VIEWPORT_ROOT = Symbol('viewport-root');
   let locationRenderSeq = 0;
   let lightboxState = null;
+  let lightboxLoadSeq = 0;
+  let lightboxReturnFocus = null;
+  let lightboxReturnMeta = null;
 
   function disconnectMediaObservers() {
-    for (const observer of mediaObservers.values()) {
-      observer.disconnect();
+    for (const byMargin of mediaObservers.values()) {
+      for (const observer of byMargin.values()) {
+        observer.disconnect();
+      }
+      byMargin.clear();
     }
     mediaObservers.clear();
   }
 
-  function observeMediaLoad(targetEl, rootMargin, startLoad) {
+  function observeMediaLoad(targetEl, rootMargin, startLoad, scrollRoot = undefined) {
     const IO = win?.IntersectionObserver || globalThis.IntersectionObserver;
     if (typeof IO !== 'function') {
       startLoad();
       return;
     }
-    let observer = mediaObservers.get(rootMargin);
+    const rootCandidate = scrollRoot === undefined ? els.messagesScroll : scrollRoot;
+    const root = rootCandidate && typeof rootCandidate.nodeType === 'number' ? rootCandidate : null;
+    const rootKey = root || VIEWPORT_ROOT;
+    let byMargin = mediaObservers.get(rootKey);
+    if (!byMargin) {
+      byMargin = new Map();
+      mediaObservers.set(rootKey, byMargin);
+    }
+    let observer = byMargin.get(rootMargin);
     if (!observer) {
-      const rootCandidate = els.messagesScroll;
-      const root = rootCandidate && typeof rootCandidate.nodeType === 'number' ? rootCandidate : null;
       observer = new IO((entries, obs) => {
         for (const entry of entries) {
           if (!entry.isIntersecting) continue;
@@ -44,13 +57,13 @@ export function createMediaView({
           if (load) load();
         }
       }, { root, rootMargin });
-      mediaObservers.set(rootMargin, observer);
+      byMargin.set(rootMargin, observer);
     }
     pendingMediaLoads.set(targetEl, startLoad);
     observer.observe(targetEl);
   }
 
-  function bindMediaBlob(path, mediaEl, wrap, rootMargin) {
+  function bindMediaBlob(path, mediaEl, wrap, rootMargin, { eager = false, scrollRoot = undefined, restoreEl = mediaEl } = {}) {
     const cached = attachmentUrls.get(path);
     if (cached?.objectUrl) {
       displayedAttachmentPaths.add(path);
@@ -58,9 +71,13 @@ export function createMediaView({
       mediaEl.src = cached.objectUrl;
       return;
     }
+    if (eager) {
+      void populateAuthenticatedImage(path, mediaEl, wrap, { restoreEl });
+      return;
+    }
     observeMediaLoad(wrap, rootMargin, () => {
-      void populateAuthenticatedImage(path, mediaEl, wrap);
-    });
+      void populateAuthenticatedImage(path, mediaEl, wrap, { restoreEl });
+    }, scrollRoot);
   }
 
   function revokeLocationUrls() {
@@ -116,50 +133,131 @@ export function createMediaView({
     els.imageLightbox?.setAttribute('aria-label', tr('lightboxLabel'));
   }
 
-  function closeImageLightbox() {
-    lightboxState = null;
+  function resetLightboxChrome() {
     if (els.imageLightboxImg) els.imageLightboxImg.removeAttribute('src');
     if (els.imageLightboxCaption) els.imageLightboxCaption.textContent = '';
     if (els.imageLightboxStatus) {
+      els.imageLightboxStatus.replaceChildren?.();
       els.imageLightboxStatus.textContent = '';
       els.imageLightboxStatus.hidden = true;
-    }
-    if (els.imageLightbox?.open) {
-      els.imageLightbox.close?.();
     }
   }
 
-  function openImageLightbox(path, att) {
-    if (!path || !els.imageLightbox || !els.imageLightboxImg) return;
-    const label = att?.originalName || tr('viewImage');
-    lightboxState = { path, filename: att?.originalName || 'image' };
-    els.imageLightboxImg.alt = label;
-    if (els.imageLightboxCaption) els.imageLightboxCaption.textContent = label;
+  function restoreLightboxFocus() {
+    const target = lightboxReturnFocus;
+    const meta = lightboxReturnMeta;
+    lightboxReturnFocus = null;
+    lightboxReturnMeta = null;
+    if (target && target.isConnected && typeof target.focus === 'function') {
+      target.focus({ preventScroll: true });
+      return;
+    }
+    if (meta?.messageId && els.messagesList) {
+      const rows = Array.from(els.messagesList.querySelectorAll?.('.chat-msg-row') || []);
+      const row = rows.find((node) => node.dataset?.messageId === meta.messageId);
+      if (row) {
+        const triggers = Array.from(row.querySelectorAll?.('.chat-image-trigger') || []);
+        const replacement = triggers[meta.attachmentIndex] || triggers[0];
+        if (replacement && typeof replacement.focus === 'function') {
+          replacement.focus({ preventScroll: true });
+          return;
+        }
+      }
+    }
+    if (target || meta) {
+      els.messageInput?.focus?.({ preventScroll: true });
+    }
+  }
+
+  function showLightboxError(path, att, token, hadFocus = false) {
+    if (!els.imageLightboxStatus || lightboxState?.token !== token || lightboxState?.path !== path) return;
+    if (els.imageLightboxImg) els.imageLightboxImg.removeAttribute('src');
+    const shouldFocus = Boolean(hadFocus) || Boolean(els.imageLightboxStatus.contains?.(doc?.activeElement));
+    const msg = el('span', '', tr('mediaLoadFailed'));
+    const retryBtn = el('button', 'button button-secondary', tr('tryAgain'));
+    retryBtn.type = 'button';
+    retryBtn.addEventListener('click', () => {
+      const retryHadFocus = Boolean(els.imageLightboxStatus?.contains?.(doc?.activeElement));
+      loadLightboxImage(path, att, token, retryHadFocus);
+    });
+    if (typeof els.imageLightboxStatus.replaceChildren === 'function') {
+      els.imageLightboxStatus.replaceChildren(msg, retryBtn);
+    } else {
+      els.imageLightboxStatus.textContent = tr('mediaLoadFailed');
+    }
+    els.imageLightboxStatus.hidden = false;
+    if (shouldFocus) retryBtn.focus?.({ preventScroll: true });
+  }
+
+  function loadLightboxImage(path, att, token, hadFocus = false) {
     if (els.imageLightboxStatus) {
+      els.imageLightboxStatus.replaceChildren?.();
       els.imageLightboxStatus.textContent = '';
       els.imageLightboxStatus.hidden = true;
     }
-    if (els.imageLightboxDownload) els.imageLightboxDownload.textContent = tr('lightboxDownload');
-    els.imageLightboxClose?.setAttribute('aria-label', tr('lightboxClose'));
-    translate();
+    const isCurrent = () => (
+      lightboxState?.token === token
+      && lightboxState?.path === path
+      && Boolean(els.imageLightbox?.open || els.imageLightbox?.hasAttribute?.('open'))
+    );
     const entry = attachmentUrls.get(path);
     if (entry?.objectUrl) {
       els.imageLightboxImg.src = entry.objectUrl;
-    } else {
-      els.imageLightboxImg.removeAttribute('src');
-      void populateAuthenticatedImage(path, els.imageLightboxImg);
+      if (hadFocus) els.imageLightboxClose?.focus?.({ preventScroll: true });
+      return;
     }
+    els.imageLightboxImg.removeAttribute('src');
+    void populateAuthenticatedImage(path, els.imageLightboxImg, null, {
+      isCurrent,
+      onSuccess: () => {
+        if (hadFocus && isCurrent()) els.imageLightboxClose?.focus?.({ preventScroll: true });
+      },
+      onError: () => showLightboxError(path, att, token, hadFocus),
+    });
+  }
+
+  function closeImageLightbox() {
+    lightboxLoadSeq += 1;
+    lightboxState = null;
+    resetLightboxChrome();
+    if (els.imageLightbox?.open) {
+      els.imageLightbox.close?.();
+    }
+    restoreLightboxFocus();
+  }
+
+  function openImageLightbox(path, att, triggerEl = null) {
+    if (!path || !els.imageLightbox || !els.imageLightboxImg) return;
+    const label = att?.originalName || tr('viewImage');
+    const opener = triggerEl || doc?.activeElement || null;
+    const row = opener?.closest?.('.chat-msg-row');
+    const triggers = row ? Array.from(row.querySelectorAll?.('.chat-image-trigger') || []) : [];
+    lightboxReturnFocus = opener;
+    lightboxReturnMeta = row?.dataset?.messageId
+      ? { messageId: row.dataset.messageId, attachmentIndex: Math.max(0, triggers.indexOf(opener)) }
+      : null;
+    const token = ++lightboxLoadSeq;
+    lightboxState = { path, filename: att?.originalName || 'image', token };
+    els.imageLightboxImg.alt = label;
+    if (els.imageLightboxCaption) els.imageLightboxCaption.textContent = label;
+    if (els.imageLightboxDownload) els.imageLightboxDownload.textContent = tr('lightboxDownload');
+    els.imageLightboxClose?.setAttribute('aria-label', tr('lightboxClose'));
+    translate();
     if (typeof els.imageLightbox.showModal === 'function') {
       if (!els.imageLightbox.open) els.imageLightbox.showModal();
     } else {
       els.imageLightbox.setAttribute('open', '');
     }
+    loadLightboxImage(path, att, token);
   }
 
-  async function populateAuthenticatedImage(path, mediaEl, containerEl = null) {
+  async function populateAuthenticatedImage(path, mediaEl, containerEl = null, {
+    restoreEl = null, hadFocus = false, isCurrent = null, onSuccess = null, onError = null,
+  } = {}) {
     // Pin during render, before the blob resolves and before the element has a src.
     displayedAttachmentPaths.add(path);
     const epoch = getEpoch();
+    const restoreNode = restoreEl || mediaEl;
     let entry = attachmentUrls.get(path);
     try {
       if (entry) {
@@ -187,24 +285,40 @@ export function createMediaView({
       }
       // Even a cache hit must yield until renderMessages attaches the new row.
       const url = await entry.promise;
-      if (epoch === getEpoch() && mediaEl.isConnected && url) {
-        mediaEl.src = url;
+      if (epoch !== getEpoch() || (isCurrent && !isCurrent()) || !mediaEl.isConnected || !url) return;
+      mediaEl.src = url;
+      if (hadFocus && restoreNode?.isConnected && typeof restoreNode.focus === 'function') {
+        restoreNode.focus({ preventScroll: true });
       }
+      onSuccess?.();
     } catch (error) {
       if (epoch !== getEpoch()) return;
       if (handleChatError(error)) return;
+      if (isCurrent && !isCurrent()) return;
+      if (typeof onError === 'function') {
+        onError(error);
+        return;
+      }
       if (containerEl && containerEl.isConnected) {
+        const shouldRestoreFocus = Boolean(hadFocus) || Boolean(containerEl.contains?.(doc?.activeElement));
         const fallback = el('div', 'chat-attachment-error');
         fallback.setAttribute('role', 'status');
         fallback.append(el('span', '', tr('mediaLoadFailed')));
         const retryBtn = el('button', 'button button-secondary', tr('tryAgain'));
         retryBtn.type = 'button';
         retryBtn.addEventListener('click', () => {
-          containerEl.replaceChildren(mediaEl);
-          void populateAuthenticatedImage(path, mediaEl, containerEl);
+          const retryHadFocus = Boolean(containerEl.contains?.(doc?.activeElement));
+          containerEl.replaceChildren(restoreNode);
+          if (retryHadFocus && typeof restoreNode.focus === 'function') {
+            restoreNode.focus({ preventScroll: true });
+          }
+          void populateAuthenticatedImage(path, mediaEl, containerEl, {
+            restoreEl: restoreNode, hadFocus: retryHadFocus, isCurrent, onSuccess, onError,
+          });
         });
         fallback.append(retryBtn);
         containerEl.replaceChildren(fallback);
+        if (shouldRestoreFocus) retryBtn.focus?.({ preventScroll: true });
       }
     }
   }
@@ -238,23 +352,24 @@ export function createMediaView({
     }
   }
 
-  function buildAttachmentView(att) {
+  function buildAttachmentView(att, { eager = false, scrollRoot = undefined } = {}) {
     const kind = attachmentMediaKind(att);
     const path = resolveAttachmentPath(att?.id) || resolveAttachmentPath(att?.url);
     const wrap = el('div', `chat-msg-attachment is-${kind.toLowerCase()}`);
     if (kind === 'IMAGE' && path) {
       const img = el('img', 'chat-msg-image');
       img.alt = att.originalName || tr('attachmentImageAlt');
-      img.loading = 'lazy';
+      img.loading = eager ? 'eager' : 'lazy';
+      img.decoding = 'async';
       if (Number.isInteger(att.width) && att.width > 0) img.setAttribute('width', String(att.width));
       if (Number.isInteger(att.height) && att.height > 0) img.setAttribute('height', String(att.height));
       const trigger = el('button', 'chat-image-trigger');
       trigger.type = 'button';
       trigger.setAttribute('aria-label', tr('openImageLightbox'));
       trigger.append(img);
-      trigger.addEventListener('click', () => openImageLightbox(path, att));
+      trigger.addEventListener('click', () => openImageLightbox(path, att, trigger));
       wrap.append(trigger);
-      bindMediaBlob(path, img, wrap, '320px 0px');
+      bindMediaBlob(path, img, wrap, '320px 0px', { eager, scrollRoot, restoreEl: trigger });
       return wrap;
     }
     if (kind === 'AUDIO' && path) {
@@ -263,7 +378,7 @@ export function createMediaView({
       audio.preload = 'metadata';
       audio.setAttribute('aria-label', att.originalName || tr('audioLabel'));
       wrap.append(audio);
-      bindMediaBlob(path, audio, wrap, '120px 0px');
+      bindMediaBlob(path, audio, wrap, '120px 0px', { eager, scrollRoot, restoreEl: audio });
       return wrap;
     }
     if (kind === 'VIDEO' && path) {
@@ -273,7 +388,7 @@ export function createMediaView({
       video.preload = 'metadata';
       video.setAttribute('aria-label', att.originalName || tr('videoLabel'));
       wrap.append(video);
-      bindMediaBlob(path, video, wrap, '120px 0px');
+      bindMediaBlob(path, video, wrap, '120px 0px', { eager, scrollRoot, restoreEl: video });
       return wrap;
     }
     const label = att.originalName || tr('attachmentLabel');
@@ -394,8 +509,10 @@ export function createMediaView({
     if (e.target === els.imageLightbox) closeImageLightbox();
   });
   els.imageLightbox?.addEventListener('close', () => {
+    lightboxLoadSeq += 1;
     lightboxState = null;
-    if (els.imageLightboxImg) els.imageLightboxImg.removeAttribute('src');
+    resetLightboxChrome();
+    restoreLightboxFocus();
   });
 
   function beginRender() {

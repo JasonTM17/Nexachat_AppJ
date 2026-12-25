@@ -198,7 +198,11 @@ export function createComments({
     retryBtn.addEventListener('click', () => {
       const curPost = region.closest('.post-card')._post;
       const st = commentState(curPost.id);
+      st.restoreRetryFocus = document?.activeElement === retryBtn;
       st.error = '';
+      if (st.restoreRetryFocus) {
+        region.querySelector('.comment-input')?.focus?.();
+      }
       void loadComments(curPost, !st.loaded);
     });
     errorBanner.append(errorText, retryBtn);
@@ -297,6 +301,21 @@ export function createComments({
     } else {
       errorBanner.hidden = true;
       errorText.textContent = '';
+    }
+    if (!state.loading && state.restoreRetryFocus) {
+      state.restoreRetryFocus = false;
+      const activeEl = document?.activeElement;
+      const inputEl = region.querySelector('.comment-input');
+      const canRestore = !activeEl || activeEl === document?.body || activeEl === retryBtn || activeEl === inputEl;
+      if (canRestore) {
+        if (state.error) {
+          retryBtn.focus?.();
+        } else {
+          const listEl = region.querySelector('.comment-list');
+          const firstBtn = listEl?.querySelector?.('.author-trigger') || listEl?.querySelector?.('button');
+          (firstBtn || inputEl)?.focus?.();
+        }
+      }
     }
 
     const list = region.querySelector('.comment-list');

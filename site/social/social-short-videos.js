@@ -181,6 +181,7 @@ export function initShortVideos({
   let canLoadMore = true;
   let index = -1;
   let retryAction = null;
+  let retryRestoreFocus = false;
   let message = '';
   let latestShareAttempt = null;
   let touchStart = null;
@@ -317,7 +318,7 @@ export function initShortVideos({
     if (authorButton) {
       const profileAble = Boolean(visibleAuthor?.id && typeof openAuthorProfile === 'function');
       authorButton.disabled = !profileAble;
-      authorButton.setAttribute('aria-label', clipName ? words.viewProfile.replace('{name}', clipName) : words.details);
+      authorButton.setAttribute('aria-label', clipName ? words.viewProfile.replace('{name}', () => clipName) : words.details);
     }
     if (followButton) {
       const showFollow = canToggleFollow();
@@ -410,6 +411,17 @@ export function initShortVideos({
     retry.hidden = !retryAction || Boolean(pending);
     link.setAttribute('aria-label', words.link);
     syncPlaybackUi();
+    if (retryRestoreFocus && !pending) {
+      retryRestoreFocus = false;
+      const activeEl = document.activeElement;
+      const lostFocus = !activeEl || activeEl === document.body || activeEl === document.documentElement
+        || activeEl === retry || !dialog.contains?.(activeEl);
+      if (lostFocus) {
+        if (!retry.hidden) retry.focus?.();
+        else if (visibleClip && stage?.tabIndex >= 0) stage.focus?.();
+        else closeButton?.focus?.();
+      }
+    }
   }
 
   function dropEntry(id) {
@@ -1406,13 +1418,23 @@ export function initShortVideos({
   player.addEventListener('timeupdate', syncPlaybackUi);
   player.addEventListener('error', () => {
     if (!active || !objectUrl) return;
+    const playerHadFocus = document.activeElement === player || Boolean(stage?.contains?.(document.activeElement));
     releaseVideo();
     if (pending) return;
     message = 'failed';
     retryAction = () => show(index);
+    if (playerHadFocus) retryRestoreFocus = true;
     render();
   });
-  retry.addEventListener('click', () => retryAction?.());
+  retry.addEventListener('click', () => {
+    if (!retryAction) return;
+    const hadFocus = document.activeElement === retry;
+    if (hadFocus) {
+      retryRestoreFocus = true;
+      closeButton?.focus?.();
+    }
+    retryAction();
+  });
   original.addEventListener('click', () => {
     const id = visibleClip?.id;
     if (id) { clear(true); openOriginal(id); }

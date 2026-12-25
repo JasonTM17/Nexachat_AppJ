@@ -30,6 +30,9 @@ const COPY = {
     unavailableBlocked: 'Không thể bật bot khi hai bên đang chặn nhau.',
     unavailableMember: 'Bạn không còn quyền truy cập bot trong cuộc trò chuyện này.',
     actionFailed: 'Không cập nhật được bot. Hãy kiểm tra kết nối rồi thử lại.',
+    rateLimited: 'Bạn thao tác quá nhanh. Vui lòng chờ một lát rồi thử lại.',
+    botLimitReached: 'Cuộc trò chuyện này đã đạt giới hạn tối đa số bot.',
+    botNotFound: 'Không tìm thấy bot hoặc bot đã bị tắt.',
   },
   en: {
     title: 'Bots & commands',
@@ -62,6 +65,9 @@ const COPY = {
     unavailableBlocked: 'Bots cannot be used while messaging is blocked.',
     unavailableMember: 'You cannot manage bots in this conversation.',
     actionFailed: 'Could not update bot. Check your connection and try again.',
+    rateLimited: 'Too many requests. Please wait a moment and try again.',
+    botLimitReached: 'This conversation has reached the maximum number of bots.',
+    botNotFound: 'Bot not found or disabled.',
   },
 };
 
@@ -73,8 +79,19 @@ function unavailableText(dict, reason) {
   const raw = String(reason || '').toUpperCase();
   if (raw.includes('E2EE') || raw.includes('ENCRYPT')) return dict.unavailableE2ee;
   if (raw.includes('BLOCK')) return dict.unavailableBlocked;
-  if (raw.includes('MEMBER') || raw.includes('FORBIDDEN')) return dict.unavailableMember;
-  return reason ? String(reason) : dict.unavailableGeneric;
+  if (raw.includes('MEMBER') || raw.includes('FORBIDDEN') || raw.includes('ADMIN')) return dict.unavailableMember;
+  return dict.unavailableGeneric;
+}
+
+function toggleBotErrorText(dict, error) {
+  const code = String(error?.payload?.error?.code || '').toUpperCase();
+  if (code.includes('E2EE') || code.includes('ENCRYPT')) return dict.unavailableE2ee;
+  if (code.includes('BLOCK')) return dict.unavailableBlocked;
+  if (code === 'FORBIDDEN' || code.includes('MEMBER') || code.includes('ADMIN')) return dict.unavailableMember;
+  if (code === 'RATE_LIMITED' || error?.status === 429) return dict.rateLimited;
+  if (code.includes('LIMIT')) return dict.botLimitReached;
+  if (code === 'BOT_NOT_FOUND' || code === 'BOT_UNAVAILABLE' || error?.status === 404) return dict.botNotFound;
+  return dict.actionFailed;
 }
 
 export function createConversationBots({
@@ -84,6 +101,7 @@ export function createConversationBots({
   if (!dialog) {
     return {
       sync() {},
+      syncLanguage() {},
       open() {},
       close() {},
       clear() {},
@@ -97,6 +115,8 @@ export function createConversationBots({
   let installedState = null; // { bots, canManage, available, unavailableReason }
   let loading = false;
   let errorText = '';
+  let installedLoadFailed = false;
+  let installedSeq = 0;
   let busyUsernames = new Set();
 
   let discoverQuery = '';
@@ -104,6 +124,9 @@ export function createConversationBots({
   let discoverCursor = null;
   let discoverLoading = false;
   let discoverError = '';
+  let discoverFailedReset = true;
+  let discoverSeq = 0;
+  let pendingFocusKey = null;
 
   const cache = new Map(); // `${epoch}:${convId}` -> ConversationBotsDto
   const inFlightPrefetch = new Set();
@@ -113,20 +136,33 @@ export function createConversationBots({
   const cacheKey = (convId, epoch = state.sessionEpoch) => `${epoch}:${convId}`;
 
   function clear() {
+    installedSeq += 1;
+    discoverSeq += 1;
     cache.clear();
     inFlightPrefetch.clear();
     installedState = null;
+    loading = false;
+    installedLoadFailed = false;
     discoverItems = [];
     discoverCursor = null;
     discoverQuery = '';
+    discoverLoading = false;
     discoverError = '';
+    discoverFailedReset = true;
     errorText = '';
     busyUsernames.clear();
+    pendingFocusKey = null;
     if (dialog.open) dialog.close();
     target = null;
+    returnFocus = null;
   }
 
   function close() {
+    installedSeq += 1;
+    discoverSeq += 1;
+    loading = false;
+    discoverLoading = false;
+    pendingFocusKey = null;
     if (dialog.open) dialog.close();
     target = null;
     const prev = returnFocus;
@@ -171,27 +207,32 @@ export function createConversationBots({
     const epoch = state.sessionEpoch;
     const key = cacheKey(convId, epoch);
     if (silent && (cache.has(key) || inFlightPrefetch.has(key))) return;
+    const seq = silent ? 0 : ++installedSeq;
     if (silent) inFlightPrefetch.add(key);
     if (!silent) {
       loading = true;
       errorText = '';
+      installedLoadFailed = false;
       render();
     }
     try {
       const dto = await client.getConversationBots(convId);
       if (epoch !== state.sessionEpoch) return;
       cache.set(key, dto);
-      if (!silent && target?.id === convId && target?.epoch === epoch) {
+      if (!silent && seq === installedSeq && target?.id === convId && target?.epoch === epoch && dialog.open) {
         installedState = dto;
+        installedLoadFailed = false;
       }
     } catch (error) {
       if (epoch !== state.sessionEpoch) return;
-      if (!handleChatError(error) && !silent && target?.id === convId && target?.epoch === epoch) {
+      if (!handleChatError(error) && !silent && seq === installedSeq
+          && target?.id === convId && target?.epoch === epoch && dialog.open) {
         errorText = dict().loadError;
+        installedLoadFailed = true;
       }
     } finally {
-      inFlightPrefetch.delete(key);
-      if (!silent && target?.id === convId && target?.epoch === epoch) {
+      if (silent) inFlightPrefetch.delete(key);
+      if (!silent && seq === installedSeq && target?.id === convId && target?.epoch === epoch && dialog.open) {
         loading = false;
         render();
       }
@@ -199,10 +240,12 @@ export function createConversationBots({
   }
 
   async function loadDiscover(reset = true) {
-    if (!state.enabled || !state.account || discoverLoading) return;
+    if (!state.enabled || !state.account || (!reset && discoverLoading)) return;
     const epoch = state.sessionEpoch;
+    const seq = ++discoverSeq;
     discoverLoading = true;
     discoverError = '';
+    discoverFailedReset = reset;
     if (reset) discoverCursor = null;
     render();
     try {
@@ -211,17 +254,20 @@ export function createConversationBots({
         limit: 20,
         cursor: reset ? null : discoverCursor,
       });
-      if (epoch !== state.sessionEpoch || !dialog.open) return;
+      if (epoch !== state.sessionEpoch || seq !== discoverSeq || !dialog.open) return;
       const items = Array.isArray(page?.items) ? page.items : [];
       discoverItems = reset
         ? items
         : [...discoverItems, ...items.filter((b) => !discoverItems.some((p) => p.id === b.id))];
       discoverCursor = page?.nextCursor || null;
     } catch (error) {
-      if (epoch !== state.sessionEpoch || !dialog.open) return;
-      if (!handleChatError(error)) discoverError = dict().loadError;
+      if (epoch !== state.sessionEpoch || seq !== discoverSeq || !dialog.open) return;
+      if (!handleChatError(error)) {
+        discoverError = dict().loadError;
+        discoverFailedReset = reset;
+      }
     } finally {
-      if (epoch === state.sessionEpoch && dialog.open) {
+      if (epoch === state.sessionEpoch && seq === discoverSeq && dialog.open) {
         discoverLoading = false;
         render();
       }
@@ -233,6 +279,8 @@ export function createConversationBots({
     const { id: convId, epoch } = target;
     busyUsernames.add(username);
     errorText = '';
+    installedLoadFailed = false;
+    pendingFocusKey = `toggle-${username}`;
     render();
     try {
       const dto = install
@@ -246,7 +294,7 @@ export function createConversationBots({
     } catch (error) {
       if (epoch !== state.sessionEpoch) return;
       if (!handleChatError(error) && target?.id === convId && target?.epoch === epoch) {
-        errorText = error?.payload?.error?.message || dict().actionFailed;
+        errorText = toggleBotErrorText(dict(), error);
       }
     } finally {
       busyUsernames.delete(username);
@@ -292,6 +340,7 @@ export function createConversationBots({
 
     const action = el('button', `button bots-btn-sm ${isInstalled ? 'bots-btn-danger-outline' : 'button-primary'}`);
     action.type = 'button';
+    action.setAttribute('data-focus-key', `toggle-${bot.username}`);
     const busy = busyUsernames.has(bot.username);
     action.disabled = !canToggle || busy || (!isInstalled && bot.enabled === false);
     action.textContent = busy
@@ -319,6 +368,7 @@ export function createConversationBots({
           copy.append(code, desc);
           const useBtn = el('button', 'button button-secondary bots-btn-sm');
           useBtn.type = 'button';
+          useBtn.setAttribute('data-focus-key', `cmd-${bot.username}-${cmd.command}`);
           useBtn.textContent = d.useCommand;
           useBtn.addEventListener('click', () => {
             close();
@@ -335,6 +385,11 @@ export function createConversationBots({
 
   function render() {
     if (!dialog.open) return;
+    const active = doc?.activeElement;
+    const activeKey = active && dialog.contains?.(active) ? active.getAttribute?.('data-focus-key') : null;
+    const wantedKey = pendingFocusKey || activeKey;
+    pendingFocusKey = null;
+
     const d = dict();
     const dto = installedState;
     const canManage = Boolean(dto?.canManage);
@@ -353,6 +408,7 @@ export function createConversationBots({
     copy.append(title, sub);
     const closeBtn = el('button', 'bots-icon-btn');
     closeBtn.type = 'button';
+    closeBtn.setAttribute('data-focus-key', 'close');
     closeBtn.setAttribute('aria-label', d.close);
     closeBtn.textContent = '×';
     closeBtn.addEventListener('click', close);
@@ -365,6 +421,18 @@ export function createConversationBots({
       err.setAttribute('role', 'alert');
       err.textContent = errorText;
       body.append(err);
+      if (installedLoadFailed && target?.id) {
+        const retryBtn = el('button', 'button button-secondary bots-btn-sm');
+        retryBtn.type = 'button';
+        retryBtn.setAttribute('data-focus-key', 'installed-retry');
+        retryBtn.textContent = d.retry;
+        retryBtn.disabled = loading;
+        retryBtn.addEventListener('click', () => {
+          pendingFocusKey = 'installed-retry';
+          void loadInstalled(target.id, { silent: false });
+        });
+        body.append(retryBtn);
+      }
     }
     if (dto && !available) {
       const warn = el('p', 'bots-banner is-warn');
@@ -379,36 +447,62 @@ export function createConversationBots({
 
     const tabs = el('div', 'chat-bots-tabs');
     tabs.setAttribute('role', 'tablist');
-    for (const [id, label] of [['installed', d.tabInstalled], ['discover', d.tabDiscover]]) {
+    const tabEntries = [['installed', d.tabInstalled], ['discover', d.tabDiscover]];
+    const activateTab = (id) => {
+      if (activeTab === id) return;
+      activeTab = id;
+      pendingFocusKey = `tab-${id}`;
+      render();
+      if (id === 'discover' && discoverItems.length === 0 && !discoverLoading) {
+        void loadDiscover(true);
+      }
+    };
+    tabEntries.forEach(([id, label], idx) => {
       const btn = el('button', `bots-tab ${activeTab === id ? 'is-active' : ''}`);
       btn.type = 'button';
+      btn.id = `chat-bots-tab-${id}`;
+      btn.setAttribute('data-focus-key', `tab-${id}`);
       btn.setAttribute('role', 'tab');
       btn.setAttribute('aria-selected', String(activeTab === id));
+      btn.setAttribute('aria-controls', `chat-bots-panel-${id}`);
+      btn.tabIndex = activeTab === id ? 0 : -1;
       btn.textContent = label;
-      btn.addEventListener('click', () => {
-        if (activeTab === id) return;
-        activeTab = id;
-        render();
-        if (id === 'discover' && discoverItems.length === 0 && !discoverLoading) {
-          void loadDiscover(true);
+      btn.addEventListener('click', () => activateTab(id));
+      btn.addEventListener('keydown', (event) => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        event.preventDefault();
+        const nextIdx = event.key === 'Home' ? 0
+          : event.key === 'End' ? tabEntries.length - 1
+            : (idx + (event.key === 'ArrowRight' ? 1 : -1) + tabEntries.length) % tabEntries.length;
+        const nextId = tabEntries[nextIdx][0];
+        pendingFocusKey = `tab-${nextId}`;
+        if (nextId === activeTab) {
+          btn.focus?.();
+          return;
         }
+        activateTab(nextId);
       });
       tabs.append(btn);
-    }
+    });
     body.append(tabs);
+
+    const panel = el('div', 'chat-bots-panel');
+    panel.id = `chat-bots-panel-${activeTab}`;
+    panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('aria-labelledby', `chat-bots-tab-${activeTab}`);
 
     if (activeTab === 'installed') {
       if (loading && !dto) {
         const p = el('p', 'bots-helper');
         p.setAttribute('role', 'status');
         p.textContent = d.loading;
-        body.append(p);
+        panel.append(p);
       } else {
         const list = [...(dto?.bots || [])].sort((a, b) => Number(Boolean(b.installed)) - Number(Boolean(a.installed)));
         if (list.length === 0) {
           const empty = el('p', 'bots-commands-empty');
           empty.textContent = d.emptyInstalled;
-          body.append(empty);
+          panel.append(empty);
         } else {
           const wrap = el('div', 'chat-bots-list');
           for (const bot of list) {
@@ -418,7 +512,7 @@ export function createConversationBots({
               showCommands: true,
             }));
           }
-          body.append(wrap);
+          panel.append(wrap);
         }
       }
     } else {
@@ -426,34 +520,49 @@ export function createConversationBots({
       const input = el('input', 'text-input');
       input.type = 'search';
       input.maxLength = 64;
+      input.setAttribute('data-focus-key', 'discover-search');
+      input.setAttribute('aria-label', d.searchPlaceholder);
       input.placeholder = d.searchPlaceholder;
       input.value = discoverQuery;
       input.addEventListener('input', () => { discoverQuery = input.value; });
       const btn = el('button', 'button button-primary bots-btn-sm');
       btn.type = 'submit';
+      btn.setAttribute('data-focus-key', 'discover-submit');
       btn.textContent = d.searchBtn;
       btn.disabled = discoverLoading;
       searchForm.addEventListener('submit', (event) => {
         event.preventDefault();
+        pendingFocusKey = 'discover-search';
         void loadDiscover(true);
       });
       searchForm.append(input, btn);
-      body.append(searchForm);
+      panel.append(searchForm);
 
       if (discoverError) {
         const err = el('p', 'bots-banner is-error');
+        err.setAttribute('role', 'alert');
         err.textContent = discoverError;
-        body.append(err);
+        panel.append(err);
+        const retryBtn = el('button', 'button button-secondary bots-btn-sm');
+        retryBtn.type = 'button';
+        retryBtn.setAttribute('data-focus-key', 'discover-retry');
+        retryBtn.textContent = d.retry;
+        retryBtn.disabled = discoverLoading;
+        retryBtn.addEventListener('click', () => {
+          pendingFocusKey = 'discover-retry';
+          void loadDiscover(discoverFailedReset);
+        });
+        panel.append(retryBtn);
       }
       if (discoverLoading && discoverItems.length === 0) {
         const p = el('p', 'bots-helper');
         p.setAttribute('role', 'status');
         p.textContent = d.loading;
-        body.append(p);
+        panel.append(p);
       } else if (discoverItems.length === 0) {
         const empty = el('p', 'bots-commands-empty');
         empty.textContent = d.emptyDiscover;
-        body.append(empty);
+        panel.append(empty);
       } else {
         const wrap = el('div', 'chat-bots-list');
         for (const bot of discoverItems) {
@@ -463,18 +572,31 @@ export function createConversationBots({
             showCommands: false,
           }));
         }
-        body.append(wrap);
+        panel.append(wrap);
         if (discoverCursor) {
           const more = el('button', 'button button-secondary bots-load-more');
           more.type = 'button';
+          more.setAttribute('data-focus-key', 'discover-more');
           more.disabled = discoverLoading;
           more.textContent = d.loadMore;
-          more.addEventListener('click', () => void loadDiscover(false));
-          body.append(more);
+          more.addEventListener('click', () => {
+            pendingFocusKey = 'discover-more';
+            void loadDiscover(false);
+          });
+          panel.append(more);
         }
       }
     }
+    body.append(panel);
     dialog.append(body);
+
+    if (wantedKey) {
+      const candidates = Array.from(dialog.querySelectorAll?.('[data-focus-key]') || []);
+      const focusTarget = candidates.find((node) => node.getAttribute?.('data-focus-key') === wantedKey);
+      if (focusTarget && !focusTarget.disabled && typeof focusTarget.focus === 'function') {
+        focusTarget.focus({ preventScroll: true });
+      }
+    }
   }
 
   function sync() {
@@ -485,14 +607,21 @@ export function createConversationBots({
     }
   }
 
-  function open() {
+  function syncLanguage() {
+    if (dialog.open) render();
+  }
+
+  function open(opener = null) {
     const conv = currentConv();
     if (!conv || !state.enabled || !state.account) return;
-    returnFocus = doc?.activeElement || null;
+    returnFocus = opener || doc?.activeElement || null;
     target = { id: conv.id, epoch: state.sessionEpoch };
     activeTab = 'installed';
     installedState = cache.get(cacheKey(conv.id)) || null;
     errorText = '';
+    installedLoadFailed = false;
+    discoverError = '';
+    pendingFocusKey = 'close';
     dialog.showModal();
     render();
     void loadInstalled(conv.id, { silent: false });
@@ -506,5 +635,5 @@ export function createConversationBots({
     if (event.target === dialog) close();
   });
 
-  return { sync, open, close, clear, commandsFor };
+  return { sync, syncLanguage, open, close, clear, commandsFor };
 }

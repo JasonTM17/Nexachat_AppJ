@@ -158,7 +158,7 @@ export function createClipComments({
               : commentsError ? words.commentsFailed
                 : commentsNotice ? commentsNotice
                   : (commentsLoaded && commentsItems.length === 0 ? words.commentsEmpty : '');
-    const showRetry = Boolean(commentsError && !commentsLoading);
+    const showRetry = commentsError === 'load' && !commentsLoading;
     if (commentsRetry) {
       commentsRetry.textContent = words.retry;
       commentsRetry.hidden = !showRetry;
@@ -469,7 +469,7 @@ export function createClipComments({
     }
   }
 
-  async function loadComments(reset = true) {
+  async function loadComments(reset = true, { restoreRetryFocus = false } = {}) {
     const clip = currentClip();
     if (!clip || !isActive() || (commentsLoading && !reset)) return;
     const seq = ++commentsRequestSeq;
@@ -517,6 +517,16 @@ export function createClipComments({
         loadingMore = false;
         renderCommentsList();
         render();
+        if (restoreRetryFocus && isActive() && currentClip()?.id === clip.id && focusLost(commentsRetry)) {
+          if (commentsError === 'load' && commentsRetry && !commentsRetry.hidden) {
+            commentsRetry.focus?.();
+          } else {
+            const firstBtn = commentsList?.querySelector?.('button') || null;
+            const target = (commentInput && !commentInput.disabled ? commentInput : null)
+              || firstBtn || commentsClose;
+            target?.focus?.();
+          }
+        }
       }
     }
   }
@@ -560,7 +570,10 @@ export function createClipComments({
     commentsButton?.focus?.();
   }
   commentsClose?.addEventListener('click', closeCommentsDrawer);
-  commentsRetry?.addEventListener('click', () => void loadComments(true));
+  commentsRetry?.addEventListener('click', () => {
+    const hadFocus = document.activeElement === commentsRetry;
+    void loadComments(true, { restoreRetryFocus: hadFocus });
+  });
   commentsMore?.addEventListener('click', () => void loadComments(false));
   replyCancel?.addEventListener('click', cancelReplyTarget);
   commentForm?.addEventListener('submit', async (event) => {

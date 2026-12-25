@@ -62,7 +62,15 @@ export function createViewController({
           if (!state.conversations.some((conv) => conv.id === initialConversationId)) {
             await loadArchivedConversations({ force: true });
           }
-          if (current()) void openConversation(initialConversationId);
+          if (!current()) return;
+          if (state.conversations.some((conv) => conv.id === initialConversationId)) {
+            void openConversation(initialConversationId);
+          } else {
+            setActiveMobileView('inbox');
+            if (typeof win?.location?.hash === 'string' && win.location.hash.startsWith('#chat/')) {
+              win?.history?.replaceState?.(win.history.state, '', '#chat');
+            }
+          }
         };
         void openTargetThread();
       } else if (!state.inboxLoaded) {

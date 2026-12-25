@@ -106,6 +106,7 @@ export function createInboxActions({
           if (active() && !handleChatError(error) && token === generation) {
             buttons.forEach(button => { button.disabled = false; });
             status.textContent = tr('changeChatFailed');
+            block.focus();
           }
         } finally {
           pending.delete(id);

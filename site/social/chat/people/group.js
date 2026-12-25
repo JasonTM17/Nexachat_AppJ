@@ -82,7 +82,7 @@ export function initGroupPicker({ $, el, avatar, tr, client, getUser, onError, o
     controls();
   }
 
-  async function load(query, token) {
+  async function load(query, token, restoreRetryFocus = false) {
     try {
       const res = await (query ? client.searchChatUsers(query) : contacts ?? client.listChatContacts());
       if (token !== generation || !active) return;
@@ -115,25 +115,27 @@ export function initGroupPicker({ $, el, avatar, tr, client, getUser, onError, o
       get('results').replaceChildren(...rows);
       status(rows.length ? '' : tr(query ? 'noSearchUsers' : 'noSuggestedContacts'));
       controls();
+      if (restoreRetryFocus) (rows[0] || search)?.focus?.();
     } catch (error) {
       if (token !== generation || !active || onError(error)) return;
       status(tr(query ? 'searchUsersError' : 'contactsError'), true);
       const retry = el('button', 'button button-secondary', tr('tryAgain'));
       retry.type = 'button';
-      retry.addEventListener('click', () => refresh(false));
+      retry.addEventListener('click', () => refresh(false, true));
       get('results').replaceChildren(retry);
+      if (restoreRetryFocus) retry.focus?.();
     }
   }
 
-  function refresh(debounce) {
+  function refresh(debounce, restoreRetryFocus = false) {
     if (busy || !active) return;
     const token = ++generation;
     const query = search.value.trim();
     if (timer !== null) clearTimer(timer);
     get('results').replaceChildren();
     status(tr(query ? 'searchingUsers' : 'loadingContacts'));
-    if (debounce) timer = setTimer(() => { timer = null; void load(query, token); }, 220);
-    else void load(query, token);
+    if (debounce) timer = setTimer(() => { timer = null; void load(query, token, restoreRetryFocus); }, 220);
+    else void load(query, token, restoreRetryFocus);
   }
 
   function setLanguage(lang) {
