@@ -2463,6 +2463,14 @@ is required on that path. The password path is unchanged: TOTP-confirmed staff
 still need a TOTP or recovery code there, while staff with only a passkey (no
 confirmed TOTP) may use either the passkey path or the password-only path. The
 `X-Admin-Step-Up` token from either path is interchangeable and single-use.
+Step-up tokens are consumed on redemption. Endpoints validate request syntax
+and cheap, non-sensitive preconditions (missing target, stale
+`expectedRevision`, missing draft or unsupported `emailCategory`, self and
+last-admin guards) before redeeming `X-Admin-Step-Up`, so those refusals do not
+consume the token. Content-disclosure guards (E2EE, sender opt-out,
+reference-only mode, message eligibility, reveal rate budget) run after
+redemption and intentionally leave the token consumed, so a refused reveal
+probe cannot be replayed against another target.
 Registration/revocation operations use the durable `admin:passkey:<actor>`
 budget (30 per 5 minutes); step-up options/verify share the existing
 `admin:step-up:<actor>` budget (60 per 5 minutes).

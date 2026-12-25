@@ -220,6 +220,15 @@ public class AdminAuditService {
     /** Count of audit rows matching the given filters (capped by caller). */
     @Transactional(readOnly = true)
     public long count(AdminAuditFilters filters) {
+        return count(filters, jdbcTemplate);
+    }
+
+    /**
+     * Count variant for the scheduled export worker: runs on the supplied
+     * template so statements execute on the connection that owns the cluster
+     * advisory lock instead of checking out a second pooled connection.
+     */
+    public long count(AdminAuditFilters filters, JdbcTemplate jdbcTemplate) {
         Filter filter = filter(filters.actorId(), filters.action(), filters.targetType(),
                 filters.targetId(), filters.ip(), filters.from(), filters.to());
         Long total = jdbcTemplate.queryForObject(
@@ -235,6 +244,15 @@ public class AdminAuditService {
      */
     @Transactional(readOnly = true)
     public List<Entry> exportChunk(AdminAuditFilters filters, Long beforeId, int limit) {
+        return exportChunk(filters, beforeId, limit, jdbcTemplate);
+    }
+
+    /**
+     * Chunk variant for the scheduled export worker that executes on the
+     * supplied template (the advisory-lock-owning connection).
+     */
+    public List<Entry> exportChunk(AdminAuditFilters filters, Long beforeId, int limit,
+                                   JdbcTemplate jdbcTemplate) {
         Filter filter = filter(filters.actorId(), filters.action(), filters.targetType(),
                 filters.targetId(), filters.ip(), filters.from(), filters.to());
         int safeLimit = Math.max(1, Math.min(limit, 1000));

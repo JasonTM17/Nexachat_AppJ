@@ -196,7 +196,8 @@ public final class ItPhoneRanges {
             Map.entry("com.nexachat.auth.AdminRoleAccessMatrixIT", "+84785"),
             Map.entry("com.nexachat.auth.AdminLiveAuthorityIT", "+84786"),
             Map.entry("com.nexachat.auth.AdminMfaStepUpIT", "+84787"),
-            Map.entry("com.nexachat.auth.AdminPasskeyIT", "+84788"));
+            Map.entry("com.nexachat.auth.AdminPasskeyIT", "+84788"),
+            Map.entry("com.nexachat.ops.SchedulerPoolLockIT", "+84740"));
 
     private static final Map<String, AtomicInteger> SEQUENCES = new ConcurrentHashMap<>();
     private static final Map<String, String> FIXTURE_PHONES = new ConcurrentHashMap<>();

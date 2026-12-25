@@ -104,7 +104,7 @@ public class AdminAuditGovernanceService {
 
     @Transactional
     public GovernancePolicy updatePolicy(UUID actorId, UpdatePolicyRequest request, String ip) {
-        AdminLiveRole.requireActiveAdmin(jdbc, actorId);
+        AdminLiveRole.requireActiveAdminLocked(jdbc, actorId);
         consume("audit-governance:" + actorId, POLICY_UPDATES_PER_MINUTE,
                 "Too many governance policy updates");
         if (request == null) {
@@ -158,7 +158,7 @@ public class AdminAuditGovernanceService {
 
     @Transactional
     public ArchivePreview previewArchive(UUID actorId, ArchivePreviewRequest request, String ip) {
-        AdminLiveRole.requireActiveAdmin(jdbc, actorId);
+        AdminLiveRole.requireActiveAdminLocked(jdbc, actorId);
         consume("audit-archive-preview:" + actorId, ARCHIVE_PREVIEWS_PER_MINUTE,
                 "Too many archive previews");
         String reason = AdminAuditRequests.requireReason(request == null ? null : request.reason());
@@ -197,7 +197,7 @@ public class AdminAuditGovernanceService {
 
     @Transactional
     public ArchiveRunResult runArchive(UUID actorId, ArchiveRunRequest request, String ip) {
-        AdminLiveRole.requireActiveAdmin(jdbc, actorId);
+        AdminLiveRole.requireActiveAdminLocked(jdbc, actorId);
         consume("audit-archive:" + actorId, ARCHIVE_RUNS_PER_MINUTE, "Too many archive runs");
         if (request == null) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Request body is required");
@@ -275,7 +275,7 @@ public class AdminAuditGovernanceService {
     @Transactional
     public ChainVerifyResult verifyChain(UUID actorId, Long fromId, Long toId, String purpose,
                                          String ip) {
-        AdminLiveRole.requireActiveAdmin(jdbc, actorId);
+        AdminLiveRole.requireActiveAdminLocked(jdbc, actorId);
         String cleanPurpose = AdminAuditRequests.requirePurpose(purpose);
         consume("audit-chain-verify:" + actorId, CHAIN_VERIFIES_PER_MINUTE,
                 "Too many chain verification requests");

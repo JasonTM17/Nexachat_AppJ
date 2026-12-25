@@ -70,7 +70,7 @@ public class AdminUserDataService {
     @Transactional
     public DataExportBundle dataExport(UUID actorId, UUID userId, DataExportRequest request,
                                        String ip) {
-        AdminLiveRole.requireActiveAdmin(jdbc, actorId);
+        AdminLiveRole.requireActiveAdminLocked(jdbc, actorId);
         String reason = AdminAuditRequests.requireReason(request == null ? null : request.reason());
         String purpose = AdminAuditRequests.optionalPurpose(request == null ? null : request.purpose());
 
@@ -196,7 +196,7 @@ public class AdminUserDataService {
 
     @Transactional
     public DeletionStatus deletionStatus(UUID actorId, UUID userId, String rawPurpose, String ip) {
-        AdminLiveRole.requireActiveAdmin(jdbc, actorId);
+        AdminLiveRole.requireActiveAdminLocked(jdbc, actorId);
         String purpose = AdminAuditRequests.optionalPurpose(rawPurpose);
 
         List<ProfileState> rows = jdbc.query("""

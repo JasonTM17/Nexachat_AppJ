@@ -367,12 +367,41 @@ public class AlertService {
     }
 
     /**
+     * Non-sensitive pre-check run by the controller before it redeems a
+     * {@code CONTENT_REVEAL} step-up token: a missing alert is audited as a
+     * {@code not-found} denial and answered with 404 without spending the
+     * password + TOTP/passkey ceremony. Content-eligibility guards stay in
+     * {@link #reveal} after redemption, so those refusals still burn the
+     * single-use step-up token (matching message-monitor reveal).
+     */
+    public void requireRevealTarget(UUID alertId, String reason, UUID actorId,
+                                    User.Role actorRole, String ip) {
+        if (actorId == null) {
+            throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
+        }
+        try {
+            requireAlert(alertId);
+        } catch (ApiException missing) {
+            if (missing.getCode() == ApiErrorCode.ALERT_NOT_FOUND) {
+                denyReveal(actorId, actorRole, alertId, reason, ip, "not-found");
+            }
+            throw missing;
+        }
+    }
+
+    /**
      * Authorized plaintext reveal. Guards, in order: alert exists → reason →
      * conversation is not E2EE → sender has not opted out of AI analysis →
-     * the per-actor rate budget → the neighboring plaintext window. Refusals
-     * run before the token is spent so probing never drains the budget, and
-     * the context query is last so a denied request never touches plaintext.
-     * Every outcome — success and refusal — lands in the audit log.
+     * reference-only mode → the per-actor reveal budget → the neighboring
+     * plaintext window. Refusals run before the reveal budget is spent so
+     * probing never drains the budget, and the context query is last so a
+     * denied request never touches plaintext. Every outcome — success and
+     * refusal — lands in the audit log.
+     *
+     * <p>The controller redeems the {@code CONTENT_REVEAL} step-up token after
+     * the non-sensitive target-existence pre-check and before this method
+     * runs; eligibility refusals below therefore leave that single-use token
+     * burned by design, consistent with the message-monitor reveal path.</p>
      */
     public RevealResult reveal(UUID alertId, String reason, UUID actorId,
                                User.Role actorRole, String ip) {

@@ -194,7 +194,7 @@ public class AdminOpsSettingsService {
             UUID actorId,
             User.Role actorRole,
             String ip) {
-        AdminLiveRole.requireActiveAdmin(jdbcTemplate, actorId);
+        AdminLiveRole.requireActiveAdminLocked(jdbcTemplate, actorId);
         String cleanReason = requireReason(reason);
         if (expectedRevision < 0) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
@@ -254,7 +254,7 @@ public class AdminOpsSettingsService {
             UUID actorId,
             User.Role actorRole,
             String ip) {
-        AdminLiveRole.requireActiveAdmin(jdbcTemplate, actorId);
+        AdminLiveRole.requireActiveAdminLocked(jdbcTemplate, actorId);
         String cleanReason = requireReason(reason);
         if (expectedRevision < 0) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
@@ -428,7 +428,7 @@ public class AdminOpsSettingsService {
             UUID actorId,
             User.Role actorRole,
             String ip) {
-        AdminLiveRole.requireActiveAdmin(jdbcTemplate, actorId);
+        AdminLiveRole.requireActiveAdminLocked(jdbcTemplate, actorId);
         String cleanReason = requireReason(reason);
         if (expectedRevision < 0) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
@@ -499,7 +499,7 @@ public class AdminOpsSettingsService {
             UUID actorId,
             User.Role actorRole,
             String ip) {
-        AdminLiveRole.requireActiveAdmin(jdbcTemplate, actorId);
+        AdminLiveRole.requireActiveAdminLocked(jdbcTemplate, actorId);
         String cleanReason = requireReason(reason);
         if (expectedRevision < 0) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,

@@ -84,6 +84,9 @@ public class AdminSocialSettingsController {
     public SocialSettingsService.AdminState updateFlags(@Valid @RequestBody FlagsRequest body,
                                                         HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireAdmin();
+        // Non-sensitive precondition (stale revision 409) before the single-use
+        // step-up token is redeemed; updateFlags re-checks under its UPDATE.
+        settings.requireRevision(body.expectedRevision());
         stepUpService.require(request, actor, AdminStepUpService.PURPOSE_SOCIAL_SETTINGS);
         return settings.updateFlags(body.expectedRevision(), body.webEnabled(), body.videoUploadsEnabled(),
                 body.shortVideosVisible(), actor.userId(), AdminGuard.role(), clientIp(request));
@@ -101,6 +104,9 @@ public class AdminSocialSettingsController {
     public SocialSettingsService.AdminState publish(@Valid @RequestBody RevisionRequest body,
                                                     HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireAdmin();
+        // Stale revision (409), missing draft (400) and unsupported category
+        // (400) are refused before the single-use step-up token is redeemed.
+        settings.requirePublishable(body.expectedRevision(), body.emailCategory());
         stepUpService.require(request, actor, AdminStepUpService.PURPOSE_SOCIAL_SETTINGS);
         boolean sendEmail = !Boolean.FALSE.equals(body.sendEmail());
         return settings.publish(body.expectedRevision(), sendEmail, body.emailCategory(),
@@ -111,6 +117,7 @@ public class AdminSocialSettingsController {
     public SocialSettingsService.AdminState unpublish(@Valid @RequestBody RevisionRequest body,
                                                       HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireAdmin();
+        settings.requireRevision(body.expectedRevision());
         stepUpService.require(request, actor, AdminStepUpService.PURPOSE_SOCIAL_SETTINGS);
         return settings.unpublish(body.expectedRevision(), actor.userId(), AdminGuard.role(), clientIp(request));
     }
@@ -139,6 +146,9 @@ public class AdminSocialSettingsController {
             @RequestBody(required = false) ReleaseBroadcastRequest body,
             HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireAdmin();
+        // Unconfigured app update / unavailable mail (400) is refused before
+        // the single-use step-up token is redeemed.
+        emailAnnouncer.requireBroadcastReady();
         stepUpService.require(request, actor, AdminStepUpService.PURPOSE_SOCIAL_SETTINGS);
         boolean force = body != null && Boolean.TRUE.equals(body.force());
         AppUpdateEmailAnnouncer.ReleaseBroadcastResult result =

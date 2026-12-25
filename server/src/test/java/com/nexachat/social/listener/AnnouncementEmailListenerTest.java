@@ -5,15 +5,26 @@ import com.nexachat.mail.model.AnnouncementEmailCategory;
 import com.nexachat.mail.model.EmailRecipient;
 import com.nexachat.mail.service.MailSender;
 import com.nexachat.mail.model.OtpEmail;
+import com.nexachat.recovery.config.OtpMailDispatchConfiguration;
+import com.nexachat.recovery.model.OtpMail;
+import com.nexachat.recovery.model.OtpPurpose;
+import com.nexachat.recovery.support.OtpMailDispatcher;
 import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.task.TaskExecutor;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.eq;
@@ -22,6 +33,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import com.nexachat.social.config.AnnouncementMailConfiguration;
 import com.nexachat.social.config.AppUpdateProperties;
 import com.nexachat.social.event.AnnouncementPublishedEvent;
 import com.nexachat.social.service.SocialSettingsService;
@@ -96,6 +108,96 @@ class AnnouncementEmailListenerTest {
         assertThatCode(() -> new AnnouncementEmailListener(available, userRepository, rejecting, null, Duration.ZERO)
                 .onAnnouncementPublished(event)).doesNotThrowAnyException();
         assertThat(available.sent).isEmpty();
+    }
+
+    @Test
+    void autowiredConstructorsUseTheDedicatedAnnouncementExecutorBean() {
+        int autowiredConstructors = 0;
+        for (var constructor : AnnouncementEmailListener.class.getConstructors()) {
+            if (!constructor.isAnnotationPresent(Autowired.class)) {
+                continue;
+            }
+            autowiredConstructors++;
+            String qualifier = null;
+            for (var parameter : constructor.getParameters()) {
+                if (TaskExecutor.class.isAssignableFrom(parameter.getType())) {
+                    Qualifier annotation = parameter.getAnnotation(Qualifier.class);
+                    qualifier = annotation == null ? null : annotation.value();
+                }
+            }
+            assertThat(qualifier)
+                    .as("constructor %s must inject the dedicated announcement executor", constructor)
+                    .isEqualTo(AnnouncementMailConfiguration.EXECUTOR_BEAN);
+        }
+        assertThat(autowiredConstructors).isGreaterThanOrEqualTo(1);
+        assertThat(AnnouncementMailConfiguration.EXECUTOR_BEAN).isNotEqualTo("otpMailTaskExecutor");
+    }
+
+    @Test
+    void broadcastOnItsOwnExecutorNeverBlocksOrDropsOtpMail() throws Exception {
+        TaskExecutor announcementExecutor = new AnnouncementMailConfiguration().announcementMailTaskExecutor();
+        TaskExecutor otpExecutor = new OtpMailDispatchConfiguration().otpMailTaskExecutor();
+        CountDownLatch broadcasting = new CountDownLatch(1);
+        CountDownLatch releaseBroadcast = new CountDownLatch(1);
+        CountDownLatch otpSent = new CountDownLatch(1);
+        AtomicReference<String> broadcastThread = new AtomicReference<>();
+        AtomicReference<String> otpThread = new AtomicReference<>();
+        MailSender sender = new MailSender() {
+            @Override
+            public boolean isAvailable() {
+                return true;
+            }
+
+            @Override
+            public void sendOtp(OtpEmail email) {
+                otpThread.set(Thread.currentThread().getName());
+                otpSent.countDown();
+            }
+
+            @Override
+            public void sendAnnouncement(AnnouncementEmail email) {
+                if (broadcastThread.compareAndSet(null, Thread.currentThread().getName())) {
+                    broadcasting.countDown();
+                }
+                try {
+                    assertThat(releaseBroadcast.await(10, TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        };
+        try {
+            UserRepository userRepository = mock(UserRepository.class);
+            when(userRepository.findActiveVerifiedEmailRecipients())
+                    .thenReturn(List.of(new EmailRecipient(UUID.randomUUID(), "one@example.com", "One")));
+            AnnouncementEmailListener listener = new AnnouncementEmailListener(
+                    sender, userRepository, announcementExecutor, null, Duration.ZERO);
+            AnnouncementPublishedEvent event = new AnnouncementPublishedEvent(
+                    9L,
+                    AnnouncementEmailCategory.IMPORTANT,
+                    new SocialSettingsService.Announcement("Tiêu đề", "Nội dung", "Title", "Body"),
+                    PUBLISHED_AT);
+
+            listener.onAnnouncementPublished(event);
+            assertThat(broadcasting.await(5, TimeUnit.SECONDS)).isTrue();
+
+            // While the broadcast thread is pinned inside a paced send, OTP mail
+            // dispatched through the shared recovery path must complete immediately.
+            OtpMailDispatcher dispatcher = new OtpMailDispatcher(sender, otpExecutor);
+            dispatcher.dispatchPublicRequest(OtpPurpose.RESET_PASSWORD,
+                    () -> Optional.of(new OtpMail(UUID.randomUUID(), "user@example.com",
+                            OtpPurpose.RESET_PASSWORD, "123456")),
+                    mail -> { });
+            assertThat(otpSent.await(3, TimeUnit.SECONDS))
+                    .as("OTP mail must not wait behind a running announcement broadcast")
+                    .isTrue();
+            assertThat(broadcastThread.get()).startsWith("announcement-mail-");
+            assertThat(otpThread.get()).startsWith("otp-mail-");
+        } finally {
+            releaseBroadcast.countDown();
+            ((ThreadPoolTaskExecutor) announcementExecutor).shutdown();
+            ((ThreadPoolTaskExecutor) otpExecutor).shutdown();
+        }
     }
 
     @Test

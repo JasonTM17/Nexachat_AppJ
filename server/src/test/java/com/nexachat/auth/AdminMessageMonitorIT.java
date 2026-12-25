@@ -202,6 +202,27 @@ public class AdminMessageMonitorIT extends SecurityITBase {
     }
 
     @Test
+    public void syntacticRefusalDoesNotBurnTheStepUpToken() throws Exception {
+        Registered admin = registerAdmin(ADMIN_PHONE);
+        Registered user = register(ItPhoneRanges.nextPhone(getClass()));
+        UUID chat = chat(user);
+        UUID eligible = send(user, chat);
+        String stepUpToken = adminStepUp(admin, "CONTENT_REVEAL");
+
+        // NUL in the reason is a 400 validation refusal checked before redemption.
+        postJson(url(user) + "/" + eligible + "/reveal",
+                Map.of("purpose", "FRAUD", "reason", "bad\0reason"),
+                admin.accessToken(), withStepUp(stepUpToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        // The unconsumed token still works for the valid request.
+        postJson(url(user) + "/" + eligible + "/reveal", REVEAL, admin.accessToken(),
+                withStepUp(stepUpToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").value(TEXT));
+    }
+
+    @Test
     public void olderPagesStayStableWhileNewMessagesArrive() throws Exception {
         Registered admin = registerAdmin(ADMIN_PHONE);
         Registered user = register(ItPhoneRanges.nextPhone(getClass()));

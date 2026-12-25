@@ -94,6 +94,9 @@ public class AdminNotificationService {
     }
 
     public TestPushResult testPush(UUID actorId, TestPushRequest request, String ip) {
+        // Fail fast before any FCM dispatch; the persist transaction below
+        // repeats the check with FOR SHARE so a concurrent demotion/suspension
+        // cannot commit between the authority check and the history/audit write.
         AdminLiveRole.requireActiveAdmin(jdbc, actorId);
         if (request == null || request.userId() == null) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "userId is required");
@@ -215,6 +218,7 @@ public class AdminNotificationService {
         int finalDeviceCount = deviceCount;
         int finalAccepted = accepted;
         Runnable persist = () -> {
+            AdminLiveRole.requireActiveAdminLocked(jdbc, actorId);
             jdbc.update("""
                     INSERT INTO admin_broadcast_history
                         (id, kind, requested_by, target_user_id, title, body, reason, status,

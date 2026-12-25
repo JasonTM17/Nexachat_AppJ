@@ -332,7 +332,81 @@ public class SocialSettingsFlowIT extends FeatureItSupport {
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
     }
 
+    @Test
+    void staleRevisionAndValidationRefusalsDoNotBurnTheStepUpToken() throws Exception {
+        Actor admin = admin("StepUp Precheck Admin");
+        long rev = currentRevision(admin);
+        String stepUpToken = adminStepUp(admin, "SOCIAL_SETTINGS");
+
+        // Stale revision on flags, publish and unpublish is a 409 before redemption.
+        patchWithToken(admin, "/api/v1/admin/social/settings/flags", Map.of(
+                "expectedRevision", rev + 100, "webEnabled", true, "videoUploadsEnabled", true),
+                stepUpToken)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("SOCIAL_SETTINGS_CONFLICT"));
+        postWithToken(admin, "/api/v1/admin/social/settings/announcement/publish",
+                Map.of("expectedRevision", rev + 100), stepUpToken)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("SOCIAL_SETTINGS_CONFLICT"));
+        postWithToken(admin, "/api/v1/admin/social/settings/announcement/unpublish",
+                Map.of("expectedRevision", rev + 100), stepUpToken)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("SOCIAL_SETTINGS_CONFLICT"));
+        // Missing draft is a 400 before redemption.
+        postWithToken(admin, "/api/v1/admin/social/settings/announcement/publish",
+                Map.of("expectedRevision", rev), stepUpToken)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+
+        putAs(admin, "/api/v1/admin/social/settings/announcement/draft", Map.of(
+                "expectedRevision", rev,
+                "titleVi", "Thông báo", "bodyVi", "Nội dung",
+                "titleEn", "Notice", "bodyEn", "Body"))
+                .andExpect(status().isOk());
+        long revAfterDraft = currentRevision(admin);
+        // Unsupported emailCategory is a 400 before redemption.
+        postWithToken(admin, "/api/v1/admin/social/settings/announcement/publish",
+                Map.of("expectedRevision", revAfterDraft, "emailCategory", "promo"), stepUpToken)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        // Unconfigured release broadcast is a 400 before redemption.
+        postWithToken(admin, "/api/v1/admin/social/settings/email-broadcasts/release",
+                Map.of("force", false), stepUpToken)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+
+        // The same single-use token was never consumed by any refusal above.
+        patchWithToken(admin, "/api/v1/admin/social/settings/flags", Map.of(
+                "expectedRevision", revAfterDraft, "webEnabled", true, "videoUploadsEnabled", false),
+                stepUpToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.revision").value(revAfterDraft + 1));
+        // A successful redemption burns it.
+        postWithToken(admin, "/api/v1/admin/social/settings/announcement/unpublish",
+                Map.of("expectedRevision", revAfterDraft + 1), stepUpToken)
+                .andExpect(status().isPreconditionRequired())
+                .andExpect(jsonPath("$.error.code").value("STEP_UP_REQUIRED"));
+    }
+
     // --------------------------------------------------------------- helper
+
+    private org.springframework.test.web.servlet.ResultActions postWithToken(
+            Actor actor, String path, Object body, String stepUpToken) throws Exception {
+        return mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(path)
+                .header(org.springframework.http.HttpHeaders.AUTHORIZATION, bearer(actor))
+                .header("X-Admin-Step-Up", stepUpToken)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(body)));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions patchWithToken(
+            Actor actor, String path, Object body, String stepUpToken) throws Exception {
+        return mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch(path)
+                .header(org.springframework.http.HttpHeaders.AUTHORIZATION, bearer(actor))
+                .header("X-Admin-Step-Up", stepUpToken)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(body)));
+    }
 
     private static byte[] videoBytes() {
         try (java.io.InputStream in = SocialSettingsFlowIT.class.getResourceAsStream(

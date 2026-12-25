@@ -220,8 +220,9 @@ public class AdminAuditController {
     private UUID requireLiveAdmin() {
         UUID actor = AdminGuard.requireAdmin().userId();
         // The JWT filter can cache a prior session; re-check the live role and
-        // account state under a row lock before any audit rows leave the server.
-        AdminLiveRole.requireActiveAdmin(jdbc, actor);
+        // account state under a FOR SHARE row lock (the caller is @Transactional
+        // and appends an AUDIT_EXPORT row) before any audit rows leave the server.
+        AdminLiveRole.requireActiveAdminLocked(jdbc, actor);
         return actor;
     }
 }
