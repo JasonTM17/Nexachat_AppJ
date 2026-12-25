@@ -107,6 +107,8 @@ public final class ShortVideoFragment extends Fragment {
     private final CompositeDisposable requests = new CompositeDisposable();
     private final CompositeDisposable syncRequests = new CompositeDisposable();
     private final SerialDisposable selectionRequest = new SerialDisposable();
+    private final com.nexachat.core.common.ViewDialogTracker dialogTracker =
+            new com.nexachat.core.common.ViewDialogTracker();
     private final ShortVideoFeedPolicy.Epoch feedEpoch = new ShortVideoFeedPolicy.Epoch();
     private final Handler scrubberHandler = new Handler(Looper.getMainLooper());
     private int emptyPagesSkipped;
@@ -114,6 +116,7 @@ public final class ShortVideoFragment extends Fragment {
     private FragmentShortVideoBinding binding;
     @Nullable private ShortVideoPlayerPool pool;
     private ShortVideoPagerAdapter pagerAdapter;
+    @Nullable private ViewPager2.OnPageChangeCallback clipPageChangeCallback;
     private final Set<String> reactionsInFlight = new HashSet<>();
     private final List<FeedRepository.Post> loadedPosts = new ArrayList<>();
     private final List<String> windowIds = new ArrayList<>();
@@ -130,6 +133,8 @@ public final class ShortVideoFragment extends Fragment {
     private int index = -1;
     private int lastScrubberProgress = -1;
     private boolean loading;
+    private boolean confirmingLastClip;
+    private long confirmLastGeneration;
     private boolean pagingPrevious;
     private boolean pagingNext;
     private int pagingHint = -1;
@@ -347,6 +352,8 @@ public final class ShortVideoFragment extends Fragment {
         }
         if (commentsShowing()) dismissComments();
         feedEpoch.next();
+        confirmLastGeneration++;
+        confirmingLastClip = false;
         loading = false;
         loadingShareChats = false;
         cancelSelectionValidation();
@@ -464,11 +471,16 @@ public final class ShortVideoFragment extends Fragment {
         binding.clipPager.setOffscreenPageLimit(1);
         binding.clipPager.setAdapter(pagerAdapter);
         tunePagerRecyclerView();
-        binding.clipPager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
+        clipPageChangeCallback = new ViewPager2.OnPageChangeCallback() {
             @Override
             public void onPageSelected(int position) {
                 if (binding == null || pool == null || position < 0 || position >= loadedPosts.size()) {
                     return;
+                }
+                confirmLastGeneration++;
+                if (confirmingLastClip) {
+                    confirmingLastClip = false;
+                    loading = false;
                 }
                 index = position;
                 FeedRepository.Post post = loadedPosts.get(position);
@@ -496,7 +508,8 @@ public final class ShortVideoFragment extends Fragment {
                     pool.flushPendingPreload();
                 }
             }
-        });
+        };
+        binding.clipPager.registerOnPageChangeCallback(clipPageChangeCallback);
     }
 
     /** Keeps page views laid out without change animations so swipes/settle do no extra rebinds. */
@@ -565,7 +578,7 @@ public final class ShortVideoFragment extends Fragment {
             ReactionPeopleSheet.show(getChildFragmentManager(), post.id(), post.reactions().get(0).emoji());
             return;
         }
-        PopupMenu menu = new PopupMenu(requireContext(), anchor);
+        PopupMenu menu = dialogTracker.track(new PopupMenu(requireContext(), anchor));
         for (FeedRepository.Reaction reaction : post.reactions()) {
             menu.getMenu().add(getString(R.string.feed_reaction_pill, reaction.emoji(), reaction.count()))
                     .setOnMenuItemClickListener(item -> {
@@ -1031,6 +1044,8 @@ public final class ShortVideoFragment extends Fragment {
         cancelAvatarPrefetch();
         cancelSelectionValidation();
         requests.clear();
+        confirmLastGeneration++;
+        confirmingLastClip = false;
         loading = false;
         loadingShareChats = false;
         signedIn = false;
@@ -1043,16 +1058,24 @@ public final class ShortVideoFragment extends Fragment {
     }
 
     @Override public void onDestroyView() {
+        dialogTracker.dismissAll();
         scrubberHandler.removeCallbacks(scrubberTick);
         scrubberHandler.removeCallbacks(avatarPrefetch);
         avatarPrefetchUrl = null;
         feedEpoch.next();
+        confirmLastGeneration++;
+        confirmingLastClip = false;
         cancelSelectionValidation();
         requests.clear();
         syncRequests.clear();
         if (binding != null && binding.clipPager != null) {
+            if (clipPageChangeCallback != null) {
+                binding.clipPager.unregisterOnPageChangeCallback(clipPageChangeCallback);
+                clipPageChangeCallback = null;
+            }
             binding.clipPager.setAdapter(null);
         }
+        clipPageChangeCallback = null;
         pagerAdapter = null;
         if (pool != null) {
             pool.release();
@@ -1213,29 +1236,43 @@ public final class ShortVideoFragment extends Fragment {
         if (playing == null) return;
         final int epoch = feedEpoch.current();
         final FeedMode mode = history.mode;
+        final String clipId = playing.id();
+        final long generation = ++confirmLastGeneration;
+        confirmingLastClip = true;
         loading = true;
         showPagingStatus(R.string.short_video_loading);
-        requests.add(repository.getPost(playing.id()).subscribeOn(Schedulers.io())
+        requests.add(repository.getPost(clipId).subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(post -> {
-                    if (!feedEpoch.isCurrent(epoch) || mode != history.mode || binding == null) return;
+                    if (!isCurrentConfirmLast(generation, epoch, mode, clipId)) return;
+                    confirmingLastClip = false;
                     loading = false;
-                    if (!ShortVideoLinks.eligible(post) || !playing.id().equalsIgnoreCase(post.id())
+                    if (!ShortVideoLinks.eligible(post) || !clipId.equalsIgnoreCase(post.id())
                             || !playing.video().url().equals(post.video().url())) {
                         showUnavailableSelection();
                     } else if (visible != null) {
-                        confirmedLastId = playing.id();
+                        confirmedLastId = clipId;
                         revealClip(post);
                         showPagingStatus(R.string.short_video_end);
                     } else {
                         renderPaging();
                     }
                 }, error -> {
-                    if (!feedEpoch.isCurrent(epoch) || mode != history.mode || binding == null) return;
+                    if (!isCurrentConfirmLast(generation, epoch, mode, clipId)) return;
+                    confirmingLastClip = false;
                     loading = false;
                     if (isSelectionUnavailable(error)) showUnavailableSelection();
                     else requestFailed(error, this::confirmLastClip, true);
                 }));
+    }
+
+    private boolean isCurrentConfirmLast(
+            long generation, int epoch, FeedMode mode, String clipId) {
+        return generation == confirmLastGeneration
+                && feedEpoch.isCurrent(epoch)
+                && mode == history.mode
+                && binding != null
+                && clipId.equals(selected);
     }
 
     private void validateSelected() {

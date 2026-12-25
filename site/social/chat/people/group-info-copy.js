@@ -11,6 +11,7 @@ const UI = {
   timer: ['Tin nhắn tự biến mất', 'Disappearing messages'], all: ['Tất cả', 'All'], muted: ['Đã tắt', 'Muted'],
   none: ['Không có', 'None'], members: ['Thành viên', 'Members'], member: ['thành viên', 'members'],
   save: ['Lưu', 'Save'], name: ['Tên nhóm', 'Group name'], avatar: ['Đổi ảnh nhóm', 'Change group photo'],
+  invalidAvatar: ['Chọn ảnh JPG, PNG hoặc WebP tối đa 25 MB.', 'Choose a JPG, PNG or WebP up to 25 MB.'],
   error: ['Không thể hoàn tất. Vui lòng thử lại.', 'Could not complete this action. Try again.'],
   adminOnly: ['Chỉ quản trị viên mới có thể thay đổi.', 'Only admins can make changes.'],
   admin: ['Quản trị viên', 'Admin'], loading: ['Đang tải…', 'Loading…'], retry: ['Thử lại', 'Retry'],

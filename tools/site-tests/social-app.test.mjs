@@ -3697,10 +3697,10 @@ test('multi-photo feed posts render every post.images photo with accessible cont
   assert.equal(partialTiles.length, 2);
   assert.equal(partialTiles[0].disabled, false);
   assert.ok(partialTiles[0].querySelector('img.post-image'));
-  assert.equal(partialTiles[1].disabled, true);
+  assert.equal(partialTiles[1].disabled, false);
   assert.equal(partialTiles[1].classList.contains('is-error'), true);
-  assert.equal(partialTiles[1].textContent, 'Could not load the image.');
-  assert.equal(partialTiles[1].getAttribute('aria-label'), 'Post photo 2 of 2, Could not load the image.');
+  assert.match(partialTiles[1].textContent, /Could not load the image\./);
+  assert.equal(partialTiles[1].getAttribute('aria-label'), 'Post photo 2 of 2, Could not load the image. Retry');
 
   // UI-14: gallery triggers and alts re-localize in place on both VI and EN switches.
   h.doc.getElementById('lang-vi-button').click();
@@ -3710,14 +3710,14 @@ test('multi-photo feed posts render every post.images photo with accessible cont
   assert.equal(tiles[0].querySelector('img.post-image').alt, 'Ảnh 1/3 của bài viết');
   assert.equal(singleTrigger.getAttribute('aria-label'), 'Phóng to ảnh');
   assert.equal(singleTrigger.querySelector('img.post-image').alt, 'Ảnh của bài viết');
-  assert.equal(partialTiles[1].getAttribute('aria-label'), 'Ảnh 2/2 của bài viết, Không tải được ảnh.');
+  assert.equal(partialTiles[1].getAttribute('aria-label'), 'Ảnh 2/2 của bài viết, Không tải được ảnh. Thử lại');
   h.doc.getElementById('lang-en-button').click();
   await flush();
   assert.equal(grid.getAttribute('aria-label'), 'Post photos (3)');
   assert.equal(tiles[0].getAttribute('aria-label'), 'View photo 1 of 3');
   assert.equal(tiles[0].querySelector('img.post-image').alt, 'Post photo 1 of 3');
   assert.equal(singleTrigger.getAttribute('aria-label'), 'View photo');
-  assert.equal(partialTiles[1].getAttribute('aria-label'), 'Post photo 2 of 2, Could not load the image.');
+  assert.equal(partialTiles[1].getAttribute('aria-label'), 'Post photo 2 of 2, Could not load the image. Retry');
 
   // Each gallery tile opens the lightbox with its own full-size original while the card keeps the 640w variant.
   const tileThree = tiles[2];

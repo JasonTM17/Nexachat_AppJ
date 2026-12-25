@@ -137,19 +137,28 @@ describe('ReportVideoPreview', () => {
     expect(createObjectURLMock).not.toHaveBeenCalled();
   });
 
-  it('shows error on API failure without auto-retry and allows manual retry', async () => {
+  it('surfaces localized API errors without auto-retry and allows manual retry', async () => {
     const user = userEvent.setup();
     apiMock.mockRejectedValueOnce(new ApiException(404, 'FILE_NOT_FOUND', 'missing'));
     renderPreview('r1');
 
     await user.click(screen.getByRole('button', { name: 'Load reported video' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('Could not play this video. Try again.');
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'The item is no longer available. Refresh and try again.',
+    );
     expect(apiMock).toHaveBeenCalledTimes(1);
+
+    apiMock.mockRejectedValueOnce(new ApiException(403, 'FORBIDDEN', 'denied'));
+    await user.click(screen.getByRole('button', { name: 'Load reported video' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'You do not have permission for this action.',
+    );
+    expect(apiMock).toHaveBeenCalledTimes(2);
 
     apiMock.mockResolvedValueOnce(new Blob(['ok'], { type: 'video/mp4' }));
     await user.click(screen.getByRole('button', { name: 'Load reported video' }));
     expect(await screen.findByLabelText('Reported video')).toBeInTheDocument();
-    expect(apiMock).toHaveBeenCalledTimes(2);
+    expect(apiMock).toHaveBeenCalledTimes(3);
   });
 
   it('revokes object URL and shows error when <video> fires error event', async () => {

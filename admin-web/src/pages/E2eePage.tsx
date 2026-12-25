@@ -30,11 +30,13 @@ import { useSession } from '../auth';
 import { ROLE_KEYS, labelFromMap, useI18n } from '../i18n';
 import { expectPage, expectRecord, isRecord, malformedResponse } from '../lib/shape';
 import {
+  UUID_RE,
   enumParam,
   pageParam,
   textParam,
   useUrlDraft,
   useUrlState,
+  uuidParam,
 } from '../lib/url-state';
 import {
   Chip,
@@ -55,7 +57,6 @@ type TriState = 'inherit' | 'on' | 'off';
 
 const PAGE_SIZE = 25;
 const SEARCH_DEBOUNCE_MS = 300;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function toTriState(val: boolean | null): TriState {
   if (val === true) return 'on';
@@ -67,10 +68,6 @@ function fromTriState(val: TriState): boolean | null {
   if (val === 'on') return true;
   if (val === 'off') return false;
   return null;
-}
-
-function emptyPage<T>(): Page<T> {
-  return { items: [], page: 0, size: PAGE_SIZE, total: 0, hasMore: false };
 }
 
 function normalizeOverCap(value: unknown, fallbackMax: number): E2eeOverCapPage {
@@ -126,16 +123,23 @@ function normalizeRevokeAll(value: unknown): E2eeRevokeAllResult {
   };
 }
 
+function normalizeSnapshot(value: unknown): E2eeAdminSnapshot {
+  if (!isRecord(value) || !isRecord(value.settings) || !isRecord(value.overview)) {
+    throw malformedResponse('e2ee snapshot');
+  }
+  return value as unknown as E2eeAdminSnapshot;
+}
+
 const E2EE_URL_PARAMS = {
   convState: enumParam(['ENABLED', 'DISABLED', 'ALL'] as const, 'ENABLED'),
   convVersion: enumParam(['', '1', '2'] as const, ''),
   convQ: textParam('', 100),
   convPage: pageParam(),
-  convDetail: textParam('', 64),
+  convDetail: uuidParam(),
   devStatus: enumParam(['ACTIVE', 'REVOKED', 'ALL'] as const, 'ACTIVE'),
   devV2: enumParam(['', 'true', 'false'] as const, ''),
-  devUser: textParam('', 36),
-  devDevice: textParam('', 36),
+  devUser: uuidParam(),
+  devDevice: uuidParam(),
   devQ: textParam('', 100),
   devPage: pageParam(),
   overQ: textParam('', 100),
@@ -183,12 +187,26 @@ export default function E2eePage() {
     [updateUrl],
   );
   const commitDeviceUser = useCallback(
-    (value: string) => updateUrl({ devUser: value, devPage: '0' }, { replace: true }),
-    [updateUrl],
+    (value: string) => {
+      const trimmed = value.trim();
+      if (trimmed !== '' && !UUID_RE.test(trimmed)) {
+        if (url.devPage !== '0') updateUrl({ devPage: '0' }, { replace: true });
+        return;
+      }
+      updateUrl({ devUser: trimmed, devPage: '0' }, { replace: true });
+    },
+    [updateUrl, url.devPage],
   );
   const commitDeviceId = useCallback(
-    (value: string) => updateUrl({ devDevice: value, devPage: '0' }, { replace: true }),
-    [updateUrl],
+    (value: string) => {
+      const trimmed = value.trim();
+      if (trimmed !== '' && !UUID_RE.test(trimmed)) {
+        if (url.devPage !== '0') updateUrl({ devPage: '0' }, { replace: true });
+        return;
+      }
+      updateUrl({ devDevice: trimmed, devPage: '0' }, { replace: true });
+    },
+    [updateUrl, url.devPage],
   );
   const commitDeviceSearch = useCallback(
     (value: string) => updateUrl({ devQ: value, devPage: '0' }, { replace: true }),
@@ -218,8 +236,10 @@ export default function E2eePage() {
   const debouncedDeviceId = url.devDevice.trim();
   const debouncedDeviceSearch = url.devQ.trim();
   const debouncedOverSearch = url.overQ.trim();
-  const deviceUserIdInvalid = debouncedDeviceUserId !== '' && !UUID_RE.test(debouncedDeviceUserId);
-  const deviceIdInvalid = debouncedDeviceId !== '' && !UUID_RE.test(debouncedDeviceId);
+  const deviceUserTrimmed = deviceUserId.trim();
+  const deviceIdTrimmed = deviceIdInput.trim();
+  const deviceUserIdInvalid = deviceUserTrimmed !== '' && !UUID_RE.test(deviceUserTrimmed);
+  const deviceIdInvalid = deviceIdTrimmed !== '' && !UUID_RE.test(deviceIdTrimmed);
 
   const setConvPage = useCallback(
     (page: number) => updateUrl({ convPage: String(Math.max(0, page)) }),
@@ -297,7 +317,8 @@ export default function E2eePage() {
     const before = conflictBaseline.current || snapshotRef.current?.settings || null;
     setLoadError(null);
     setRefreshing(true);
-    api<E2eeAdminSnapshot>('/api/v1/admin/e2ee')
+    api<unknown>('/api/v1/admin/e2ee')
+      .then(normalizeSnapshot)
       .then((next) => {
         if (req !== refreshRequest.current) return;
         if (!before) {
@@ -372,7 +393,7 @@ export default function E2eePage() {
       setDeviceError(null);
       loadedDevicePage.current = 0;
       loadedDeviceQuery.current = '';
-      setDevices(emptyPage<E2eeDeviceRosterEntry>());
+      if (url.devPage !== '0') updateUrl({ devPage: '0' }, { replace: true });
       return;
     }
     setDeviceLoading(true);
@@ -418,6 +439,7 @@ export default function E2eePage() {
     deviceIdInvalid,
     debouncedDeviceSearch,
     updateUrl,
+    url.devPage,
   ]);
 
   const loadOverCap = useCallback((page: number) => {
@@ -615,7 +637,7 @@ export default function E2eePage() {
     setActionError(null);
     const before = s;
     try {
-      const updated = await api<E2eeAdminSnapshot>('/api/v1/admin/e2ee/settings', {
+      const updated = normalizeSnapshot(await api<unknown>('/api/v1/admin/e2ee/settings', {
         method: 'PATCH',
         body: {
           expectedRevision: s.revision,
@@ -625,7 +647,7 @@ export default function E2eePage() {
           maxActiveDevices: parsedMax,
           reason,
         },
-      });
+      }));
       adoptSettings(updated);
       setConflict(false);
       setConfirmSave(false);
@@ -1178,7 +1200,24 @@ export default function E2eePage() {
               </button>
             </div>
           )}
-          {deviceError !== null && !devices ? (
+          {deviceUserIdInvalid || deviceIdInvalid ? (
+            <div className="empty">
+              <div className="state-icon" aria-hidden="true">!</div>
+              <p className="state-title">{t('e2ee.roster.invalidFilter.title')}</p>
+              <p className="state-hint">{t('e2ee.roster.invalidFilter.hint')}</p>
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => {
+                  deviceUserDraft.reset('');
+                  deviceIdDraft.reset('');
+                  updateUrl({ devUser: '', devDevice: '', devPage: '0' }, { replace: true });
+                }}
+              >
+                {t('e2ee.roster.invalidFilter.clear')}
+              </button>
+            </div>
+          ) : deviceError !== null && !devices ? (
             <ErrorBlock error={deviceError} onRetry={() => loadDevices(devicePage)} retrying={deviceLoading} />
           ) : !devices ? (
             <Loading />

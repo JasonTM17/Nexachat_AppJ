@@ -162,7 +162,14 @@ describe('AuditPage', () => {
     await waitFor(() => expect(apiMock.mock.calls.length).toBe(initialCalls));
     expect(apiMock).not.toHaveBeenLastCalledWith(expect.stringContaining('actorId'));
     expect(screen.getByText('Enter the full 36-character UUID')).toBeInTheDocument();
+    expect(screen.getByText('Invalid actor ID filter')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled();
+    expect(apiMock).toHaveBeenCalledTimes(initialCalls);
+
+    await user.click(screen.getByRole('button', { name: 'Clear actor ID' }));
+    await waitFor(() => expect(screen.getByLabelText('Actor ID')).toHaveValue(''));
+    expect(await screen.findByText('u-admin')).toBeInTheDocument();
   });
 
   it('blocks refresh and CSV export while the date range is invalid', async () => {
@@ -419,8 +426,16 @@ describe('AuditPage', () => {
     expect(presetValues).toContain('USER_DEVICES_VIEW');
     expect(presetValues).toContain('USER_DEVICE_REVOKE');
     expect(presetValues).toContain('CONTENT_SAFETY_RESCAN');
+    expect(presetValues).toContain('ADMIN_OPS_ALERT_PIPELINE_UPDATE');
     expect(presetValues).toContain('ADMIN_OPS_ALERT_PIPELINE_RESET');
+    expect(presetValues).toContain('ADMIN_OPS_RELEASE_EXPECTATION_UPDATE');
     expect(presetValues).toContain('ADMIN_OPS_RELEASE_EXPECTATION_RESET');
+    expect(presetValues).toContain('AUDIT_READ');
+    expect(presetValues).toContain('AUDIT_EXPORT_REQUEST');
+    expect(presetValues).toContain('ALERT_ASSIGN');
+    expect(presetValues).toContain('MFA_TOTP_SETUP');
+    expect(presetValues).toContain('MFA_TOTP_CONFIRM');
+    expect(presetValues).toContain('MFA_TOTP_DISABLE');
     expect(presetValues).toContain('RETENTION_PREVIEW');
     expect(presetValues).toContain('RETENTION_STATUS_VIEW');
 

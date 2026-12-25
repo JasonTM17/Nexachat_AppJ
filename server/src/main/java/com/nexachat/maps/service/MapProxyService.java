@@ -82,11 +82,30 @@ public class MapProxyService {
         this(props, objectMapper, new HttpClientUpstream(props.userAgent()));
     }
 
+    public static boolean isValidTile(int z, int x, int y) {
+        if (z < 0 || z > MAX_ZOOM) {
+            return false;
+        }
+        long max = 1L << z;
+        return x >= 0 && x < max && y >= 0 && y < max;
+    }
+
+    public static boolean isValidSearchQuery(String query) {
+        String q = query == null ? "" : query.trim();
+        return !q.isEmpty() && q.length() <= 200;
+    }
+
+    public static boolean isValidCoordinate(double lat, double lon) {
+        return Double.isFinite(lat) && Math.abs(lat) <= 90
+                && Double.isFinite(lon) && Math.abs(lon) <= 180;
+    }
+
     public byte[] fetchTile(int z, int x, int y) {
         requireEnabled();
-        if (z < 0 || z > MAX_ZOOM) throw new MapProxyException(MapProxyException.Kind.INVALID, "zoom out of range");
-        long max = 1L << z;
-        if (x < 0 || x >= max || y < 0 || y >= max) throw new MapProxyException(MapProxyException.Kind.INVALID, "tile out of range");
+        if (!isValidTile(z, x, y)) {
+            throw new MapProxyException(MapProxyException.Kind.INVALID,
+                    z < 0 || z > MAX_ZOOM ? "zoom out of range" : "tile out of range");
+        }
         String key = z + "/" + x + "/" + y;
         byte[] hit = cacheGet(tileCache, key);
         if (hit != null) return hit;
@@ -103,8 +122,8 @@ public class MapProxyService {
 
     public List<Map<String, Object>> search(String query, Integer limit) {
         requireEnabled();
-        String q = query == null ? "" : query.trim();
-        if (q.isEmpty() || q.length() > 200) throw new MapProxyException(MapProxyException.Kind.INVALID, "invalid query");
+        if (!isValidSearchQuery(query)) throw new MapProxyException(MapProxyException.Kind.INVALID, "invalid query");
+        String q = query.trim();
         int n = Math.max(1, Math.min(10, limit == null ? 5 : limit));
         String key = "search:" + q.toLowerCase(Locale.ROOT) + ":" + n;
         byte[] hit = cacheGet(geoCache, key);
@@ -119,7 +138,7 @@ public class MapProxyService {
 
     public String reverse(double lat, double lon) {
         requireEnabled();
-        if (!Double.isFinite(lat) || Math.abs(lat) > 90 || !Double.isFinite(lon) || Math.abs(lon) > 180) {
+        if (!isValidCoordinate(lat, lon)) {
             throw new MapProxyException(MapProxyException.Kind.INVALID, "coordinate out of range");
         }
         double rLat = round6(lat);

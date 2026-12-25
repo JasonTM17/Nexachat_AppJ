@@ -27,6 +27,7 @@ export function createGroupInfo({
   const admin = () => group()?.members?.some(m => m.userId === state.account?.id && m.role === 'ADMIN');
   const icon = key => symbol(doc, key);
   let current = null;
+  let currentPage = null;
   let endCall;
   let generation = 0;
   let status;
@@ -61,6 +62,7 @@ export function createGroupInfo({
     stopCallPoll = null;
     generation += 1;
     current = null;
+    currentPage = null;
     info = null;
     if (dialog?.open) dialog.close();
     dialog?.replaceChildren();
@@ -140,6 +142,7 @@ export function createGroupInfo({
     status.setAttribute('role', 'status');
     dialog.replaceChildren(header, status, body);
     dialog.scrollTop = 0;
+    currentPage = { key, heading, backBtn };
     heading.focus?.();
     const base = '/chat/conversations/' + segment(id);
     const request = (path, method = 'GET', data) => {
@@ -476,8 +479,13 @@ export function createGroupInfo({
     avatar.setAttribute('aria-label', t('avatar'));
     avatar.addEventListener('change', () => {
       const file = avatar.files[0];
-      if (!file || !admin()) return;
       avatar.value = '';
+      if (!file || !admin()) return;
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)
+          || !file.size || file.size > 25 * 1024 * 1024) {
+        status.textContent = t('invalidAvatar');
+        return;
+      }
       void run(async () => {
         const photo = await prepareGroupAvatar(file);
         if (!alive() || !admin()) throw new Error('Group permissions changed');
@@ -521,7 +529,9 @@ export function createGroupInfo({
       if (seconds === 0 && !conv.muted || seconds === -1 && conv.muted && !conv.mutedUntil) btn.append(icon('check'));
       body.append(btn);
     }
-    if (conv.muted && conv.mutedUntil) body.append(el('p', 'gi-help', t('muted') + ' · ' + new Date(conv.mutedUntil).toLocaleString(state.lang)));
+    if (conv.muted && conv.mutedUntil) {
+      body.append(el('p', 'gi-help', t('muted') + ' · ' + new Date(conv.mutedUntil).toLocaleString(state.lang === 'en' ? 'en-US' : 'vi-VN')));
+    }
   }
 
   function showTimer() {
@@ -691,8 +701,19 @@ export function createGroupInfo({
   els.threadAvatar?.addEventListener('click', open);
   dialog?.addEventListener('cancel', () => close());
   dialog?.addEventListener('click', event => { if (event.target === dialog) close(); });
+  function syncLanguage() {
+    sync();
+    if (!dialog?.open || !current) return;
+    if (currentPage?.key === 'title') {
+      home();
+      return;
+    }
+    if (currentPage?.heading) currentPage.heading.textContent = t(currentPage.key);
+    if (currentPage?.backBtn) currentPage.backBtn.setAttribute('aria-label', t('back'));
+  }
+
   return {
-    open, close, clear, sync, star, startCall, incoming: photos.incoming,
+    open, close, clear, sync, syncLanguage, star, startCall, incoming: photos.incoming,
     isInCall: conversationId => Boolean(conversationId && activeCallId === conversationId),
     applyRealtime: (convId, payload) => Boolean(realtimeGuard?.apply(convId, payload)),
     realtimeChanged: () => { realtimeGuard?.changed(); },

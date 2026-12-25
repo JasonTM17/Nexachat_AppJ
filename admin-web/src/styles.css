@@ -898,7 +898,7 @@ a.kpi-link:hover { border-color: var(--primary); background: var(--surface-2); }
 .report-video-status.error { color: var(--danger); }
 [data-theme='dark'] .report-video-status.error { color: #ffb3af; }
 
-.status-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.status-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 12px; }
 .status-item { padding: 12px 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 
 .checkbox { width: 15px; height: 15px; accent-color: var(--primary); }
@@ -1059,6 +1059,8 @@ a.kpi-link:hover { border-color: var(--primary); background: var(--surface-2); }
 }
 .social-email-category {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   align-items: center;
   gap: 8px;
   font-size: 0.8125rem;
@@ -1070,7 +1072,7 @@ a.kpi-link:hover { border-color: var(--primary); background: var(--surface-2); }
 }
 .social-email-stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
   gap: 12px;
   margin: 14px 0 16px;
 }
@@ -1131,7 +1133,7 @@ a.kpi-link:hover { border-color: var(--primary); background: var(--surface-2); }
 .rag-panel-head > div { flex: 1 1 12rem; }
 .rag-panel-head h2, .rag-panel-head h3 { margin: 0; font-size: 1rem; }
 .rag-panel-head .sub { margin-top: 2px; }
-.rag-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; align-items: start; }
+.rag-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 14px; align-items: start; }
 .rag-grid section { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; background: var(--surface-2); }
 .rag-grid h3, .rag-grid h4 { margin: 0 0 8px; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-2); }
 .rag-grid dl { margin: 0; }
@@ -1361,6 +1363,7 @@ a.kpi-link:hover { border-color: var(--primary); background: var(--surface-2); }
   .who { flex-direction: row; align-items: center; gap: 5px; min-width: 0; }
   .who-name { max-width: 6.5rem; font-size: 0.75rem; }
   .who .chip { white-space: nowrap; padding: 2px 6px; font-size: 0.6875rem; }
+  .social-email-category .select { min-width: 0; max-width: 100%; }
 }
 /* Below ~360px the preference controls wrap to a second line; left-align the
    first line so the search button and operator name do not sit at opposite
@@ -1958,7 +1961,7 @@ tr.row-highlight > td { background: var(--info-container); }
 .audit-gov-section h3 { margin: 0; font-size: 0.9375rem; }
 
 /* ---------- Ops dashboard ---------- */
-.ops-grid { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); margin-bottom: 14px; align-items: start; }
+.ops-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); margin-bottom: 14px; align-items: start; }
 .ops-grid .card h2 { margin-top: 0; font-size: 1rem; }
 .ops-grid .card h3 { font-size: 0.875rem; margin: 12px 0 0; }
 .ops-drift-list { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }

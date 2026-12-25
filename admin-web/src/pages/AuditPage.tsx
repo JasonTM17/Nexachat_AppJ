@@ -12,6 +12,7 @@ import { useLatestRequest } from '../lib/async';
 import { isoToDateTimeLocal, parseDateTimeLocal } from '../lib/datetime';
 import { expectPage } from '../lib/shape';
 import {
+  UUID_RE,
   dateTimeLocalParam,
   enumParam,
   pageParam,
@@ -30,10 +31,6 @@ import { Chip, DateRangeBlocked, Empty, ErrorBlock, Loading, fmtTime, truncateJs
 const PAGE_SIZE = 25;
 const SEARCH_DEBOUNCE_MS = 300;
 const DEFAULT_PURPOSE = 'routine_review';
-// The server binds this filter as a UUID; anything else is a 400 that would
-// wipe the table. The input stays free-form (a user types the id gradually),
-// but only a complete UUID is sent.
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Keep in sync with AdminAuditService callers. The quick-pick sends the exact
 // action string the server writes, so every entry returns matching rows.
 export const AUDIT_ACTION_PRESETS = [
@@ -56,7 +53,12 @@ export const AUDIT_ACTION_PRESETS = [
   'CONTENT_SAFETY_RESCAN',
   'LOGIN_HISTORY_VIEW',
   'LOGIN_IP_COMPARE',
+  'AUDIT_READ',
   'AUDIT_EXPORT',
+  'AUDIT_EXPORT_REQUEST',
+  'MFA_TOTP_SETUP',
+  'MFA_TOTP_CONFIRM',
+  'MFA_TOTP_DISABLE',
   'MESSAGE_TIMELINE',
   'MESSAGE_REVEAL',
   'MESSAGE_TIMELINE_DENIED',
@@ -64,6 +66,7 @@ export const AUDIT_ACTION_PRESETS = [
   'SAFETY_REPORT_RESOLVE',
   'SAFETY_REPORT_ASSIGN',
   'ALERT_UPDATE',
+  'ALERT_ASSIGN',
   'ALERT_NOTE',
   'ALERT_ESCALATE',
   'ALERT_BULK_DISMISS',
@@ -84,7 +87,9 @@ export const AUDIT_ACTION_PRESETS = [
   'SOCIAL_CMS_DRAFT_SAVE',
   'SOCIAL_CMS_PUBLISH',
   'SOCIAL_CMS_UNPUBLISH',
+  'ADMIN_OPS_ALERT_PIPELINE_UPDATE',
   'ADMIN_OPS_ALERT_PIPELINE_RESET',
+  'ADMIN_OPS_RELEASE_EXPECTATION_UPDATE',
   'ADMIN_OPS_RELEASE_EXPECTATION_RESET',
   'RETENTION_PREVIEW',
   'RETENTION_STATUS_VIEW',
@@ -340,7 +345,11 @@ export default function AuditPage() {
   }, [dateRangeInvalid, exporting, exportParams]);
 
   const load = useCallback(() => {
-    if (dateRangeInvalid) return;
+    if (dateRangeInvalid || actorInvalid) {
+      latest.cancel();
+      setRefreshing(false);
+      return;
+    }
     const requestedPage = effectivePage;
     setFailed(false);
     setRefreshing(true);
@@ -364,7 +373,7 @@ export default function AuditPage() {
         }
       },
     );
-  }, [dateRangeInvalid, params, effectivePage, latest, updateUrl, url.cursor]);
+  }, [actorInvalid, dateRangeInvalid, params, effectivePage, latest, updateUrl, url.cursor]);
 
   useEffect(() => {
     load();
@@ -641,7 +650,7 @@ export default function AuditPage() {
             type="button"
             className="btn ghost"
             onClick={load}
-            disabled={refreshing || dateRangeInvalid}
+            disabled={refreshing || dateRangeInvalid || actorInvalid}
           >
             {t('common.refresh')}
           </button>
@@ -672,6 +681,22 @@ export default function AuditPage() {
               updateUrl({ from: '', to: '', page: '0', cursor: '' }, { replace: true });
             }}
           />
+        ) : actorInvalid ? (
+          <div className="empty">
+            <div className="state-icon" aria-hidden="true">!</div>
+            <p className="state-title">{t('audit.filter.actorInvalid.title')}</p>
+            <p className="state-hint">{t('audit.filter.actorInvalid')}</p>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => {
+                actorDraft.reset('');
+                updateUrl({ actor: '', page: '0', cursor: '' }, { replace: true });
+              }}
+            >
+              {t('audit.filter.actorInvalid.clear')}
+            </button>
+          </div>
         ) : failed && (!data || staleData) ? (
           <ErrorBlock onRetry={load} error={loadError} retrying={refreshing} />
         ) : !data ? (

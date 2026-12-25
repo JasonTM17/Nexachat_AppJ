@@ -507,7 +507,7 @@ public class BackendM1Iteration2RegressionTest {
         @BeforeEach
         public void setUp() {
             deviceTokenService = new DeviceTokenService(tokenRepository, userRepository);
-            when(userRepository.findById(userBId)).thenReturn(Optional.of(userB));
+            when(userRepository.findByIdForUpdate(userBId)).thenReturn(Optional.of(userB));
         }
 
         @Test

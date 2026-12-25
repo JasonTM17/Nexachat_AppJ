@@ -857,4 +857,28 @@ public final class InboxViewModelTest {
                 false,
                 null);
     }
+
+    @Test
+    public void onClearedDropsPendingVariantRefreshAndRejectsFutureRefreshes() {
+        SingleSubject<Result<Boolean>> firstRefresh = SingleSubject.create();
+        ConversationRepository clearedRepo = mock(ConversationRepository.class);
+        when(clearedRepo.inboxFlow()).thenReturn(BehaviorProcessor.createDefault(List.of()));
+        when(clearedRepo.selfRemovals()).thenReturn(Flowable.never());
+        when(clearedRepo.refreshInboxPage(false)).thenReturn(firstRefresh);
+        when(clearedRepo.refreshInboxPage(true))
+                .thenReturn(Single.just(new Result.Success<>(Boolean.TRUE)));
+
+        InboxViewModel vm = new InboxViewModel(clearedRepo, new SavedStateHandle());
+        // Queue an archived variant refresh while the initial refresh is in flight.
+        vm.selectFilter(InboxFilter.ARCHIVED);
+        verify(clearedRepo, times(1)).refreshInboxPage(false);
+        verify(clearedRepo, never()).refreshInboxPage(true);
+
+        vm.onCleared();
+        firstRefresh.onSuccess(new Result.Success<>(Boolean.TRUE));
+        vm.refresh();
+
+        verify(clearedRepo, times(1)).refreshInboxPage(false);
+        verify(clearedRepo, never()).refreshInboxPage(true);
+    }
 }

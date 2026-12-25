@@ -113,7 +113,31 @@ test('permission request handler fails closed without requestingUrl or securityO
   assert.equal(resolvePermissionRequestUrl({ securityOrigin: 'https://nexachat.io.vn' }), 'https://nexachat.io.vn');
   assert.equal(
     resolvePermissionRequestUrl({ requestingUrl: 'https://evil.example.com/frame', securityOrigin: 'https://nexachat.io.vn' }),
-    'https://evil.example.com/frame',
+    '',
+  );
+  assert.equal(
+    resolvePermissionRequestUrl({ requestingUrl: 'https://nexachat.io.vn/social/', securityOrigin: 'null' }),
+    '',
+  );
+  assert.equal(
+    resolvePermissionRequestUrl({ requestingUrl: 'https://nexachat.io.vn/social/', embeddingOrigin: 'https://evil.example.com' }),
+    '',
+  );
+  assert.equal(
+    resolvePermissionRequestUrl({ requestingUrl: 'https://nexachat.io.vn/social/', embeddingOrigin: 'null' }),
+    '',
+  );
+  assert.equal(
+    resolvePermissionRequestUrl({ requestingUrl: 'https://nexachat.io.vn/social/', requestingOrigin: 'https://evil.example.com' }),
+    '',
+  );
+  assert.equal(
+    resolvePermissionRequestUrl({
+      requestingUrl: 'https://nexachat.io.vn/social/',
+      securityOrigin: 'https://nexachat.io.vn',
+      embeddingOrigin: 'https://nexachat.io.vn',
+    }),
+    'https://nexachat.io.vn/social/',
   );
   assert.equal(isAllowedPermission('media', resolvePermissionRequestUrl({}), {}), false);
   assert.equal(isAllowedPermission('notifications', resolvePermissionRequestUrl(null), {}), false);
@@ -121,12 +145,12 @@ test('permission request handler fails closed without requestingUrl or securityO
   assert.equal(isAllowedPermission('media', resolvePermissionRequestUrl({ requestingUrl: 'https://nexachat.io.vn/social/' }), {}), true);
 
   const handlerStart = MAIN_JS.indexOf('setPermissionRequestHandler');
-  const handlerEnd = MAIN_JS.indexOf('mainWindow.webContents.on(\'did-fail-load\'', handlerStart);
+  const handlerEnd = MAIN_JS.indexOf("win.webContents.on('did-fail-load'", handlerStart);
   assert.ok(handlerStart >= 0 && handlerEnd > handlerStart);
   const handlerBlock = MAIN_JS.slice(handlerStart, handlerEnd);
-  assert.match(handlerBlock, /resolvePermissionRequestUrl\(details\)/);
+  assert.match(handlerBlock, /resolvePermissionRequestUrl\(details,\s*process\.env,\s*securityOptions\(\)\)/);
   assert.match(handlerBlock, /setPermissionCheckHandler\(\(_webContents,\s*permission,\s*requestingOrigin,\s*details\)/);
-  assert.match(handlerBlock, /resolvePermissionCheckOrigin\(requestingOrigin,\s*details\)/);
+  assert.match(handlerBlock, /resolvePermissionCheckOrigin\(requestingOrigin,\s*details,\s*process\.env,\s*securityOptions\(\)\)/);
   assert.doesNotMatch(handlerBlock, /webContents\.getURL\(\)/);
 });
 
@@ -142,6 +166,18 @@ test('permission check handler honors details.securityOrigin when requestingOrig
   );
   assert.equal(
     isAllowedPermission('media', resolvePermissionCheckOrigin('https://nexachat.io.vn', { securityOrigin: 'https://evil.example.com' }), {}),
+    false,
+  );
+  assert.equal(
+    isAllowedPermission('media', resolvePermissionCheckOrigin('https://nexachat.io.vn', { requestingUrl: 'https://evil.example.com/frame' }), {}),
+    false,
+  );
+  assert.equal(
+    isAllowedPermission('media', resolvePermissionCheckOrigin('https://nexachat.io.vn', { embeddingOrigin: 'https://evil.example.com' }), {}),
+    false,
+  );
+  assert.equal(
+    isAllowedPermission('media', resolvePermissionCheckOrigin('https://evil.example.com', { securityOrigin: 'https://nexachat.io.vn' }), {}),
     false,
   );
   assert.equal(isAllowedPermission('media', resolvePermissionCheckOrigin('', {}), {}), false);
@@ -243,6 +279,19 @@ test('will-redirect applies the app-shell policy to main-frame redirects and onl
   assert.deepEqual(run('https://nexachat.io.vn/embed/player', false), { prevented: 0, opened: [] });
   // Foreign subframe redirects are still blocked without opening the browser.
   assert.deepEqual(run('https://evil.example.com/phish', false), { prevented: 1, opened: [] });
+
+  // Offline file URLs no longer bypass handleWillRedirect (L16).
+  let offlinePrevented = 0;
+  const offlineOpened = [];
+  handleWillRedirect(
+    { preventDefault: () => { offlinePrevented += 1; } },
+    'file:///app/offline.html?reason=offline',
+    false,
+    true,
+    { env: {}, options: {}, isOfflinePageUrl: () => true, openExternal: (u) => offlineOpened.push(u) },
+  );
+  assert.equal(offlinePrevented, 1);
+  assert.deepEqual(offlineOpened, []);
 });
 
 test('BrowserWindow and preload enforce Electron security hardening flags and package includes offline assets', () => {
@@ -251,6 +300,9 @@ test('BrowserWindow and preload enforce Electron security hardening flags and pa
   assert.match(MAIN_JS, /sandbox:\s*true/);
   assert.match(MAIN_JS, /webSecurity:\s*true/);
   assert.match(MAIN_JS, /allowRunningInsecureContent:\s*false/);
+  assert.match(MAIN_JS, /webviewTag:\s*false/);
+  assert.match(MAIN_JS, /will-frame-navigate/);
+  assert.match(MAIN_JS, /will-attach-webview/);
   assert.match(PRELOAD_JS, /contextBridge\.exposeInMainWorld\('nexachatDesktop'/);
   assert.match(PRELOAD_JS, /acquireGoogleOidcToken/);
   assert.match(PRELOAD_JS, /cancelGoogleOAuth/);
@@ -262,6 +314,8 @@ test('BrowserWindow and preload enforce Electron security hardening flags and pa
   assert.match(MAIN_JS, /pathToFileURL/);
   assert.match(MAIN_JS, /isOfflinePageUrl\(/);
   assert.doesNotMatch(MAIN_JS, /endsWith\('offline\.html'\)/);
+  assert.equal(PKG_JSON.desktopName, 'vn.io.nexachat.desktop.desktop');
+  assert.equal(PKG_JSON.build.linux.syncDesktopName, true);
   assert.ok(PKG_JSON.build.files.includes('offline.css'));
   assert.ok(PKG_JSON.build.files.includes('offline.js'));
 });

@@ -368,6 +368,9 @@ public final class InviteManageFragment extends Fragment {
     @Override
     public void onDestroyView() {
         dismissTrackedDialogs();
+        if (binding != null) {
+            binding.requestList.setAdapter(null);
+        }
         super.onDestroyView();
         binding = null;
         requestAdapter = null;

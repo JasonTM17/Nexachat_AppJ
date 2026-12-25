@@ -61,6 +61,7 @@ public final class ArchiveFragment extends Fragment {
     @Inject public AttachmentRepository attachmentRepository;
 
     private final CompositeDisposable disposables = new CompositeDisposable();
+    private final java.util.Set<String> downloadingAttachmentIds = new java.util.HashSet<>();
     private final com.nexachat.core.common.ViewDialogTracker dialogTracker =
             new com.nexachat.core.common.ViewDialogTracker();
     @Nullable private FragmentArchiveBinding binding;
@@ -412,7 +413,7 @@ public final class ArchiveFragment extends Fragment {
     }
 
     private void showItemActions(@NonNull ArchivePage.Item item, @NonNull View anchor) {
-        PopupMenu menu = new PopupMenu(requireContext(), anchor);
+        PopupMenu menu = dialogTracker.track(new PopupMenu(requireContext(), anchor));
         menu.getMenu().add(Menu.NONE, ACTION_OPEN, 0, R.string.archive_action_open);
         menu.getMenu().add(Menu.NONE, ACTION_ORIGINAL, 1, R.string.archive_action_original);
         menu.getMenu().add(Menu.NONE, ACTION_SHARE, 2, R.string.archive_action_share);
@@ -513,10 +514,16 @@ public final class ArchiveFragment extends Fragment {
     private void downloadAttachment(
             @NonNull ArchivePage.Attachment attachment,
             @NonNull FileCallback callback) {
+        String attachmentId = attachment.getId();
+        if (!downloadingAttachmentIds.add(attachmentId)) {
+            return;
+        }
+        showArchiveSnackbar(R.string.archive_downloading);
         disposables.add(attachmentRepository.downloadToCache(
-                        attachment.getId(), attachment.getFileName())
+                        attachmentId, attachment.getFileName())
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
+                .doFinally(() -> downloadingAttachmentIds.remove(attachmentId))
                 .subscribe(result -> {
                     if (!isAdded() || binding == null) {
                         return;
@@ -612,6 +619,7 @@ public final class ArchiveFragment extends Fragment {
     public void onDestroyView() {
         dialogTracker.dismissAll();
         disposables.clear();
+        downloadingAttachmentIds.clear();
         if (binding != null) {
             binding.archiveList.setAdapter(null);
         }

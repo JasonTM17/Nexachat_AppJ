@@ -140,6 +140,59 @@ public final class ChatEditRecoveryTest {
                 anyString(), anyString(), anyString(), any(), anyBoolean());
     }
 
+    @Test
+    public void staleEditACannotAffectEditBInFlightOrEventsOrErrors() {
+        SingleSubject<Result<Unit>> editA = SingleSubject.create();
+        SingleSubject<Result<Unit>> editB = SingleSubject.create();
+        when(messageRepository.editMessage(
+                eq(CONVERSATION_ID), eq("m-a"), anyString(), any(), anyBoolean()))
+                .thenReturn(editA);
+        when(messageRepository.editMessage(
+                eq(CONVERSATION_ID), eq("m-b"), anyString(), any(), anyBoolean()))
+                .thenReturn(editB);
+
+        viewModel.beginEdit(ownText("m-a", "first original"));
+        viewModel.onEditDraftChange(MentionDraft.empty("first edited"));
+        viewModel.submitEdit();
+
+        viewModel.cancelEdit();
+        viewModel.beginEdit(ownText("m-b", "second original"));
+        viewModel.onEditDraftChange(MentionDraft.empty("second edited"));
+        viewModel.submitEdit();
+
+        // Even if editA emits after cancel/switch (e.g. raced before dispose), B must be untouched.
+        editA.onSuccess(Result.failure(new ApiError.Unknown("STALE_A_ERROR")));
+        assertNull(viewModel.getUiState().getValue().getError());
+        assertEdit("m-b", "second original", "second edited", viewModel);
+
+        // Duplicate submit while B is still in flight must stay blocked.
+        viewModel.submitEdit();
+        verify(messageRepository, times(1)).editMessage(
+                eq(CONVERSATION_ID), eq("m-b"), eq("second edited"), any(), anyBoolean());
+
+        // B completes normally and clears its own session.
+        editB.onSuccess(new Result.Success<>(Unit.INSTANCE));
+        assertNull(viewModel.currentEditSession());
+    }
+
+    @Test
+    public void clearEditIfMatchesComparesTrimmedMentionsAndMentionAll() {
+        String raw = "  @all hello  ";
+        com.nexachat.core.network.dto.MessageMention mention =
+                new com.nexachat.core.network.dto.MessageMention("u-1", 7, 5);
+        MentionDraft draft = MentionDraft.restore(raw, List.of(mention), 2, 4);
+        when(messageRepository.editMessage(
+                eq(CONVERSATION_ID), eq("m-mention"), eq("@all hello"), any(), eq(true)))
+                .thenReturn(Single.just(new Result.Success<>(Unit.INSTANCE)));
+
+        viewModel.beginEdit(ownText("m-mention", "@all hello"));
+        viewModel.onEditDraftChange(draft);
+        viewModel.submitEdit();
+
+        assertNull("trimmed mention offsets and @all flag must match to clear session",
+                viewModel.currentEditSession());
+    }
+
     private ChatViewModel newModel() {
         return new ChatViewModel(
                 handle, messageRepository, conversationRepository, attachmentRepository, session);

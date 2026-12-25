@@ -330,7 +330,12 @@ export function initFriends({
       busy = false;
       render();
       if ([404, 409].includes(error.status)) retry(copy.stale);
-      else status(error.status === 429 ? copy.cooldown : copy.failed, true);
+      else {
+        status(error.status === 429 ? copy.cooldown : copy.failed, true);
+        const row = Array.from(list.querySelectorAll('.friend-row')).find((item) => item.dataset?.userId === userId);
+        const target = row?.querySelector?.(`[data-action="${action}"]`) || filters.querySelector('.is-active');
+        target?.focus?.();
+      }
     }
   }
 
@@ -356,7 +361,17 @@ export function initFriends({
     open, close, contactsChanged,
     setLanguage(lang) {
       copy = labels[lang];
-      if (active && !busy) render();
+      if (!active || busy) return;
+      if (list.querySelector('.friend-alias-form')) {
+        get('close').setAttribute('aria-label', copy.close);
+        get('hint').textContent = copy.hints[tab];
+        if (search) {
+          search.placeholder = copy.search;
+          search.setAttribute('aria-label', copy.search);
+        }
+        return;
+      }
+      render();
     },
   };
 }

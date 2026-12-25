@@ -175,6 +175,9 @@ public final class MyBotsFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        if (binding != null) {
+            binding.myBotsList.setAdapter(null);
+        }
         if (adapter != null) adapter.submitBots(List.of());
         adapter = null;
         binding = null;

@@ -88,4 +88,28 @@ public class E2eeDeviceServiceTest {
                 eq(userId), eq(keepDevice), any(Instant.class));
         verify(deviceRepository, never()).revokeAllForUser(any(), any());
     }
+
+    @Test
+    public void register_invalidKeysFailBeforeConsumingQuota() {
+        RateLimitService rateLimitService = mock(RateLimitService.class);
+        E2eeDeviceService strictService = new E2eeDeviceService(
+                deviceRepository, userRepository, rateLimitService, Clock.systemUTC());
+        Instant now = Instant.now();
+        JwtPrincipal principal = new JwtPrincipal(userId, now, now.plusSeconds(300), 0L);
+
+        ApiException badBase64 = catchThrowableOfType(
+                () -> strictService.register(principal, deviceId, "not+valid/base64="), ApiException.class);
+        assertThat(badBase64.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+
+        String shortKey = Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[16]);
+        ApiException shortPub = catchThrowableOfType(
+                () -> strictService.register(principal, deviceId, shortKey), ApiException.class);
+        assertThat(shortPub.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+
+        ApiException badSigning = catchThrowableOfType(
+                () -> strictService.register(principal, deviceId, publicKey, shortKey), ApiException.class);
+        assertThat(badSigning.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+
+        verify(rateLimitService, never()).tryConsume(anyString(), any(Long.class), any());
+    }
 }

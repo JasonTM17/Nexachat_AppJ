@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   api,
   reportNotesPath,
@@ -72,6 +72,10 @@ export function ReportCasePanel({
   const [noteBusy, setNoteBusy] = useState(false);
   const [noteError, setNoteError] = useState<unknown>(null);
   const latest = useLatestRequest();
+  const currentKey = `${family}\0${reportId}`;
+  const currentKeyRef = useRef(currentKey);
+  currentKeyRef.current = currentKey;
+  const noteSeqRef = useRef(0);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -87,8 +91,10 @@ export function ReportCasePanel({
   }, [family, reportId, latest]);
 
   useEffect(() => {
+    noteSeqRef.current += 1;
     setTimeline(null);
     setNoteText('');
+    setNoteBusy(false);
     setNoteError(null);
   }, [family, reportId]);
 
@@ -96,22 +102,32 @@ export function ReportCasePanel({
     load();
   }, [load, refreshToken]);
 
-  useEffect(() => () => latest.cancel(), [latest]);
+  useEffect(() => () => {
+    latest.cancel();
+    noteSeqRef.current += 1;
+  }, [latest]);
 
   const addNote = async (e: FormEvent) => {
     e.preventDefault();
     const body = noteText.trim();
     if (!body || noteBusy) return;
+    const sentKey = `${family}\0${reportId}`;
+    const sentFamily = family;
+    const sentReportId = reportId;
+    const seq = ++noteSeqRef.current;
     setNoteBusy(true);
     setNoteError(null);
     try {
-      await api(reportNotesPath(family, reportId), { method: 'POST', body: { body } });
-      setNoteText('');
+      await api(reportNotesPath(sentFamily, sentReportId), { method: 'POST', body: { body } });
+      if (currentKeyRef.current !== sentKey) return;
+      setNoteText((cur) => (cur.trim() === body ? '' : cur));
       load();
     } catch (err) {
-      setNoteError(err);
+      if (currentKeyRef.current === sentKey) setNoteError(err);
     } finally {
-      setNoteBusy(false);
+      if (noteSeqRef.current === seq && currentKeyRef.current === sentKey) {
+        setNoteBusy(false);
+      }
     }
   };
 

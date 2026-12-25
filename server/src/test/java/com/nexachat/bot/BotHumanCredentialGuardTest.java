@@ -253,7 +253,7 @@ class BotHumanCredentialGuardTest {
         User human = humanUser(humanId);
         UserDeviceTokenRepository tokens = mock(UserDeviceTokenRepository.class);
         UserRepository users = mock(UserRepository.class);
-        when(users.findById(humanId)).thenReturn(Optional.of(human));
+        when(users.findByIdForUpdate(humanId)).thenReturn(Optional.of(human));
         when(tokens.findByUserIdAndToken(humanId, "human-token")).thenReturn(Optional.empty());
         when(tokens.save(any(UserDeviceToken.class))).thenAnswer(invocation -> invocation.getArgument(0));
         DeviceTokenService service = new DeviceTokenService(tokens, users);

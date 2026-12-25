@@ -19,6 +19,22 @@ document.documentElement.dataset.theme = initialTheme();
 // Router basenames are path prefixes such as "/admin", not directories.
 const routerBasename = import.meta.env.BASE_URL.replace(/\/+$/, '') || undefined;
 
+// Guard against stale-chunk failures right after a deploy: reload once per
+// 30 seconds when Vite reports a missing preloaded asset chunk.
+window.addEventListener('vite:preloadError', (event) => {
+  try {
+    const key = 'admin.chunkReloadAt';
+    const last = Number(sessionStorage.getItem(key) ?? 0);
+    const now = Date.now();
+    if (Number.isFinite(last) && now - last < 30_000) return;
+    sessionStorage.setItem(key, String(now));
+    event.preventDefault();
+    window.location.reload();
+  } catch {
+    // Storage blocked: let RouteErrorBoundary surface the reload UI.
+  }
+});
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter basename={routerBasename}>

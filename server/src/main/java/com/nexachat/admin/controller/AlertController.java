@@ -31,6 +31,9 @@ import com.nexachat.admin.repository.SafetySignalRepository;
 import com.nexachat.admin.service.AdminStepUpService;
 import com.nexachat.admin.service.AlertService;
 import com.nexachat.admin.support.AdminGuard;
+import com.nexachat.admin.support.AdminText;
+import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.common.error.ApiException;
 /**
  * Alert queue and analyst workflow ({@code /api/v1/admin/alerts**}). The
  * alert reveal endpoint is separate from per-account investigations.
@@ -100,8 +103,7 @@ public class AlertController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size) {
         JwtPrincipal actor = AdminGuard.requireStaff();
-        String cleanAssignee = assignee == null ? null : assignee.trim();
-        boolean unassigned = "UNASSIGNED".equalsIgnoreCase(cleanAssignee);
+        boolean unassigned = ModerationQueueController.isUnassigned(assignee);
         UUID assigneeId = ModerationQueueController.parseAssignee(assignee, actor.userId());
         var history = alertService.list(status, severity, category, assigneeId, unassigned,
                 from, to, page, size);
@@ -138,7 +140,7 @@ public class AlertController {
     public void assign(@PathVariable UUID alertId,
                        @Valid @RequestBody AssignmentRequest body,
                        HttpServletRequest request) {
-        JwtPrincipal actor = AdminGuard.requireStaff();
+        JwtPrincipal actor = AdminGuard.requireOperator();
         alertService.assign(alertId, body.assigneeId(), body.expectedRevision(),
                 body.reason(), actor.userId(), AdminGuard.role(), clientIp(request));
     }
@@ -173,6 +175,12 @@ public class AlertController {
         // A request-scoped ADMIN authority must also present a fresh step-up
         // token; non-admin callers fall through to the audited NOT_ADMIN denial.
         JwtPrincipal actor = AdminGuard.requireStaff();
+        AdminText.rejectNul(body == null ? null : body.reason(), "reason");
+        String cleanReason = body == null || body.reason() == null ? "" : body.reason().trim();
+        if (cleanReason.isEmpty() || cleanReason.length() > 500) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "A reveal reason between 1 and 500 characters is required");
+        }
         if (AdminGuard.role() == com.nexachat.user.entity.User.Role.ADMIN) {
             stepUpService.require(request, actor, AdminStepUpService.PURPOSE_CONTENT_REVEAL);
         }

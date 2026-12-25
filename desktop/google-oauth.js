@@ -117,10 +117,11 @@ function createDesktopGoogleOAuthManager({
   let activeSession = null;
 
   function cancelActive(reasonCode = 'GOOGLE_CANCELLED') {
-    if (!activeSession) return;
+    if (!activeSession) return false;
     const session = activeSession;
     activeSession = null;
     session.finish(new Error(reasonCode), null);
+    return true;
   }
 
   async function acquireGoogleOidcToken({ clientId, nonce, redirectUri }) {
@@ -150,6 +151,15 @@ function createDesktopGoogleOAuthManager({
       let expectedOrigin = '';
 
       const server = http.createServer((req, res) => {
+        if (settled) {
+          res.writeHead(410, {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'no-store',
+            'Connection': 'close',
+          });
+          res.end(JSON.stringify({ ok: false }));
+          return;
+        }
         const reqHost = String(req.headers.host || '');
         if (!expectedHost || reqHost !== expectedHost) {
           res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -228,22 +238,41 @@ function createDesktopGoogleOAuthManager({
               // The 413 was already written and flushed from the data handler.
               return;
             }
+            if (settled) {
+              res.writeHead(410, {
+                'Content-Type': 'application/json',
+                'Cache-Control': 'no-store',
+                'Connection': 'close',
+              });
+              res.end(JSON.stringify({ ok: false }));
+              return;
+            }
             let payload;
             try {
               payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
             } catch {
-              res.writeHead(400, { 'Content-Type': 'application/json' });
+              res.writeHead(400, { 'Content-Type': 'application/json', 'Connection': 'close' });
               res.end(JSON.stringify({ ok: false }));
               return;
             }
-            const state = String(payload?.state || '');
+            if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+              res.writeHead(400, { 'Content-Type': 'application/json', 'Connection': 'close' });
+              res.end(JSON.stringify({ ok: false }));
+              return;
+            }
+            const state = typeof payload.state === 'string' ? payload.state : '';
             if (!constantTimeEqual(state, expectedState)) {
               res.writeHead(403, { 'Content-Type': 'application/json' });
               res.end(JSON.stringify({ ok: false }));
               return;
             }
-            const idToken = String(payload?.idToken || '').trim();
-            const error = String(payload?.error || '').trim();
+            if (payload.error !== undefined && typeof payload.error !== 'string') {
+              res.writeHead(400, { 'Content-Type': 'application/json', 'Connection': 'close' });
+              res.end(JSON.stringify({ ok: false }));
+              return;
+            }
+            const idToken = typeof payload.idToken === 'string' ? payload.idToken.trim() : '';
+            const error = typeof payload.error === 'string' ? payload.error.trim() : '';
             const accepted = Boolean(idToken);
             // Only access_denied means the user backed out at Google; provider
             // or network errors are failures, not cancellations.

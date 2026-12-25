@@ -539,7 +539,7 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
     }
 
     private void showPostMenu(@NonNull FeedRepository.Post post, @NonNull View anchor) {
-        PopupMenu menu = new PopupMenu(requireContext(), anchor);
+        PopupMenu menu = dialogTracker.track(new PopupMenu(requireContext(), anchor));
         int order = 0;
         if (post.mine()) {
             menu.getMenu().add(Menu.NONE, MENU_EDIT, order++, R.string.action_edit);

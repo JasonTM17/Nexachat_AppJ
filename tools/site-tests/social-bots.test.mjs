@@ -237,7 +237,7 @@ test('bots dialog tabs and controls wrap at 200% text and keep 44px touch target
   );
   assert.match(
     css,
-    /@media \(pointer: coarse\) \{\s*\.bots-icon-btn \{\s*width:\s*44px;\s*height:\s*44px;\s*\}\s*\.bots-btn-sm,\s*\.bots-tab,\s*\.bots-link-btn \{\s*min-height:\s*44px;\s*\}\s*\}/,
+    /@media \(pointer: coarse\) \{\s*\.bots-icon-btn \{\s*width:\s*44px;\s*height:\s*44px;\s*\}\s*\.bots-btn-sm,\s*\.bots-tab,\s*\.bots-link-btn,\s*\.bots-radio-pill \{\s*min-height:\s*44px;\s*\}\s*\}/,
   );
 });
 

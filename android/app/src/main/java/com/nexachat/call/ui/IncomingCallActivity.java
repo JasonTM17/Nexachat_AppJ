@@ -29,6 +29,7 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.lifecycle.Lifecycle;
 import com.nexachat.R;
 import com.nexachat.call.CallLauncher;
 import com.nexachat.call.core.CallCameraPolicy;
@@ -805,14 +806,31 @@ public class IncomingCallActivity extends ComponentActivity {
                         currentSession = session;
                         resolving = false;
                         render(session);
-                        // The activity is now the ringing surface; dismiss the
-                        // persisted notification so sound/insistent flags do not duplicate.
-                        CallNotifications.clearIncoming(IncomingCallActivity.this);
-                        if (!isFinishing()) ringtone().start();
+                        boolean activeSurface = canStartFallbackRingtone(
+                                getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED),
+                                isFinishing(),
+                                isDestroyed());
+                        if (activeSurface) {
+                            // The activity is now the ringing surface; dismiss the
+                            // persisted notification so sound/insistent flags do not duplicate.
+                            CallNotifications.clearIncoming(IncomingCallActivity.this);
+                            ringtone().start();
+                        } else if (session != null
+                                && (session.getState() == CallState.INCOMING_RINGING
+                                    || session.getState() == CallState.PENDING_INCOMING)) {
+                            CallNotifications.showIncoming(IncomingCallActivity.this, session,
+                                    callManager.currentIncomingPushData(session.getCallId()));
+                        }
                         restored.set(true);
                     });
                     if (!current || !restored.get()) {
                         dismissAfterFailedAdmission();
+                        return;
+                    }
+                    if (!canStartFallbackRingtone(
+                            getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED),
+                            isFinishing(),
+                            isDestroyed())) {
                         return;
                     }
                     if (CallNotificationActionRouter.ACTION_ACCEPT.equals(getIntent().getAction())) {
@@ -823,6 +841,12 @@ public class IncomingCallActivity extends ComponentActivity {
                     }
                 }, ignored -> dismissAfterFailedAdmission(), this::dismissAfterFailedAdmission);
         return true;
+    }
+
+    @androidx.annotation.VisibleForTesting
+    static boolean canStartFallbackRingtone(
+            boolean started, boolean finishing, boolean destroyed) {
+        return started && !finishing && !destroyed;
     }
 
     private void dismissAfterFailedAdmission() {

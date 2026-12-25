@@ -771,6 +771,7 @@ describe('SocialPage', () => {
 
     expect(await screen.findByRole('heading', { name: 'Release email notifications' })).toBeInTheDocument();
     expect(screen.getByText('release-v1002102')).toBeInTheDocument();
+    expect(within(screen.getByRole('table')).getByText('App update')).toBeInTheDocument();
     expect(screen.getByText('40 / 40')).toBeInTheDocument();
 
     // Send release test email

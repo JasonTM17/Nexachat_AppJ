@@ -268,11 +268,23 @@ export function createThreadView({
   function captureThreadFocus() {
     const active = doc?.activeElement;
     if (!active || typeof active.closest !== 'function' || !els.messagesList) return null;
+    const historyRetry = active.closest('.chat-history-retry');
+    if (historyRetry && els.messagesList.contains?.(historyRetry)) {
+      return { type: 'history-retry' };
+    }
+    const callAction = active.closest('.chat-call-card-action');
+    if (callAction) {
+      const sysRow = callAction.closest('.chat-msg-system');
+      if (sysRow?.dataset?.messageId && els.messagesList.contains?.(sysRow)) {
+        return { type: 'call-card-action', messageId: sysRow.dataset.messageId };
+      }
+    }
     const row = active.closest('.chat-msg-row');
     const messageId = row?.dataset?.messageId;
     const rows = Array.from(els.messagesList.querySelectorAll?.('.chat-msg-row') || []);
     if (!row || !messageId || !rows.includes(row)) return null;
     const rowIndex = rows.indexOf(row);
+    const indexWithin = (selector, node) => Math.max(0, Array.from(row.querySelectorAll?.(selector) || []).indexOf(node));
     const reactionPill = active.closest('.chat-reaction-pill');
     if (reactionPill) {
       return { messageId, rowIndex, type: 'reaction', emoji: reactionPill.dataset?.emoji || '' };
@@ -282,7 +294,30 @@ export function createThreadView({
     if (action) {
       return { messageId, rowIndex, type: 'menu-action', action: action.dataset?.chatAction || '' };
     }
-    if (active.closest('.chat-image-trigger')) return { messageId, rowIndex, type: 'image-trigger' };
+    const attErrorBtn = active.closest('.chat-attachment-error button');
+    if (attErrorBtn) {
+      return { messageId, rowIndex, type: 'attachment-error', index: indexWithin('.chat-attachment-error button', attErrorBtn) };
+    }
+    const imageTrigger = active.closest('.chat-image-trigger');
+    if (imageTrigger) {
+      return { messageId, rowIndex, type: 'image-trigger', index: indexWithin('.chat-image-trigger', imageTrigger) };
+    }
+    const fileDownload = active.closest('.chat-file-download');
+    if (fileDownload) {
+      return { messageId, rowIndex, type: 'file-download', index: indexWithin('.chat-file-download', fileDownload) };
+    }
+    const audioEl = active.closest('.chat-msg-audio');
+    if (audioEl) {
+      return { messageId, rowIndex, type: 'audio', index: indexWithin('.chat-msg-audio', audioEl) };
+    }
+    const videoEl = active.closest('.chat-msg-video');
+    if (videoEl) {
+      return { messageId, rowIndex, type: 'video', index: indexWithin('.chat-msg-video', videoEl) };
+    }
+    const locationOpen = active.closest('.chat-location-open');
+    if (locationOpen) {
+      return { messageId, rowIndex, type: 'location-open', index: indexWithin('.chat-location-open', locationOpen) };
+    }
     if (active.closest('.chat-msg-bubble')) return { messageId, rowIndex, type: 'bubble' };
     if (active.closest('.reaction-picker-tray')) return { messageId, rowIndex, type: 'bubble' };
     return null;
@@ -290,8 +325,25 @@ export function createThreadView({
 
   function restoreThreadFocus(token) {
     if (!token || !els.messagesList) return;
+    if (token.type === 'history-retry') {
+      const retry = els.messagesList.querySelector?.('.chat-history-retry') || null;
+      const target = retry || els.messageInput || null;
+      if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
+      return;
+    }
+    if (token.type === 'call-card-action') {
+      const sysRows = Array.from(els.messagesList.querySelectorAll?.('.chat-msg-system') || []);
+      const sysRow = sysRows.find((node) => node.dataset?.messageId === token.messageId);
+      const target = sysRow?.querySelector?.('.chat-call-card-action') || els.messageInput || null;
+      if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
+      return;
+    }
     const rows = Array.from(els.messagesList.querySelectorAll?.('.chat-msg-row') || []);
     const row = rows.find((node) => node.dataset?.messageId === token.messageId);
+    const pickIndexed = (selector, idx = 0) => {
+      const items = Array.from(row.querySelectorAll?.(selector) || []);
+      return items[idx] || items[0] || null;
+    };
     let target = null;
     if (row) {
       if (token.type === 'reaction') {
@@ -303,7 +355,18 @@ export function createThreadView({
         target = Array.from(row.querySelectorAll?.('.chat-msg-action') || [])
           .find((button) => button.dataset?.chatAction === token.action) || null;
       } else if (token.type === 'image-trigger') {
-        target = row.querySelector?.('.chat-image-trigger') || null;
+        target = pickIndexed('.chat-image-trigger', token.index);
+      } else if (token.type === 'attachment-error') {
+        target = pickIndexed('.chat-attachment-error button', token.index)
+          || pickIndexed('.chat-image-trigger, .chat-msg-audio, .chat-msg-video', token.index);
+      } else if (token.type === 'file-download') {
+        target = pickIndexed('.chat-file-download', token.index);
+      } else if (token.type === 'audio') {
+        target = pickIndexed('.chat-msg-audio', token.index);
+      } else if (token.type === 'video') {
+        target = pickIndexed('.chat-msg-video', token.index);
+      } else if (token.type === 'location-open') {
+        target = pickIndexed('.chat-location-open', token.index);
       }
     }
     if (!target) {
@@ -373,7 +436,11 @@ export function createThreadView({
       if (!failedHistory.has(activeConversationId)) {
         els.messagesList.append(emptyThreadState());
       }
-      if (focusToken) els.messageInput?.focus?.();
+      if (focusToken?.type === 'history-retry') {
+        restoreThreadFocus(focusToken);
+      } else if (focusToken) {
+        els.messageInput?.focus?.();
+      }
       return;
     }
 

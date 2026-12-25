@@ -205,9 +205,10 @@ describe('OpsPage', () => {
     expect(screen.getByText('site-vercel')).toBeInTheDocument();
     expect(screen.getByText(/45d/)).toBeInTheDocument();
     expect(screen.getByText(/expiring soon/)).toBeInTheDocument();
-    expect(screen.getByText('DOWN')).toBeInTheDocument();
+    expect(screen.getByText('Down')).toBeInTheDocument();
     expect(screen.getByText('bundle-2026-11-16')).toBeInTheDocument();
-    expect(screen.getByText('STALE')).toBeInTheDocument();
+    expect(screen.getByText('Stale')).toBeInTheDocument();
+    expect(screen.getByText('Manifest older than threshold')).toBeInTheDocument();
     expect(screen.getByText('Restore drill')).toBeInTheDocument();
     expect(screen.queryByText('https://internal.render.example')).toBeNull();
 
@@ -225,7 +226,7 @@ describe('OpsPage', () => {
     expect(peerCell.closest('td')).toHaveAttribute('data-label', 'Name');
     const rowEl = peerCell.closest('tr');
     expect(rowEl?.querySelector('[data-label="Role"]')).toHaveTextContent('api');
-    expect(rowEl?.querySelector('[data-label="Status"]')).toHaveTextContent('UP');
+    expect(rowEl?.querySelector('[data-label="Status"]')).toHaveTextContent('Up');
     expect(rowEl?.querySelector('[data-label="Release"]')).toHaveTextContent('abcdef1');
     expect(rowEl?.querySelector('[data-label="TLS"]')).toHaveTextContent('OK');
     expect(rowEl?.querySelector('[data-label="Matches expected"]')).toHaveTextContent('Yes');
@@ -273,8 +274,7 @@ describe('OpsPage', () => {
     expect(await screen.findByText('Healthy')).toBeInTheDocument();
     expect(screen.getByText('No drift detected.')).toBeInTheDocument();
     expect(screen.getByText('azure-api')).toBeInTheDocument();
-    expect(screen.getAllByText('UNKNOWN').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText('Unknown')).toBeInTheDocument();
+    expect(screen.getAllByText('Unknown').length).toBeGreaterThanOrEqual(2);
   });
 
   it('hides runtime settings editors from moderators and does not fetch them', async () => {
@@ -473,12 +473,12 @@ describe('OpsPage', () => {
     expect(within(region).getByText('Signals changed')).toBeInTheDocument();
     expect(within(region).getByText('Dry run')).toBeInTheDocument();
 
-    const dropped = screen.getByText('alert_queue_dropped');
+    const dropped = screen.getByText('The alert queue dropped work');
     expect(dropped).toHaveClass('chip', 'high');
-    expect(dropped).toHaveAttribute('aria-label', 'The alert queue dropped work');
-    expect(screen.getByText('content_safety_queue_failures')).toHaveAttribute(
-      'aria-label',
-      'The content safety queue recorded failures',
+    expect(dropped).toHaveAttribute('title', 'alert_queue_dropped');
+    expect(screen.getByText('The content safety queue recorded failures')).toHaveAttribute(
+      'title',
+      'content_safety_queue_failures',
     );
   });
 
@@ -621,5 +621,125 @@ describe('OpsPage', () => {
     expect(within(region).getByLabelText('Tag')).toHaveValue('');
     expect(within(region).getByRole('button', { name: 'Reset to instance release' })).toBeDisabled();
     await waitFor(() => expect(statusCalls).toBeGreaterThanOrEqual(2));
+  });
+
+  it('localizes Ops enums, roles, sources, TLS, details, and booleans in VI and updates status on save', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('admin.lang', 'vi');
+    let statusCalls = 0;
+    let conflict = false;
+    stub({
+      status: () => {
+        statusCalls += 1;
+        return Promise.resolve(statusFixture({
+          database: { status: 'DOWN', latencyMs: null, detail: 'query_failed' },
+          flyway: { status: 'DEGRADED', currentVersion: '91', appliedCount: 91, failedCount: 1, detail: 'applied=91 latest=91 failed=1' },
+          backup: {
+            configured: true,
+            status: 'MISSING',
+            latestBundle: null,
+            latestManifestAt: null,
+            ageHours: null,
+            stale: true,
+            staleAfterHours: 24,
+            restoreDrill: { configured: true, status: 'ABSENT', drilledAt: null, ageDays: null, stale: false },
+            detail: 'no_complete_manifest',
+          },
+          peers: [
+            {
+              name: 'azure',
+              role: 'primary',
+              url: 'https://hidden.azure',
+              status: 'UNREACHABLE',
+              runtime: { releaseSha: 'unknown', version: 'unknown', builtAt: 'unknown' },
+              tls: { status: 'TLS_ERROR', notAfter: null, daysRemaining: null, expiringSoon: false },
+              webReleaseVersion: null,
+              appUpdate: null,
+              matchesExpected: null,
+              detail: 'transport_error',
+            },
+            {
+              name: 'render',
+              role: 'backup',
+              url: 'https://hidden.render',
+              status: 'DOWN',
+              runtime: null,
+              tls: { status: 'NO_CERTIFICATE', notAfter: null, daysRemaining: null, expiringSoon: false },
+              webReleaseVersion: null,
+              appUpdate: null,
+              matchesExpected: false,
+              detail: 'http_502',
+            },
+            {
+              name: 'vercel',
+              role: 'site',
+              url: 'https://hidden.vercel',
+              status: 'UP',
+              runtime: null,
+              tls: { status: 'UNAVAILABLE', notAfter: null, daysRemaining: null, expiringSoon: false },
+              webReleaseVersion: '1.0.0',
+              appUpdate: null,
+              matchesExpected: true,
+              detail: 'update_script_unavailable',
+            },
+          ],
+          driftFlags: ['peer_down', 'restore_drill_missing'],
+        }));
+      },
+      pipelinePut: () => {
+        if (conflict) return Promise.reject(new ApiException(409, 'ADMIN_OPS_SETTINGS_CONFLICT', 'stale'));
+        return Promise.resolve(pipeline({ revision: 3, dryRun: true }));
+      },
+      expectationPut: () => {
+        if (conflict) return Promise.reject(new ApiException(409, 'ADMIN_OPS_SETTINGS_CONFLICT', 'stale'));
+        return Promise.resolve(expectation({ revision: 2 }));
+      },
+    });
+    renderPage();
+    expect(await screen.findByText('API chính')).toBeInTheDocument();
+    expect(screen.getByText('API dự phòng')).toBeInTheDocument();
+    expect(screen.getByText('Trang web')).toBeInTheDocument();
+    expect(screen.getByText('Không thể kết nối')).toHaveClass('chip', 'critical');
+    expect(screen.getByText('Không có')).toHaveClass('chip', 'high');
+    expect(screen.getByText(/Lỗi TLS/)).toBeInTheDocument();
+    expect(screen.getByText(/Không có chứng chỉ/)).toBeInTheDocument();
+    expect(screen.getByText(/Không khả dụng/)).toBeInTheDocument();
+    expect(screen.getByText('HTTP 502')).toBeInTheDocument();
+    expect(screen.getByText('Lỗi kết nối')).toBeInTheDocument();
+    expect(screen.getByText('Truy vấn cơ sở dữ liệu thất bại')).toBeInTheDocument();
+    expect(screen.getByText('Đã áp dụng 91, mới nhất 91, lỗi 1')).toBeInTheDocument();
+    expect(screen.getByText(/Mặc định: bật: Bật, chạy thử: Bật, chỉ tham chiếu: Bật/)).toBeInTheDocument();
+    expect(statusCalls).toBe(1);
+
+    const pipeRegion = screen.getByRole('region', { name: 'Luồng cảnh báo runtime' });
+    await user.type(within(pipeRegion).getByLabelText('Lý do'), 'cap nhat');
+    await user.click(within(pipeRegion).getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(statusCalls).toBe(2));
+
+    conflict = true;
+    await user.type(within(pipeRegion).getByLabelText('Lý do'), 'xung dot');
+    await user.click(within(pipeRegion).getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(statusCalls).toBe(3));
+
+    const expRegion = screen.getByRole('region', { name: 'Bản phát hành mong đợi' });
+    await user.type(within(expRegion).getByLabelText('Lý do'), 'xung dot 2');
+    await user.click(within(expRegion).getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(statusCalls).toBe(4));
+  });
+
+  it('shows the refresh-error banner when a polling/manual refresh fails with stale data', async () => {
+    const user = userEvent.setup();
+    let fail = false;
+    stub({
+      status: () => (fail ? Promise.reject(new ApiException(503, 'DOWN', 'down')) : Promise.resolve(statusFixture())),
+    });
+    renderPage();
+    expect(await screen.findByRole('heading', { name: 'Drift' })).toBeInTheDocument();
+    fail = true;
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => {
+      const alerts = screen.getAllByRole('alert');
+      expect(alerts.some((el) => /NexaChat could not complete the request\./.test(el.textContent ?? ''))).toBe(true);
+    });
   });
 });

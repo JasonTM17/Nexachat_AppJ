@@ -18,6 +18,7 @@ import {
   ErrorBlock,
   Loading,
   Toast,
+  fmtNum,
   fmtTime,
   useApiErrorMessage,
   useToast,
@@ -349,6 +350,15 @@ export default function SocialPage() {
       default: return status;
     }
   };
+  const categoryLabel = (category: string): string => {
+    switch (category) {
+      case 'AUTO': return t('social.cms.category.AUTO');
+      case 'IMPORTANT': return t('social.cms.category.IMPORTANT');
+      case 'APP_UPDATE': return t('social.cms.category.APP_UPDATE');
+      case 'SECURITY': return t('social.cms.category.SECURITY');
+      default: return category;
+    }
+  };
   const broadcastAlready = Boolean(
     emailStatus?.currentAppUpdate
     && emailStatus.emailAnnouncedVersionCode >= emailStatus.currentAppUpdate.latestVersionCode,
@@ -645,7 +655,7 @@ export default function SocialPage() {
               </div>
               <div className="social-email-stat">
                 <span className="muted meta-copy">{t('social.email.recipients')}</span>
-                <strong>{emailStatus.eligibleRecipientCount}</strong>
+                <strong>{fmtNum(emailStatus.eligibleRecipientCount)}</strong>
               </div>
               <div className="social-email-stat">
                 <span className="muted meta-copy">{t('social.email.lastVersion')}</span>
@@ -720,7 +730,7 @@ export default function SocialPage() {
                         <tr key={row.id} className="plain">
                           <td data-label={t('social.email.colSource')}>{sourceLabel(row.sourceType)}</td>
                           <td data-label={t('social.email.colKey')}><code>{row.releaseKey}</code></td>
-                          <td data-label={t('social.email.colCategory')}>{row.category}</td>
+                          <td data-label={t('social.email.colCategory')}>{categoryLabel(row.category)}</td>
                           <td data-label={t('social.email.colStatus')}>
                             <Chip
                               tone={
@@ -734,8 +744,8 @@ export default function SocialPage() {
                               {statusLabel(row.status)}
                             </Chip>
                           </td>
-                          <td data-label={t('social.email.colCounts')}>{row.sentCount} / {row.totalCount}</td>
-                          <td data-label={t('social.email.colFailed')}>{row.failedCount}</td>
+                          <td data-label={t('social.email.colCounts')}>{fmtNum(row.sentCount)} / {fmtNum(row.totalCount)}</td>
+                          <td data-label={t('social.email.colFailed')}>{fmtNum(row.failedCount)}</td>
                           <td data-label={t('social.email.colStarted')}>{fmtTime(row.startedAt)}</td>
                         </tr>
                       ))}

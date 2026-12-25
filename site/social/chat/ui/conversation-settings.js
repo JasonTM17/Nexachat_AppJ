@@ -158,7 +158,7 @@ export function createConversationSettings({
   });
   botsBtn?.addEventListener('click', () => {
     close();
-    onBots?.();
+    onBots?.(open);
   });
   dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
   remove.addEventListener('click', () => { askRemoval(true); cancel.focus(); });

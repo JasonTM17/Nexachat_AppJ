@@ -347,4 +347,32 @@ describe('ModerationPage', () => {
     expect(screen.getByRole('alertdialog', { name: 'Rescan content' })).toBeInTheDocument();
     expect(attempts).toBe(2);
   });
+
+  it('links invalid rescan target ID error via aria-describedby and surfaces assignee load failures with retry', async () => {
+    const user = userEvent.setup();
+    let failAssignees = true;
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') return Promise.resolve({ ...moderator, role: 'ADMIN' });
+      if (path === '/api/v1/admin/alerts/assignees') {
+        return failAssignees
+          ? Promise.reject(new ApiException(503, 'DOWN', 'down'))
+          : Promise.resolve([{ userId: 'mod-2', displayName: 'Mod Two', role: 'MODERATOR' }]);
+      }
+      if (path.startsWith('/api/v1/admin/moderation/queue?')) return Promise.resolve(queue([item()]));
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
+    });
+    renderPage();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('NexaChat could not complete the request.');
+    failAssignees = false;
+    await user.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+
+    await user.click(screen.getByRole('button', { name: 'Rescan content' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Rescan content' });
+    const input = within(dialog).getByLabelText('Target ID');
+    await user.type(input, 'not-a-uuid');
+    expect(input).toHaveAttribute('aria-describedby', 'rescan-target-id-error');
+    expect(dialog.querySelector('#rescan-target-id-error')).toHaveTextContent('Enter a valid target ID.');
+  });
 });

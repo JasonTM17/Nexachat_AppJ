@@ -256,6 +256,33 @@ public class PinnedWebhookTransport implements AutoCloseable {
                 extraHeaders == null ? Map.of() : extraHeaders, cancelCheck, startNanos);
     }
 
+    /**
+     * Delivers one JSON webhook payload using an already validated and resolved
+     * {@link WebhookDestinationPolicy.PinnedDestination} so callers that ran
+     * DNS resolution outside a transaction do not resolve the hostname twice.
+     */
+    public DeliveryOutcome deliverPinned(WebhookDestinationPolicy.PinnedDestination destination,
+                                         String secretToken, byte[] body,
+                                         Map<String, String> extraHeaders,
+                                         BooleanSupplier cancelled) {
+        long startNanos = System.nanoTime();
+        BooleanSupplier cancelCheck = cancelled == null ? () -> false : cancelled;
+        if (cancelCheck.getAsBoolean()) {
+            return failure("CANCELLED", startNanos);
+        }
+        if (destination == null || body == null) {
+            return failure("INVALID_REQUEST", startNanos);
+        }
+        if (body.length > properties.getHttp().getRequestMaxBytes()) {
+            return failure("REQUEST_TOO_LARGE", startNanos);
+        }
+        if (secretToken == null || !SECRET_PATTERN.matcher(secretToken).matches()) {
+            return failure("INVALID_SECRET", startNanos);
+        }
+        return deliverPinned(destination, secretToken, body,
+                extraHeaders == null ? Map.of() : extraHeaders, cancelCheck, startNanos);
+    }
+
     private DeliveryOutcome deliverPinned(WebhookDestinationPolicy.PinnedDestination destination,
                                           String secretToken, byte[] body,
                                           Map<String, String> extraHeaders,

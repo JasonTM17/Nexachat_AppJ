@@ -89,6 +89,14 @@ public final class IncomingCallGateTest {
         assertFalse(IncomingCallGate.shouldPostIncomingNotification(false, false));
     }
 
+    @Test
+    public void fallbackRingtoneStartsOnlyWhenStartedAndNotFinishingOrDestroyed() {
+        assertTrue(IncomingCallActivity.canStartFallbackRingtone(true, false, false));
+        assertFalse(IncomingCallActivity.canStartFallbackRingtone(false, false, false));
+        assertFalse(IncomingCallActivity.canStartFallbackRingtone(true, true, false));
+        assertFalse(IncomingCallActivity.canStartFallbackRingtone(true, false, true));
+    }
+
     private static CallSession session(CallState state) {
         return new CallSession("call-1234abcd", "conversation-1", "peer-1", "Peer",
                 CallSession.Direction.INCOMING, state, null, 1L, null, false, false);

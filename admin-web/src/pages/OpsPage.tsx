@@ -31,10 +31,142 @@ const TOKEN_RE = /^[A-Za-z0-9._+-]{1,64}$/;
 function opsStatusTone(status: string | null | undefined): string {
   const s = (status ?? '').trim().toUpperCase();
   if (s === 'UP' || s === 'OK' || s === 'HEALTHY') return 'success';
-  if (s === 'DEGRADED' || s === 'WARN' || s === 'WARNING' || s === 'STALE' || s === 'MISSING') return 'high';
+  if (
+    s === 'DEGRADED'
+    || s === 'WARN'
+    || s === 'WARNING'
+    || s === 'STALE'
+    || s === 'MISSING'
+    || s === 'ABSENT'
+    || s === 'UNAVAILABLE'
+  ) {
+    return 'high';
+  }
   if (s === 'UNKNOWN' || s === 'UNPROBED' || s === 'NOT_CONFIGURED') return 'medium';
-  if (s === 'DOWN' || s === 'FAIL' || s === 'FAILED' || s === 'ERROR') return 'critical';
+  if (
+    s === 'DOWN'
+    || s === 'FAIL'
+    || s === 'FAILED'
+    || s === 'ERROR'
+    || s === 'UNREACHABLE'
+    || s === 'UNREADABLE'
+    || s === 'INVALID'
+    || s === 'INVALID_URL'
+    || s === 'NOT_HTTPS'
+    || s === 'NO_CERTIFICATE'
+    || s === 'TLS_ERROR'
+  ) {
+    return 'critical';
+  }
   return 'medium';
+}
+
+const OPS_STATUS_KEYS: Record<string, StringKey> = {
+  UP: 'ops.status.UP',
+  DOWN: 'ops.status.DOWN',
+  DEGRADED: 'ops.status.DEGRADED',
+  OK: 'ops.status.OK',
+  HEALTHY: 'ops.status.HEALTHY',
+  WARN: 'ops.status.WARN',
+  WARNING: 'ops.status.WARNING',
+  STALE: 'ops.status.STALE',
+  MISSING: 'ops.status.MISSING',
+  ABSENT: 'ops.status.ABSENT',
+  UNREADABLE: 'ops.status.UNREADABLE',
+  INVALID: 'ops.status.INVALID',
+  UNREACHABLE: 'ops.status.UNREACHABLE',
+  UNAVAILABLE: 'ops.status.UNAVAILABLE',
+  INVALID_URL: 'ops.status.INVALID_URL',
+  NOT_HTTPS: 'ops.status.NOT_HTTPS',
+  NO_CERTIFICATE: 'ops.status.NO_CERTIFICATE',
+  TLS_ERROR: 'ops.status.TLS_ERROR',
+  UNKNOWN: 'ops.status.UNKNOWN',
+  UNPROBED: 'ops.status.UNPROBED',
+  NOT_CONFIGURED: 'ops.status.NOT_CONFIGURED',
+  FAIL: 'ops.status.FAIL',
+  FAILED: 'ops.status.FAILED',
+  ERROR: 'ops.status.ERROR',
+};
+
+const OPS_SOURCE_KEYS: Record<string, StringKey> = {
+  runtime: 'ops.source.runtime',
+  defaults: 'ops.source.defaults',
+  own_instance: 'ops.source.own_instance',
+};
+
+const OPS_ROLE_KEYS: Record<string, StringKey> = {
+  primary: 'ops.peer.role.primary',
+  backup: 'ops.peer.role.backup',
+  site: 'ops.peer.role.site',
+};
+
+const OPS_DETAIL_KEYS: Record<string, StringKey> = {
+  ok: 'ops.detail.ok',
+  fresh: 'ops.detail.fresh',
+  not_configured: 'ops.detail.not_configured',
+  unreadable_directory: 'ops.detail.unreadable_directory',
+  no_complete_manifest: 'ops.detail.no_complete_manifest',
+  manifest_older_than_threshold: 'ops.detail.manifest_older_than_threshold',
+  inspection_failed: 'ops.detail.inspection_failed',
+  'no result': 'ops.detail.no_result',
+  query_failed: 'ops.detail.query_failed',
+  history_unreadable: 'ops.detail.history_unreadable',
+  transport_error: 'ops.detail.transport_error',
+  invalid_payload: 'ops.detail.invalid_payload',
+  probe_failed: 'ops.detail.probe_failed',
+  probe_timeout: 'ops.detail.probe_timeout',
+  probe_interrupted: 'ops.detail.probe_interrupted',
+  probe_unavailable: 'ops.detail.probe_unavailable',
+  update_script_unavailable: 'ops.detail.update_script_unavailable',
+  config_unavailable: 'ops.detail.config_unavailable',
+  http_error: 'ops.detail.http_error',
+};
+
+type OpsTranslate = (key: StringKey, vars?: Record<string, string | number>) => string;
+
+function opsStatusLabel(status: string | null | undefined, t: OpsTranslate): string {
+  const normalized = (status ?? 'UNKNOWN').trim().toUpperCase();
+  const key = OPS_STATUS_KEYS[normalized];
+  return key ? t(key) : (status || t('ops.value.unknown'));
+}
+
+function opsSourceLabel(source: string | null | undefined, t: OpsTranslate): string {
+  if (!source) return '—';
+  const key = OPS_SOURCE_KEYS[source.trim().toLowerCase()];
+  return key ? t(key) : source;
+}
+
+function opsRoleLabel(role: string | null | undefined, t: OpsTranslate): string {
+  if (!role) return '—';
+  const key = OPS_ROLE_KEYS[role.trim().toLowerCase()];
+  return key ? t(key) : role;
+}
+
+function opsValueLabel(value: string | null | undefined, t: OpsTranslate): string | null {
+  if (value === null || value === undefined || value === '') return null;
+  if (value.trim().toLowerCase() === 'unknown') return t('ops.value.unknown');
+  return value;
+}
+
+function opsDetailLabel(detail: string | null | undefined, t: OpsTranslate): string | null {
+  if (detail === null || detail === undefined || detail === '') return null;
+  const trimmed = detail.trim();
+  const exactKey = OPS_DETAIL_KEYS[trimmed];
+  if (exactKey) return t(exactKey);
+  const httpMatch = /^http_(\d{3})$/.exec(trimmed);
+  if (httpMatch) return t('ops.detail.http_status', { status: httpMatch[1] });
+  const selectMatch = /^select 1 -> (.+)$/.exec(trimmed);
+  if (selectMatch) return t('ops.detail.select_ok', { value: selectMatch[1] });
+  const flywayMatch = /^applied=(\S+) latest=(\S+) failed=(\S+)$/.exec(trimmed);
+  if (flywayMatch) {
+    const [, applied, latest, failed] = flywayMatch;
+    return t('ops.detail.flyway_summary', {
+      applied: applied === 'unknown' ? t('ops.value.unknown') : applied,
+      latest: latest === 'unknown' ? t('ops.value.unknown') : latest,
+      failed: failed === 'unknown' ? t('ops.value.unknown') : failed,
+    });
+  }
+  return detail;
 }
 
 function driftTone(flag: string): string {
@@ -223,10 +355,12 @@ export default function OpsPage() {
       setPipeReason('');
       setPipeNotice(t('ops.saved'));
       toast.show(t('ops.saved'));
+      loadStatus();
     } catch (err) {
       if (isConflict(err)) {
         setPipeSaveError(t('ops.error.conflict'));
         loadPipeline();
+        loadStatus();
       } else {
         setPipeSaveError(formatError(err));
       }
@@ -278,10 +412,12 @@ export default function OpsPage() {
       setExpReason('');
       setExpNotice(t('ops.saved'));
       toast.show(t('ops.saved'));
+      loadStatus();
     } catch (err) {
       if (isConflict(err)) {
         setExpSaveError(t('ops.error.conflict'));
         loadExpectation();
+        loadStatus();
       } else {
         setExpSaveError(formatError(err));
       }
@@ -379,7 +515,7 @@ export default function OpsPage() {
         refreshing={refreshing}
         stale={stale}
       />
-      {failed && (
+      {stale && loadError !== null && (
         <div className="form-error" role="alert">
           {formatError(loadError)}{' '}
           <button type="button" className="btn ghost sm" onClick={loadStatus}>
@@ -405,8 +541,8 @@ export default function OpsPage() {
               const flagKey = DRIFT_FLAG_KEYS[flag];
               return (
                 <li key={flag}>
-                  <Chip tone={driftTone(flag)} label={flagKey ? t(flagKey) : undefined}>
-                    {flag}
+                  <Chip tone={driftTone(flag)} title={flag}>
+                    {flagKey ? t(flagKey) : flag}
                   </Chip>
                 </li>
               );
@@ -420,13 +556,13 @@ export default function OpsPage() {
         <section className="card" aria-labelledby="ops-release-title">
           <h2 id="ops-release-title">{t('ops.release.title')}</h2>
           <dl>
-            <Metric label={t('ops.release.sha')} value={release?.releaseSha} />
-            <Metric label={t('ops.release.version')} value={release?.version} />
-            <Metric label={t('ops.release.builtAt')} value={release?.builtAt} />
-            <Metric label={t('ops.release.expectedSha')} value={expected?.sha} />
-            <Metric label={t('ops.release.expectedVersion')} value={expected?.version} />
-            <Metric label={t('ops.release.expectedTag')} value={expected?.tag} />
-            <Metric label={t('ops.release.source')} value={expected?.source} />
+            <Metric label={t('ops.release.sha')} value={opsValueLabel(release?.releaseSha, t)} />
+            <Metric label={t('ops.release.version')} value={opsValueLabel(release?.version, t)} />
+            <Metric label={t('ops.release.builtAt')} value={opsValueLabel(release?.builtAt, t)} />
+            <Metric label={t('ops.release.expectedSha')} value={opsValueLabel(expected?.sha, t)} />
+            <Metric label={t('ops.release.expectedVersion')} value={opsValueLabel(expected?.version, t)} />
+            <Metric label={t('ops.release.expectedTag')} value={opsValueLabel(expected?.tag, t)} />
+            <Metric label={t('ops.release.source')} value={opsSourceLabel(expected?.source, t)} />
             <Metric label={t('ops.release.revision')} value={expected?.revision} />
           </dl>
         </section>
@@ -435,21 +571,21 @@ export default function OpsPage() {
           <h2 id="ops-db-title">{t('ops.db.title')}</h2>
           <div className="action-row">
             <span>{t('ops.db.database')}</span>
-            <Chip tone={opsStatusTone(database?.status)}>{database?.status || 'UNKNOWN'}</Chip>
+            <Chip tone={opsStatusTone(database?.status)}>{opsStatusLabel(database?.status, t)}</Chip>
           </div>
           <dl>
             <Metric label={t('ops.db.latency')} value={database?.latencyMs !== null && database?.latencyMs !== undefined ? `${database.latencyMs} ms` : null} />
-            <Metric label={t('ops.db.detail')} value={database?.detail} />
+            <Metric label={t('ops.db.detail')} value={opsDetailLabel(database?.detail, t)} />
           </dl>
           <div className="action-row">
             <span>{t('ops.db.flyway')}</span>
-            <Chip tone={opsStatusTone(flyway?.status)}>{flyway?.status || 'UNKNOWN'}</Chip>
+            <Chip tone={opsStatusTone(flyway?.status)}>{opsStatusLabel(flyway?.status, t)}</Chip>
           </div>
           <dl>
-            <Metric label={t('ops.db.flywayVersion')} value={flyway?.currentVersion} />
+            <Metric label={t('ops.db.flywayVersion')} value={opsValueLabel(flyway?.currentVersion, t)} />
             <Metric label={t('ops.db.flywayApplied')} value={flyway?.appliedCount} />
             <Metric label={t('ops.db.flywayFailed')} value={flyway?.failedCount} />
-            <Metric label={t('ops.db.detail')} value={flyway?.detail} />
+            <Metric label={t('ops.db.detail')} value={opsDetailLabel(flyway?.detail, t)} />
           </dl>
         </section>
 
@@ -478,7 +614,7 @@ export default function OpsPage() {
             {effectivePipeline?.referenceOnly && <Chip tone="medium">{t('ops.pipeline.referenceOnly')}</Chip>}
           </div>
           <dl>
-            <Metric label={t('ops.pipeline.source')} value={effectivePipeline?.source} />
+            <Metric label={t('ops.pipeline.source')} value={opsSourceLabel(effectivePipeline?.source, t)} />
             <Metric label={t('ops.pipeline.revision')} value={effectivePipeline?.revision} />
             <Metric label={t('ops.pipeline.updatedAt')} value={effectivePipeline?.updatedAt ? fmtTime(effectivePipeline.updatedAt) : null} />
           </dl>
@@ -515,7 +651,7 @@ export default function OpsPage() {
         <section className="card" aria-labelledby="ops-backup-title">
           <h2 id="ops-backup-title">{t('ops.backup.title')}</h2>
           <div className="action-row">
-            <Chip tone={opsStatusTone(backup?.status)}>{backup?.status || 'UNKNOWN'}</Chip>
+            <Chip tone={opsStatusTone(backup?.status)}>{opsStatusLabel(backup?.status, t)}</Chip>
             <span className="muted meta-copy">
               {t('ops.backup.configured')}: {t(backup?.configured ? 'common.yes' : 'common.no')}
             </span>
@@ -525,12 +661,12 @@ export default function OpsPage() {
             <Metric label={t('ops.backup.manifestAt')} value={backup?.latestManifestAt ? fmtTime(backup.latestManifestAt) : null} />
             <Metric label={t('ops.backup.ageHours')} value={backup?.ageHours !== null && backup?.ageHours !== undefined ? `${backup.ageHours} h` : null} />
             <Metric label={t('ops.backup.staleAfter')} value={backup?.staleAfterHours !== undefined ? `${backup.staleAfterHours} h` : null} />
-            <Metric label={t('ops.backup.detail')} value={backup?.detail} />
+            <Metric label={t('ops.backup.detail')} value={opsDetailLabel(backup?.detail, t)} />
           </dl>
           <h3>{t('ops.backup.restoreDrill')}</h3>
           <div className="action-row">
             <Chip tone={backup?.restoreDrill?.stale ? 'high' : opsStatusTone(backup?.restoreDrill?.status)}>
-              {backup?.restoreDrill?.status || 'UNKNOWN'}
+              {opsStatusLabel(backup?.restoreDrill?.status, t)}
             </Chip>
           </div>
           <dl>
@@ -564,20 +700,20 @@ export default function OpsPage() {
                   <tr className="plain" key={peer.name}>
                     <td data-label={t('ops.peers.name')}>
                       <div>{peer.name}</div>
-                      {peer.detail && <div className="muted micro-copy">{peer.detail}</div>}
+                      {peer.detail && <div className="muted micro-copy">{opsDetailLabel(peer.detail, t)}</div>}
                     </td>
-                    <td data-label={t('ops.peers.role')} className="col-lo">{peer.role || '-'}</td>
+                    <td data-label={t('ops.peers.role')} className="col-lo">{opsRoleLabel(peer.role, t)}</td>
                     <td data-label={t('ops.peers.status')}>
-                      <Chip tone={opsStatusTone(peer.status)}>{peer.status || 'UNKNOWN'}</Chip>
+                      <Chip tone={opsStatusTone(peer.status)}>{opsStatusLabel(peer.status, t)}</Chip>
                     </td>
                     <td data-label={t('ops.peers.release')} className="meta-copy">
-                      {peer.runtime?.releaseSha || '-'}
-                      {peer.runtime?.version ? ` · ${peer.runtime.version}` : ''}
+                      {opsValueLabel(peer.runtime?.releaseSha, t) || '-'}
+                      {peer.runtime?.version ? ` · ${opsValueLabel(peer.runtime.version, t)}` : ''}
                       {peer.webReleaseVersion ? ` · web ${peer.webReleaseVersion}` : ''}
                     </td>
                     <td data-label={t('ops.peers.tls')} className="meta-copy">
                       {peer.tls
-                        ? `${peer.tls.status}${peer.tls.daysRemaining !== null && peer.tls.daysRemaining !== undefined ? ` · ${peer.tls.daysRemaining}d` : ''}${peer.tls.expiringSoon ? ` · ${t('ops.peers.tlsSoon')}` : ''}`
+                        ? `${opsStatusLabel(peer.tls.status, t)}${peer.tls.daysRemaining !== null && peer.tls.daysRemaining !== undefined ? ` · ${peer.tls.daysRemaining}d` : ''}${peer.tls.expiringSoon ? ` · ${t('ops.peers.tlsSoon')}` : ''}`
                         : '—'}
                     </td>
                     <td data-label={t('ops.peers.expected')}>
@@ -617,14 +753,14 @@ export default function OpsPage() {
             {pipeline && (
               <form noValidate onSubmit={(e) => void savePipeline(e)}>
                 <p className="muted meta-copy">
-                  {t('ops.pipeline.source')}: {pipeline.source} · {t('ops.pipeline.revision')}: {pipeline.revision}
+                  {t('ops.pipeline.source')}: {opsSourceLabel(pipeline.source, t)} · {t('ops.pipeline.revision')}: {pipeline.revision}
                   {pipeline.defaults && (
                     <>
                       {' · '}
                       {t('ops.pipeline.defaults', {
-                        enabled: String(pipeline.defaults.enabled),
-                        dryRun: String(pipeline.defaults.dryRun),
-                        referenceOnly: String(pipeline.defaults.referenceOnly),
+                        enabled: t(pipeline.defaults.enabled ? 'common.on' : 'common.off'),
+                        dryRun: t(pipeline.defaults.dryRun ? 'common.on' : 'common.off'),
+                        referenceOnly: t(pipeline.defaults.referenceOnly ? 'common.on' : 'common.off'),
                       })}
                     </>
                   )}
@@ -714,7 +850,7 @@ export default function OpsPage() {
             {expectation && (
               <form noValidate onSubmit={(e) => void saveExpectation(e)}>
                 <p className="muted meta-copy">
-                  {t('ops.release.source')}: {expectation.source} · {t('ops.release.revision')}: {expectation.revision}
+                  {t('ops.release.source')}: {opsSourceLabel(expectation.source, t)} · {t('ops.release.revision')}: {expectation.revision}
                 </p>
                 <div className="filters">
                   <label className="filter-field">
@@ -801,7 +937,7 @@ export default function OpsPage() {
         >
           <p className="muted meta-copy">{t('ops.reset.pipelineHint')}</p>
           <p className="muted meta-copy">
-            {t('ops.pipeline.source')}: {pipeline.source} · {t('ops.pipeline.revision')}: {pipeline.revision}
+            {t('ops.pipeline.source')}: {opsSourceLabel(pipeline.source, t)} · {t('ops.pipeline.revision')}: {pipeline.revision}
           </p>
         </ConfirmDialog>
       )}
@@ -819,7 +955,7 @@ export default function OpsPage() {
         >
           <p className="muted meta-copy">{t('ops.reset.expectationHint')}</p>
           <p className="muted meta-copy">
-            {t('ops.release.source')}: {expectation.source} · {t('ops.release.revision')}: {expectation.revision}
+            {t('ops.release.source')}: {opsSourceLabel(expectation.source, t)} · {t('ops.release.revision')}: {expectation.revision}
           </p>
         </ConfirmDialog>
       )}

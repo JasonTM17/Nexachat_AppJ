@@ -476,7 +476,7 @@ public class E2eeSettingsService {
                 """,
                 newRevision,
                 actorId,
-                actorRole == null ? "UNKNOWN" : actorRole.name(),
+                liveRole.name(),
                 toJson(beforeState),
                 toJson(afterState),
                 cleanReason);
@@ -1223,7 +1223,7 @@ public class E2eeSettingsService {
         return Math.min(value, MAX_CONFIGURABLE_DEVICES);
     }
 
-    private static String requireReason(String reason) {
+    public static String requireReason(String reason) {
         if (reason == null || reason.isBlank()) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Reason is required");
         }

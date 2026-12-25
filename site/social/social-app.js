@@ -1505,16 +1505,17 @@ function languageFromHash(hash) {
   return null;
 }
 
-function preferredLanguage(hash) {
+function preferredLanguage(hash, fallback = 'vi') {
   const explicit = languageFromHash(hash);
   if (explicit) return explicit;
   try {
     const stored = env.localStorage?.getItem(LANGUAGE_KEY) || env.localStorage?.getItem(SITE_LANGUAGE_KEY);
     if (stored === 'en') return 'en';
+    if (stored === 'vi') return 'vi';
   } catch {
     // Storage can be unavailable in privacy mode.
   }
-  return 'vi';
+  return fallback;
 }
 
 function setLanguage(next) {
@@ -3880,12 +3881,13 @@ export function initSocialApp(overrides = {}) {
         }
         return;
       }
-      const next = preferredLanguage(nextHash);
+      const next = preferredLanguage(nextHash, lang);
       if (next !== lang) {
         lang = next;
         applyLanguage();
       }
-      if (account && activeWorkspaceView === 'chat' && nextHash !== '#chat' && nextHash !== '#main') {
+      if (account && activeWorkspaceView === 'chat'
+          && !languageFromHash(nextHash) && nextHash !== '#chat' && nextHash !== '#main') {
         void requestChatView('feed');
       }
     });

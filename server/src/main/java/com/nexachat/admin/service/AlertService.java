@@ -105,6 +105,9 @@ public class AlertService {
                                                      String category, UUID assigneeId,
                                                      boolean unassigned, Instant from, Instant to,
                                                      int page, int size) {
+        if (from != null && to != null && from.isAfter(to)) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "from must not be after to");
+        }
         int safeSize = size <= 0 ? 25 : Math.min(size, 100);
         int safePage = Math.max(0, page);
         AdminAuditService.Page<AlertRepository.AlertRow> rows = alertRepository.search(
@@ -147,16 +150,18 @@ public class AlertService {
                               UUID actorId, User.Role actorRole, String ip) {
         AdminText.rejectNul(reason, "reason");
         String cleanReason = optionalReason(reason);
+        // Authorize and lock staff in canonical UUID order before looking up
+        // the target alert or checking revisions.
+        User.Role liveRole = assigneeId != null && !assigneeId.equals(actorId)
+                ? authority.lockActiveStaffWithUser(actorId, assigneeId, false,
+                        User.Role.ADMIN, User.Role.MODERATOR)
+                : authority.lockActiveStaff(actorId, User.Role.ADMIN, User.Role.MODERATOR);
         AlertRepository.AlertRow row = requireAlert(alertId);
         if (row.assignmentRevision() != expectedRevision) {
             throw ApiException.of(ApiErrorCode.REPORT_ASSIGNMENT_CONFLICT,
                     "The alert changed. Reload and try again");
         }
         boolean assigneeChanged = assigneeId != null && !assigneeId.equals(row.assigneeId());
-        User.Role liveRole = assigneeChanged && !assigneeId.equals(actorId)
-                ? authority.lockActiveStaffWithUser(actorId, assigneeId, false,
-                        User.Role.ADMIN, User.Role.MODERATOR)
-                : authority.lockActiveStaff(actorId, User.Role.ADMIN, User.Role.MODERATOR);
         if (assigneeChanged) {
             List<User.Role> assigneeRoles = jdbcTemplate.query("""
                     SELECT role FROM users
@@ -194,24 +199,20 @@ public class AlertService {
                     "A reason must be at most 500 characters");
         }
         String cleanReason = optionalReason(reason);
-        AlertRepository.AlertRow row = requireAlert(alertId);
         AlertStatus next = status == null || status.isBlank() ? null : AlertStatus.parse(status);
+        // Lock the live actor FOR SHARE (plus assignee in canonical UUID order
+        // when assigning another staff member) before target lookup.
+        User.Role liveRole = assigneeId != null && !assigneeId.equals(actorId)
+                ? authority.lockActiveStaffWithUser(actorId, assigneeId, false,
+                        User.Role.ADMIN, User.Role.MODERATOR)
+                : authority.lockActiveStaff(actorId, User.Role.ADMIN, User.Role.MODERATOR);
+        AlertRepository.AlertRow row = requireAlert(alertId);
         boolean statusChange = next != null && next != AlertStatus.parse(row.status());
         if (statusChange && cleanReason == null) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "A reason between 1 and 500 characters is required for a status change");
         }
         boolean assigneeChanged = assigneeId != null && !assigneeId.equals(row.assigneeId());
-        // Lock the live actor FOR SHARE; when assigning another staff member,
-        // lock both users in canonical UUID order before touching message_alerts
-        // (users -> message_alerts matches account deletion lock ordering).
-        User.Role liveRole;
-        if (assigneeChanged && !assigneeId.equals(actorId)) {
-            liveRole = authority.lockActiveStaffWithUser(actorId, assigneeId, false,
-                    User.Role.ADMIN, User.Role.MODERATOR);
-        } else {
-            liveRole = authority.lockActiveStaff(actorId, User.Role.ADMIN, User.Role.MODERATOR);
-        }
         if (assigneeChanged) {
             List<User.Role> assigneeRoles = jdbcTemplate.query("""
                     SELECT role FROM users
@@ -275,18 +276,21 @@ public class AlertService {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "A reason between 1 and 500 characters is required");
         }
-        AlertRepository.AlertRow row = requireAlert(alertId);
         switch (action == null ? "" : action.trim().toUpperCase(java.util.Locale.ROOT)) {
             case "ESCALATE" -> {
                 User.Role liveRole = authority.lockActiveStaff(actorId,
                         User.Role.ADMIN, User.Role.MODERATOR);
+                requireAlert(alertId);
                 alertRepository.escalate(alertId, true, cleanReason);
                 auditService.record(actorId, liveRole, "ALERT_ESCALATE", "alert",
                         alertId.toString(), cleanReason, Map.of(), ip);
             }
             case "WARN_USER" -> {
-                // Lock actor + target sender in canonical order before the nested
-                // warnUser path re-locks the same rows (users -> user_notices).
+                // Pre-check operator authority before reading the alert so
+                // unauthorized callers cannot probe alert existence, while
+                // keeping the canonical sorted actor+sender lock order below.
+                requireActiveOperatorPreCheck(actorId);
+                AlertRepository.AlertRow row = requireAlert(alertId);
                 User.Role liveRole = authority.lockActiveStaffWithUser(actorId, row.senderId(),
                         true, User.Role.ADMIN, User.Role.MODERATOR);
                 userService.warnUser(row.senderId(), alertId, cleanReason, actorId, liveRole, ip);
@@ -294,6 +298,23 @@ public class AlertService {
             default -> throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Unknown action");
         }
         return detail(alertId);
+    }
+
+    private void requireActiveOperatorPreCheck(UUID actorId) {
+        if (actorId == null) {
+            throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
+        }
+        List<User.Role> roles = jdbcTemplate.query("""
+                SELECT role FROM users
+                WHERE id = ? AND suspended_at IS NULL AND deleted_at IS NULL
+                """, (rs, rowNum) -> User.Role.valueOf(rs.getString(1)), actorId);
+        if (roles.isEmpty()) {
+            throw ApiException.of(ApiErrorCode.FORBIDDEN, "Actor account is not active");
+        }
+        User.Role live = roles.getFirst();
+        if (live != User.Role.ADMIN && live != User.Role.MODERATOR) {
+            throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Insufficient staff role");
+        }
     }
 
     /** Bulk dismiss; only open/acknowledged rows transition. */

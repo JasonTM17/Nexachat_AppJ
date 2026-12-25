@@ -299,8 +299,6 @@ public class ReportServiceTest {
 
     @Test
     public void submit_nulByteInDetails_throwsValidationFailed() {
-        when(userRepository.findById(targetId)).thenReturn(Optional.of(mock(User.class)));
-
         ApiException ex = catchThrowableOfType(ApiException.class,
                 () -> reportService.submit(reporterId, new CreateReportRequest(
                         Report.TargetType.USER, targetId, Report.Reason.SPAM,

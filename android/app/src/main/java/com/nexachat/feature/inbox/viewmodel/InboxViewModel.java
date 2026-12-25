@@ -65,6 +65,7 @@ public final class InboxViewModel extends ViewModel {
     private InboxUiState currentState = mutableUiState.getValue();
     private boolean refreshInFlight;
     @Nullable private Boolean pendingVariantRefresh;
+    private boolean cleared;
     private boolean nextPageInFlight;
     private long pageOperationGeneration;
     private boolean hasAttachedView;
@@ -212,6 +213,9 @@ public final class InboxViewModel extends ViewModel {
     }
 
     private synchronized void refreshVariant(boolean archived) {
+        if (cleared) {
+            return;
+        }
         refreshThrottle.markRefreshed();
         if (refreshInFlight) {
             pendingVariantRefresh = archived;
@@ -227,6 +231,10 @@ public final class InboxViewModel extends ViewModel {
                     Boolean pending;
                     synchronized (InboxViewModel.this) {
                         refreshInFlight = false;
+                        if (cleared) {
+                            pendingVariantRefresh = null;
+                            return;
+                        }
                         pending = pendingVariantRefresh;
                         pendingVariantRefresh = null;
                     }
@@ -623,6 +631,13 @@ public final class InboxViewModel extends ViewModel {
 
     @Override
     protected void onCleared() {
-        disposables.clear();
+        synchronized (this) {
+            cleared = true;
+            pendingVariantRefresh = null;
+            refreshInFlight = false;
+            nextPageInFlight = false;
+            pageOperationGeneration++;
+        }
+        disposables.dispose();
     }
 }

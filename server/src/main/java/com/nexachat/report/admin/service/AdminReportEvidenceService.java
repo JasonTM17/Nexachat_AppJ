@@ -79,14 +79,6 @@ public class AdminReportEvidenceService {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "A reason between 1 and 500 characters is required");
         }
-        long perMinute = Math.max(1L, properties.reveal().perMinute());
-        RateLimitService.Consumption revealBudget = limits.tryConsume(
-                "admin:content-reveal:" + actorId, perMinute, Duration.ofMinutes(1));
-        if (!revealBudget.allowed()) {
-            deny(actorId, claimedRole, reportId, purpose, ip, "rate-limited");
-            throw ApiException.of(ApiErrorCode.RATE_LIMITED, "Too many evidence requests",
-                    Map.of("retryAfterSeconds", revealBudget.retryAfterSeconds()));
-        }
         List<ReportTarget> targets = jdbc.query("""
                 SELECT target_type, target_id FROM reports WHERE id = ?
                 """, (rs, rowNum) -> new ReportTarget(
@@ -110,6 +102,14 @@ public class AdminReportEvidenceService {
         if (messages.isEmpty()) {
             deny(actorId, claimedRole, reportId, purpose, ip, "unavailable");
             throw ApiException.of(ApiErrorCode.FORBIDDEN, "Message unavailable");
+        }
+        long perMinute = Math.max(1L, properties.reveal().perMinute());
+        RateLimitService.Consumption revealBudget = limits.tryConsume(
+                "admin:content-reveal:" + actorId, perMinute, Duration.ofMinutes(1));
+        if (!revealBudget.allowed()) {
+            deny(actorId, claimedRole, reportId, purpose, ip, "rate-limited");
+            throw ApiException.of(ApiErrorCode.RATE_LIMITED, "Too many evidence requests",
+                    Map.of("retryAfterSeconds", revealBudget.retryAfterSeconds()));
         }
         MessageRef message = messages.getFirst();
         List<AdminMessageDisclosure.Body> bodies =

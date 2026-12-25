@@ -30,7 +30,7 @@ export function showGroupArchive({ body, run, request, t, el, button, block, med
         const url = safeLink(item.link?.url);
         let preview;
         if (a?.id && !a.encrypted && !a.viewOnce) {
-          preview = media.buildAttachmentView({ ...a, originalName: a.fileName || a.originalName });
+          preview = media.buildAttachmentView({ ...a, originalName: a.fileName || a.originalName }, { eager: true });
         } else if (url) {
           preview = el('a', 'gi-link', url);
           preview.href = url;

@@ -57,6 +57,8 @@ import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Maybe;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
+import io.reactivex.rxjava3.disposables.Disposable;
+import io.reactivex.rxjava3.disposables.SerialDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.io.File;
 import java.util.List;
@@ -127,6 +129,8 @@ public final class ChatViewModel extends ViewModel {
     private final ChatMessageActions actions;
     private final MutableLiveData<AiOptOutState> aiOptOutState =
             new MutableLiveData<>(new AiOptOutState());
+    private final SerialDisposable aiOptOutLoadDisposable = new SerialDisposable();
+    private long aiOptOutLoadGeneration;
     private final ChatWallpaperController wallpaper;
     private final ChatTranslations translations;
     private final ChatSearchController searchController;
@@ -696,13 +700,18 @@ public final class ChatViewModel extends ViewModel {
     public void loadAiOptOut() {
         if (conversationId.isBlank()) return;
         AiOptOutState current = currentAiOptOutState();
+        if (current.isSaving()) return;
+        long generation = ++aiOptOutLoadGeneration;
         aiOptOutState.setValue(current.withLoading(true).withError(null));
-        disposables.add(conversationRepository.getAiOptOut(conversationId)
+        aiOptOutLoadDisposable.set(conversationRepository.getAiOptOut(conversationId)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(
                         result -> {
-                            AiOptOutState state = currentAiOptOutState().withLoading(false);
+                            if (generation != aiOptOutLoadGeneration) return;
+                            AiOptOutState latest = currentAiOptOutState();
+                            if (latest.isSaving()) return;
+                            AiOptOutState state = latest.withLoading(false);
                             if (result instanceof Result.Success<?> success) {
                                 aiOptOutState.setValue(state.withOptOut(
                                         Boolean.TRUE.equals(success.getValue())).withError(null));
@@ -710,9 +719,14 @@ public final class ChatViewModel extends ViewModel {
                                 aiOptOutState.setValue(state.withError(failure.getError()));
                             }
                         },
-                        error -> aiOptOutState.setValue(currentAiOptOutState()
-                                .withLoading(false)
-                                .withError(ChatUiStore.toApiError(error)))));
+                        error -> {
+                            if (generation != aiOptOutLoadGeneration) return;
+                            AiOptOutState latest = currentAiOptOutState();
+                            if (latest.isSaving()) return;
+                            aiOptOutState.setValue(latest
+                                    .withLoading(false)
+                                    .withError(ChatUiStore.toApiError(error)));
+                        }));
     }
 
     /**
@@ -723,7 +737,10 @@ public final class ChatViewModel extends ViewModel {
         if (conversationId.isBlank()) return;
         AiOptOutState before = currentAiOptOutState();
         if (before.isSaving() || before.getOptOut() == optOut) return;
-        aiOptOutState.setValue(before.withSaving(true).withOptOut(optOut).withError(null));
+        aiOptOutLoadGeneration++;
+        aiOptOutLoadDisposable.set(Disposable.empty());
+        aiOptOutState.setValue(before.withSaving(true).withLoading(false)
+                .withOptOut(optOut).withError(null));
         disposables.add(conversationRepository.setAiOptOut(conversationId, optOut)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
@@ -1250,6 +1267,7 @@ public final class ChatViewModel extends ViewModel {
     @Override
     protected void onCleared() {
         composer.finishWrites();
+        aiOptOutLoadDisposable.dispose();
         disposables.clear();
         translations.dispose();
         searchController.dispose();
@@ -1673,7 +1691,8 @@ public final class ChatViewModel extends ViewModel {
 
         private UiState withMessages(List<ChatMessage> nextMessages) {
             List<ChatMessage> pending = nextMessages.stream()
-                    .filter(message -> message.getStatus() != DeliveryStatus.SENT)
+                    .filter(message -> message.getStatus() == DeliveryStatus.SENDING
+                            || message.getStatus() == DeliveryStatus.FAILED)
                     .collect(java.util.stream.Collectors.toList());
             ChatError nextError = chatError;
             if (chatError != null && chatError.getOperation() == ErrorOperation.SEND

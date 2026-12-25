@@ -156,8 +156,11 @@ export function createPostReactions({
     const target = reactionPeople;
     if (!target || target.loading || !session.signedIn()) return;
     const epoch = session.epoch();
+    const doc = els.peopleMore?.ownerDocument || null;
     target.loading = true;
-    els.peopleMore.disabled = true;
+    els.peopleMore.disabled = false;
+    els.peopleMore.setAttribute('aria-disabled', 'true');
+    els.peopleMore.setAttribute('aria-busy', 'true');
     setStatus(els.peopleStatus, 'loading', true);
     const query = new URLSearchParams({ limit: '20' });
     if (target.cursor) query.set('cursor', target.cursor);
@@ -175,7 +178,11 @@ export function createPostReactions({
       target.cursor = page.nextCursor;
       setStatus(els.peopleStatus, els.peopleList.children.length ? '' : 'reactionPeopleEmpty', true);
       els.peopleMore.textContent = t('loadMore');
+      const moreWasFocused = Boolean(doc && doc.activeElement === els.peopleMore);
       els.peopleMore.hidden = !target.cursor;
+      if (els.peopleMore.hidden && moreWasFocused) {
+        els.peopleClose?.focus?.();
+      }
     } catch (error) {
       if (epoch !== session.epoch() || target !== reactionPeople) return;
       if (error instanceof SocialSessionError) {
@@ -193,6 +200,8 @@ export function createPostReactions({
       if (target === reactionPeople) {
         target.loading = false;
         els.peopleMore.disabled = false;
+        els.peopleMore.setAttribute('aria-disabled', 'false');
+        els.peopleMore.setAttribute('aria-busy', 'false');
       }
     }
   }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useSession } from '../auth';
 import { ROLE_KEYS, labelFromMap, useI18n } from '../i18n';
@@ -10,6 +10,7 @@ import { AdminBrand } from './AdminBrand';
 import { RouteErrorBoundary } from './ErrorBoundary';
 import { SessionCountdown } from './SessionCountdown';
 import { CommandPalette } from './CommandPalette';
+import { Loading } from './ui';
 
 export default function Layout() {
   const { t } = useI18n();
@@ -157,7 +158,9 @@ export default function Layout() {
         </header>
         {!tokenStore.access ? null : (
           <RouteErrorBoundary>
-            <Outlet />
+            <Suspense fallback={<Loading />}>
+              <Outlet />
+            </Suspense>
           </RouteErrorBoundary>
         )}
       </main>

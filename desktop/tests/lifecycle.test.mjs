@@ -18,22 +18,35 @@ function createElectronHarness({ userDataDir = null, displays = null, nativeThem
   const externalOpened = [];
   const dialogCalls = [];
   const ipcListeners = new Map();
+  const ipcHandlers = new Map();
   const menuPopups = [];
   const applicationMenus = [];
   const clipboardWrites = [];
   let dialogHandler = () => Promise.resolve({ response: 2 });
+  let openExternalHandler = (url) => {
+    externalOpened.push(url);
+    return Promise.resolve();
+  };
   let whenReadyPromise = null;
+  const nativeTheme = Object.assign(new EventEmitter(), { shouldUseDarkColors: nativeThemeDark });
 
   class FakeWebContents extends EventEmitter {
     constructor(win) {
       super();
       this._win = win;
       this._url = 'https://nexachat.io.vn/social/';
+      this.mainFrame = { get url() { return win.webContents._url; } };
       this.reloadCount = 0;
       this.hardReloadCount = 0;
+      this.permissionRequestHandler = null;
+      this.permissionCheckHandler = null;
       this.session = {
-        setPermissionRequestHandler() {},
-        setPermissionCheckHandler() {},
+        setPermissionRequestHandler: (fn) => {
+          this.permissionRequestHandler = fn;
+        },
+        setPermissionCheckHandler: (fn) => {
+          this.permissionCheckHandler = fn;
+        },
       };
       appEmitter.emit('web-contents-created', {}, this);
     }
@@ -205,22 +218,21 @@ function createElectronHarness({ userDataDir = null, displays = null, nativeThem
       on(channel, fn) {
         ipcListeners.set(channel, fn);
       },
-      handle() {},
+      handle(channel, fn) {
+        ipcHandlers.set(channel, fn);
+      },
     },
     nativeImage: {
       createFromPath: () => ({ resize: () => ({}) }),
       createFromBitmap: (buffer, options) => ({ buffer, ...options }),
     },
-    nativeTheme: { shouldUseDarkColors: nativeThemeDark },
+    nativeTheme,
     screen: {
       getAllDisplays: () => screenDisplays,
       getPrimaryDisplay: () => screenDisplays[0] || null,
     },
     shell: {
-      openExternal: (url) => {
-        externalOpened.push(url);
-        return Promise.resolve();
-      },
+      openExternal: (url) => openExternalHandler(url),
     },
   };
 
@@ -246,7 +258,12 @@ function createElectronHarness({ userDataDir = null, displays = null, nativeThem
     setDialogHandler: (handler) => {
       dialogHandler = handler;
     },
+    setOpenExternalHandler: (handler) => {
+      openExternalHandler = handler;
+    },
+    nativeTheme,
     ipcListeners,
+    ipcHandlers,
     menuPopups,
     applicationMenus,
     clipboardWrites,
@@ -306,7 +323,7 @@ test('cold offline did-fail-load omits retryFailed and explicit retry-online fai
   assert.equal(typeof retryHandler, 'function');
 
   // Simulate retry-online where loadURL fails with did-fail-load before settling.
-  retryHandler({ senderFrame: { url: win.webContents.getURL() } });
+  retryHandler({ sender: win.webContents, senderFrame: win.webContents.mainFrame });
   win.webContents.emit(
     'did-fail-load',
     {},
@@ -429,13 +446,14 @@ test('language/theme IPC persists preferences, localizes offline recovery, and s
     assert.equal(typeof languageHandler, 'function');
     assert.equal(typeof themeHandler, 'function');
 
-    languageHandler({ senderFrame: { url: 'https://evil.example/' } }, 'vi');
-    languageHandler({ senderFrame: { url: 'https://nexachat.io.vn/social/' } }, 'fr');
-    themeHandler({ senderFrame: { url: 'https://evil.example/' } }, 'light');
+    const fromApp = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
+    languageHandler({ sender: win.webContents, senderFrame: { url: 'https://evil.example/' } }, 'vi');
+    languageHandler(fromApp, 'fr');
+    themeHandler({ sender: win.webContents, senderFrame: { url: 'https://evil.example/' } }, 'light');
     assert.equal(existsSync(path.join(dir, 'preferences.json')), false, 'untrusted or malformed updates are ignored');
 
-    languageHandler({ senderFrame: { url: 'https://nexachat.io.vn/social/' } }, 'vi');
-    themeHandler({ senderFrame: { url: 'https://nexachat.io.vn/social/' } }, 'light');
+    languageHandler(fromApp, 'vi');
+    themeHandler(fromApp, 'light');
     assert.deepEqual(
       JSON.parse(readFileSync(path.join(dir, 'preferences.json'), 'utf8')),
       { language: 'vi', theme: 'light' },
@@ -481,7 +499,7 @@ test('will-navigate keeps app routes in-window and opens official auxiliary page
   assert.equal(navigate('https://nexachat.io.vn/social'), false);
   assert.equal(navigate('https://www.nexachat.io.vn/social/'), false);
   const offlineUrl = `${pathToFileURL(path.join(path.dirname(MAIN_PATH), 'offline.html')).href}?reason=offline`;
-  assert.equal(navigate(offlineUrl), false);
+  assert.equal(navigate(offlineUrl), true, 'renderer-initiated navigation to local offline.html is blocked (L16)');
   assert.deepEqual(harness.externalOpened, []);
 
   const auxiliary = [
@@ -576,7 +594,7 @@ test('a retry whose navigation rejects without committing reports retryFailed on
     return Promise.reject(new Error('ERR_INTERNET_DISCONNECTED'));
   };
   const retryHandler = harness.ipcListeners.get('nexachat:retry-online');
-  retryHandler({ senderFrame: { url: offlineUrl } });
+  retryHandler({ sender: win.webContents, senderFrame: win.webContents.mainFrame });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(win.loadUrlCalls.length, 1);
   assert.equal(win.loadFileCalls.length, 1);
@@ -642,9 +660,9 @@ test('unread badge updates remain independent when one platform badge API fails'
   assert.ok(tray, 'tray is created');
   const unread = harness.ipcListeners.get('nexachat:unread');
   assert.equal(typeof unread, 'function');
-  const fromApp = { senderFrame: { url: 'https://nexachat.io.vn/social/' } };
+  const fromApp = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
 
-  unread({ senderFrame: { url: 'https://evil.example/' } }, 5);
+  unread({ sender: win.webContents, senderFrame: { url: 'https://evil.example/' } }, 5);
   assert.equal(tray.tooltips.at(-1), 'NexaChat', 'untrusted unread updates are ignored');
 
   harness.app.setBadgeCount = () => {
@@ -653,7 +671,12 @@ test('unread badge updates remain independent when one platform badge API fails'
   unread(fromApp, 3);
   assert.equal(tray.tooltips.at(-1), 'NexaChat (3)');
   if (process.platform === 'win32') {
-    assert.equal(win.overlayCalls.at(-1)[1], '3');
+    assert.equal(win.overlayCalls.at(-1)[1], '3 unread messages');
+  }
+
+  unread(fromApp, 1);
+  if (process.platform === 'win32') {
+    assert.equal(win.overlayCalls.at(-1)[1], '1 unread message');
   }
 
   unread(fromApp, 0);
@@ -693,8 +716,9 @@ test('a newer retry supersedes a still-pending retry without a stale retryFailed
   const retryHandler = harness.ipcListeners.get('nexachat:retry-online');
 
   // First click, then the 8s watchdog re-enables Retry and the user clicks again.
-  retryHandler({ senderFrame: { url: offlineUrl } });
-  retryHandler({ senderFrame: { url: offlineUrl } });
+  const fromOffline = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
+  retryHandler(fromOffline);
+  retryHandler(fromOffline);
   assert.equal(attempts.length, 2);
 
   // The superseded first navigation rejects with ERR_ABORTED; it must not
@@ -716,7 +740,7 @@ test('a newer retry supersedes a still-pending retry without a stale retryFailed
     win.loadUrlCalls.push(url);
     return Promise.reject(new Error('ERR_INTERNET_DISCONNECTED'));
   };
-  retryHandler({ senderFrame: { url: offlineUrl } });
+  retryHandler(fromOffline);
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(win.loadFileCalls.length, 1);
   assert.deepEqual(win.loadFileCalls[0].options, { query: { reason: 'offline', retryFailed: '1' } });
@@ -735,7 +759,7 @@ test('a retry rejection from a closed window cannot send a replacement window to
       rejectFirst = reject;
     });
   };
-  harness.ipcListeners.get('nexachat:retry-online')({ senderFrame: { url: offlineUrl } });
+  harness.ipcListeners.get('nexachat:retry-online')({ sender: first.webContents, senderFrame: first.webContents.mainFrame });
   first._destroyed = true;
   first.emit('closed');
   harness.app.emit('activate');
@@ -856,7 +880,13 @@ test('language changes relabel the application menu and tray together', async ()
     assert.equal(findMenuItem(harness.applicationMenus.at(-1), 'Reload').label, 'Reload');
 
     const languageHandler = harness.ipcListeners.get('nexachat:language');
-    languageHandler({ senderFrame: { url: 'https://nexachat.io.vn/social/' } }, 'vi');
+    const unreadHandler = harness.ipcListeners.get('nexachat:unread');
+    const fromApp = { sender: harness.createdWindows[0].webContents, senderFrame: harness.createdWindows[0].webContents.mainFrame };
+    unreadHandler(fromApp, 3);
+    languageHandler(fromApp, 'vi');
+    if (process.platform === 'win32') {
+      assert.equal(harness.createdWindows[0].overlayCalls.at(-1)[1], '3 tin nhắn chưa đọc');
+    }
     const menu = harness.applicationMenus.at(-1);
     const edit = findMenuItem(menu, 'Chỉnh sửa');
     assert.ok(edit, 'Edit menu is localized regardless of platform menu order');
@@ -872,4 +902,283 @@ test('language changes relabel the application menu and tray together', async ()
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('permission handlers reject opaque and cross-origin embeddingOrigin (M1)', async () => {
+  const harness = createElectronHarness();
+  await harness.waitReady();
+  const win = harness.createdWindows[0];
+  const results = [];
+  win.webContents.permissionRequestHandler(
+    win.webContents,
+    'media',
+    (granted) => results.push(granted),
+    { requestingUrl: 'https://nexachat.io.vn/social/', embeddingOrigin: 'https://evil.example.com' },
+  );
+  win.webContents.permissionRequestHandler(
+    win.webContents,
+    'media',
+    (granted) => results.push(granted),
+    { requestingUrl: 'https://nexachat.io.vn/social/', securityOrigin: 'null' },
+  );
+  win.webContents.permissionRequestHandler(
+    win.webContents,
+    'media',
+    (granted) => results.push(granted),
+    { requestingUrl: 'https://nexachat.io.vn/social/', securityOrigin: 'https://nexachat.io.vn' },
+  );
+  assert.deepEqual(results, [false, false, true]);
+  assert.equal(
+    win.webContents.permissionCheckHandler(
+      win.webContents,
+      'media',
+      'https://nexachat.io.vn',
+      { embeddingOrigin: 'https://evil.example.com' },
+    ),
+    false,
+  );
+  assert.equal(
+    win.webContents.permissionCheckHandler(
+      win.webContents,
+      'media',
+      'https://nexachat.io.vn',
+      { securityOrigin: 'null' },
+    ),
+    false,
+  );
+  assert.equal(
+    win.webContents.permissionCheckHandler(
+      win.webContents,
+      'media',
+      'https://nexachat.io.vn',
+      { securityOrigin: 'https://nexachat.io.vn' },
+    ),
+    true,
+  );
+});
+
+test('will-frame-navigate blocks foreign subframes without openExternal and will-attach-webview is prevented (M2)', async () => {
+  const harness = createElectronHarness();
+  await harness.waitReady();
+  const win = harness.createdWindows[0];
+  assert.equal(win.options.webPreferences.webviewTag, false);
+
+  let foreignPrevented = 0;
+  win.webContents.emit('will-frame-navigate', {
+    url: 'https://evil.example.com/frame',
+    isMainFrame: false,
+    preventDefault() { foreignPrevented += 1; },
+  });
+  assert.equal(foreignPrevented, 1);
+  assert.deepEqual(harness.externalOpened, []);
+
+  let allowedPrevented = 0;
+  win.webContents.emit('will-frame-navigate', {
+    url: 'https://nexachat.io.vn/embed/player',
+    isMainFrame: false,
+    preventDefault() { allowedPrevented += 1; },
+  });
+  assert.equal(allowedPrevented, 0);
+
+  let mainPrevented = 0;
+  win.webContents.emit('will-frame-navigate', {
+    url: 'https://evil.example.com/main',
+    isMainFrame: true,
+    preventDefault() { mainPrevented += 1; },
+  });
+  assert.equal(mainPrevented, 0, 'main frame navigation is delegated to will-navigate');
+
+  let webviewPrevented = 0;
+  win.webContents.emit('will-attach-webview', {
+    preventDefault() { webviewPrevented += 1; },
+  });
+  assert.equal(webviewPrevented, 1);
+});
+
+test('IPC handlers require mainWindow mainFrame and appropriate URL scope (M3, L14)', async () => {
+  const harness = createElectronHarness();
+  await harness.waitReady();
+  const win = harness.createdWindows[0];
+  const tray = harness.createdTrays[0];
+  const unread = harness.ipcListeners.get('nexachat:unread');
+  const retryOnline = harness.ipcListeners.get('nexachat:retry-online');
+  const openExternal = harness.ipcHandlers.get('nexachat:open-external');
+  const googleOAuth = harness.ipcHandlers.get('nexachat:google-oauth');
+  const googleCancel = harness.ipcHandlers.get('nexachat:google-oauth-cancel');
+
+  // Wrong sender, subframe, and auxiliary allowed-origin URL are all rejected.
+  unread({ sender: {}, senderFrame: win.webContents.mainFrame }, 9);
+  unread({ sender: win.webContents, senderFrame: { url: 'https://nexachat.io.vn/social/' } }, 9);
+  const auxFrame = { url: 'https://nexachat.io.vn/privacy.html' };
+  const originalMainFrame = win.webContents.mainFrame;
+  win.webContents.mainFrame = auxFrame;
+  unread({ sender: win.webContents, senderFrame: auxFrame }, 9);
+  assert.equal(tray.tooltips.at(-1), 'NexaChat');
+  assert.equal(await openExternal({ sender: win.webContents, senderFrame: auxFrame }, 'https://example.org/'), false);
+  assert.deepEqual(await googleOAuth({ sender: win.webContents, senderFrame: auxFrame }, {}), { ok: false, errorCode: 'GOOGLE_UNAVAILABLE' });
+  assert.equal(await googleCancel({ sender: win.webContents, senderFrame: auxFrame }), false);
+  win.webContents.mainFrame = originalMainFrame;
+
+  // retry-online rejects app-shell URL and only accepts offline.html on mainWindow.mainFrame.
+  win.loadUrlCalls.length = 0;
+  retryOnline({ sender: win.webContents, senderFrame: win.webContents.mainFrame });
+  assert.equal(win.loadUrlCalls.length, 0);
+
+  const offlineUrl = offlinePageUrl();
+  win.webContents._url = offlineUrl;
+  retryOnline({ sender: {}, senderFrame: win.webContents.mainFrame });
+  retryOnline({ sender: win.webContents, senderFrame: { url: offlineUrl } });
+  assert.equal(win.loadUrlCalls.length, 0);
+  retryOnline({ sender: win.webContents, senderFrame: win.webContents.mainFrame });
+  assert.equal(win.loadUrlCalls.length, 1);
+
+  // open-external catches shell.openExternal failures and returns false (L14).
+  win.webContents._url = 'https://nexachat.io.vn/social/';
+  assert.equal(await openExternal({ sender: win.webContents, senderFrame: win.webContents.mainFrame }, 'https://example.org/ok'), true);
+  harness.setOpenExternalHandler(() => Promise.reject(new Error('no handler')));
+  assert.equal(await openExternal({ sender: win.webContents, senderFrame: win.webContents.mainFrame }, 'https://example.org/fail'), false);
+});
+
+test('initial loadURL errors and closed-window offline tokens cannot affect a replacement window (M5)', async () => {
+  const harness = createElectronHarness();
+  await harness.waitReady();
+  const first = harness.createdWindows[0];
+  let rejectPendingOffline;
+  first.loadFile = () => new Promise((_resolve, reject) => {
+    rejectPendingOffline = reject;
+  });
+  first.webContents.emit('render-process-gone', {}, { reason: 'crashed' });
+  first._destroyed = true;
+  first.emit('closed');
+
+  // Create a replacement window while first window's offline loadFile is still pending.
+  harness.app.emit('activate');
+  assert.equal(harness.createdWindows.length, 2);
+  const second = harness.createdWindows[1];
+
+  // Stale events from first window must be ignored.
+  first.webContents.emit('did-fail-load', {}, -106, 'ERR_INTERNET_DISCONNECTED', 'https://nexachat.io.vn/social/', true);
+  first.webContents.emit('render-process-gone', {}, { reason: 'oom' });
+  rejectPendingOffline(new Error('aborted'));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(second.loadFileCalls.length, 0);
+
+  // Replacement window can immediately enter offline recovery even though first loadFile stayed pending.
+  second.webContents.emit('render-process-gone', {}, { reason: 'crashed' });
+  assert.equal(second.loadFileCalls.length, 1);
+
+  // Synchronous throw from initial loadURL during window creation recovers cleanly.
+  const originalLoadURL = harness.createdWindows[0].constructor.prototype.loadURL;
+  harness.createdWindows[0].constructor.prototype.loadURL = function throwingLoadURL() {
+    throw new Error('sync loadURL failure');
+  };
+  try {
+    second._destroyed = true;
+    second.emit('closed');
+    assert.doesNotThrow(() => harness.app.emit('activate'));
+    await new Promise((resolve) => setImmediate(resolve));
+    const third = harness.createdWindows[2];
+    assert.equal(third.loadFileCalls.length, 1);
+    assert.deepEqual(third.loadFileCalls[0].options, { query: { reason: 'offline' } });
+  } finally {
+    harness.createdWindows[0].constructor.prototype.loadURL = originalLoadURL;
+  }
+});
+
+test('system theme clears persisted override and follows nativeTheme updated events (L8)', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'nexachat-lifecycle-'));
+  try {
+    const harness = createElectronHarness({ userDataDir: dir, nativeThemeDark: false });
+    await harness.waitReady();
+    const win = harness.createdWindows[0];
+    const themeHandler = harness.ipcListeners.get('nexachat:theme');
+    const fromApp = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
+
+    themeHandler(fromApp, 'dark');
+    assert.equal(win.backgroundColor, '#151316');
+    harness.nativeTheme.shouldUseDarkColors = false;
+    harness.nativeTheme.emit('updated');
+    assert.equal(win.backgroundColor, '#151316', 'explicit dark theme ignores OS theme updates');
+
+    themeHandler(fromApp, 'system');
+    assert.deepEqual(JSON.parse(readFileSync(path.join(dir, 'preferences.json'), 'utf8')), {});
+    assert.equal(win.backgroundColor, '#f5f1f3');
+
+    harness.nativeTheme.shouldUseDarkColors = true;
+    harness.nativeTheme.emit('updated');
+    assert.equal(win.backgroundColor, '#151316', 'system theme tracks nativeTheme updates');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('unresponsive dialog passes AbortSignal and aborts on responsive and closed (L10)', async () => {
+  const harness = createElectronHarness();
+  await harness.waitReady();
+  const win = harness.createdWindows[0];
+  const firstPrompt = deferred();
+  harness.setDialogHandler(() => firstPrompt.promise);
+
+  win.emit('unresponsive');
+  const firstSignal = harness.dialogCalls[0][1].signal;
+  assert.ok(firstSignal instanceof AbortSignal);
+  assert.equal(firstSignal.aborted, false);
+
+  win.emit('responsive');
+  assert.equal(firstSignal.aborted, true);
+  firstPrompt.resolve({ response: 0 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(win.webContents.reloadCount, 0, 'aborted prompt must not reload window');
+
+  const secondPrompt = deferred();
+  harness.setDialogHandler(() => secondPrompt.promise);
+  win.emit('unresponsive');
+  const secondSignal = harness.dialogCalls[1][1].signal;
+  assert.equal(secondSignal.aborted, false);
+  win._destroyed = true;
+  win.emit('closed');
+  assert.equal(secondSignal.aborted, true);
+  secondPrompt.resolve({ response: 0 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(win.webContents.reloadCount, 0);
+});
+
+test('tray click focuses hidden/minimized windows and tray/second-instance recreate destroyed windows (L11)', async () => {
+  const harness = createElectronHarness();
+  await harness.waitReady();
+  const win = harness.createdWindows[0];
+  const tray = harness.createdTrays[0];
+
+  win._minimized = true;
+  win._visible = false;
+  tray.emit('click');
+  assert.equal(win.restoreCount, 1);
+  assert.equal(win.showCount, 1);
+  assert.equal(win.focusCount, 1);
+
+  win._destroyed = true;
+  tray.emit('click');
+  assert.equal(harness.createdWindows.length, 2);
+
+  harness.createdWindows[1]._destroyed = true;
+  harness.app.emit('second-instance');
+  assert.equal(harness.createdWindows.length, 3);
+});
+
+test('non-macOS Window menu labels Maximize and Restore instead of Zoom (L13)', async () => {
+  if (process.platform === 'darwin') return;
+  const harness = createElectronHarness();
+  await harness.waitReady();
+  const win = harness.createdWindows[0];
+  assert.equal(findMenuItem(harness.applicationMenus.at(-1), 'Zoom'), null);
+  assert.ok(findMenuItem(harness.applicationMenus.at(-1), 'Maximize'));
+
+  win.maximize();
+  win.emit('maximize');
+  assert.ok(findMenuItem(harness.applicationMenus.at(-1), 'Restore'));
+  assert.equal(findMenuItem(harness.applicationMenus.at(-1), 'Maximize'), null);
+
+  win.unmaximize();
+  win.emit('unmaximize');
+  assert.ok(findMenuItem(harness.applicationMenus.at(-1), 'Maximize'));
 });

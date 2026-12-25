@@ -706,7 +706,7 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
     }
 
     private void showInboxMenu(@NonNull View anchor) {
-        PopupMenu menu = new PopupMenu(requireContext(), anchor);
+        PopupMenu menu = dialogTracker.track(new PopupMenu(requireContext(), anchor));
         menu.getMenu().add(Menu.NONE, MENU_FEED, Menu.NONE, R.string.feed_title);
         menu.getMenu().add(Menu.NONE, MENU_NEW_GROUP, Menu.NONE, R.string.group_create_title);
         menu.getMenu().add(Menu.NONE, MENU_STARRED, Menu.NONE, R.string.starred_messages_title);

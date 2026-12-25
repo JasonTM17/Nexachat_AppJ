@@ -192,6 +192,7 @@ const COPY = {
     lastErrHttp: 'Máy chủ bot trả về lỗi HTTP không phải 2xx',
     lastErrSecret: 'Không giải mã được webhook secret trên máy chủ',
     lastErrConnect: 'Không thể kết nối TCP tới máy chủ bot',
+    lastErrUnknown: 'Lỗi gửi webhook không xác định',
   },
   en: {
     dialogTitle: 'My bots',
@@ -371,6 +372,7 @@ const COPY = {
     lastErrHttp: 'Receiver returned a non-2xx HTTP status',
     lastErrSecret: 'Could not decrypt webhook secret on server',
     lastErrConnect: 'Could not establish TCP connection to receiver',
+    lastErrUnknown: 'Unknown webhook delivery error',
   },
 };
 
@@ -587,6 +589,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
 
   // Manage state
   let selectedBot = null;
+  let lastManageBotId = null;
   let detailLoading = false;
   let detailError = '';
   let profileDraft = null;
@@ -655,6 +658,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     createPending = false;
     createUncertain = false;
     selectedBot = null;
+    lastManageBotId = null;
     detailLoading = false;
     detailError = '';
     profileDraft = null;
@@ -732,7 +736,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     if (raw === 'CONNECT_FAILED' || raw === 'CONNECTION_FAILED' || raw === 'NETWORK_ERROR') {
       return t('lastErrConnect');
     }
-    return raw;
+    return t('lastErrUnknown');
   }
 
   function mapOwnerError(error, fallbackKey = 'errSaveFailed') {
@@ -896,6 +900,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     commandsDirty = false;
     deliveryDirty = false;
     const cached = bots.find((b) => b.id === botId) || null;
+    lastManageBotId = botId;
     selectedBot = cached;
     if (cached) syncDraftsFromBot(cached);
     pendingFocusKey = 'back';
@@ -1268,6 +1273,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     deliveryErrors = errs;
     if (Object.keys(errs).length > 0) {
       manageMessage = { key: 'errValidation', kind: 'error', vars: {} };
+      pendingFocusKey = errs.url ? 'webhook-url' : 'webhook-secret';
       render();
       return;
     }
@@ -1360,6 +1366,8 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     const epoch = sessionEpoch;
     const botId = selectedBot.id;
     const testSeq = ++webhookTestSeq;
+    const testBtnWasFocused = doc.activeElement?.getAttribute?.('data-focus-key') === 'test-webhook'
+      || doc.activeElement?.id === 'bots-webhook-test-btn';
     webhookTesting = true;
     webhookTestResult = null;
     manageMessage = { key: '', kind: '', vars: {} };
@@ -1375,6 +1383,10 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     } finally {
       if (epoch === sessionEpoch && selectedBot?.id === botId && testSeq === webhookTestSeq) {
         webhookTesting = false;
+        const active = doc.activeElement;
+        if (testBtnWasFocused && (!active || active === doc.body || active === doc.documentElement || active === dialog)) {
+          pendingFocusKey = 'test-webhook';
+        }
         render();
       }
     }
@@ -2230,6 +2242,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
       const testBtn = h('button', 'button button-secondary bots-btn-sm', t(webhookTesting ? 'deliveryTestingWebhook' : 'deliveryTestWebhook'));
       testBtn.type = 'button';
       testBtn.id = 'bots-webhook-test-btn';
+      testBtn.setAttribute('data-focus-key', 'test-webhook');
       testBtn.disabled = webhookTesting || mutationPending;
       testBtn.addEventListener('click', () => void executeTestWebhook());
       testRow.append(testBtn, h('span', 'bots-helper', t('deliveryTestNote')));
@@ -2240,7 +2253,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     if (webhookTestResult) {
       const ok = Boolean(webhookTestResult.reachable);
       const ms = webhookTestResult.durationMs ?? 0;
-      const detail = describeDeliveryErrorCode(webhookTestResult.errorCode) || 'ERROR';
+      const detail = describeDeliveryErrorCode(webhookTestResult.errorCode) || t('lastErrUnknown');
       const label = ok
         ? t('deliveryTestOk', { status: webhookTestResult.statusCode, ms })
         : (webhookTestResult.statusCode
@@ -2430,6 +2443,13 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     if (detailError && !bot) {
       const errBox = h('div', 'bots-empty-card is-error');
       errBox.append(svgIcon(doc, ICONS.alert, 'bots-empty-icon'), h('p', 'bots-empty-body', t(detailError)));
+      if (lastManageBotId) {
+        const retryBtn = h('button', 'button button-secondary bots-btn-sm', t('retry'));
+        retryBtn.type = 'button';
+        retryBtn.setAttribute('data-focus-key', 'retry-detail');
+        retryBtn.addEventListener('click', () => void openBotManage(lastManageBotId));
+        errBox.append(retryBtn);
+      }
       body.append(errBox);
       root.append(body);
       return;
@@ -2577,6 +2597,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
   dialog.addEventListener('cancel', (event) => {
     event.preventDefault();
     if (pendingConfirm) {
+      pendingFocusKey = pendingConfirm.returnKey || null;
       pendingConfirm = null;
       render();
       return;
@@ -2587,6 +2608,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
   dialog.addEventListener('click', (event) => {
     if (event.target === dialog) {
       if (pendingConfirm) {
+        pendingFocusKey = pendingConfirm.returnKey || null;
         pendingConfirm = null;
         render();
         return;

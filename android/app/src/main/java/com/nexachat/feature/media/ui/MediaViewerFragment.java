@@ -765,6 +765,7 @@ public final class MediaViewerFragment extends Fragment {
         pagerAdapter = null;
         if (binding != null) {
             binding.mediaPager.unregisterOnPageChangeCallback(pageChangeCallback);
+            binding.mediaPager.setAdapter(null);
         }
         binding = null;
         super.onDestroyView();
