@@ -126,8 +126,36 @@ const AUDIT_URL_PARAMS = {
   from: dateTimeLocalParam(),
   to: dateTimeLocalParam(),
   page: pageParam(),
-  cursor: textParam('', 256),
+  cursor: textParam('', 128),
 };
+
+const AUDIT_CURSOR_MAX = 128;
+const MAX_LONG_DIGITS = '9223372036854775807';
+
+/**
+ * Client-side mirror of the server's canonical audit cursor (unpadded
+ * base64url of "v1:<positive long id>", at most 128 characters). Rejecting a
+ * malformed deep link here starts from the first page instead of sending a
+ * request the server answers with 400 on every retry.
+ */
+export function isValidAuditCursor(raw: string): boolean {
+  if (!raw || raw.length > AUDIT_CURSOR_MAX || !/^[A-Za-z0-9_-]+$/.test(raw)) return false;
+  if (raw.length % 4 === 1) return false;
+  try {
+    const padded = raw.replace(/-/g, '+').replace(/_/g, '/')
+      + '='.repeat((4 - (raw.length % 4)) % 4);
+    const decoded = atob(padded);
+    const canonical = btoa(decoded).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    if (canonical !== raw) return false;
+    const match = /^v1:([1-9][0-9]{0,18})$/.exec(decoded);
+    if (!match) return false;
+    const digits = match[1];
+    return digits.length < MAX_LONG_DIGITS.length
+      || (digits.length === MAX_LONG_DIGITS.length && digits <= MAX_LONG_DIGITS);
+  } catch {
+    return false;
+  }
+}
 
 function normalizeAuditPage(value: unknown): AuditPageResult {
   const page = expectPage<AuditEntry>(value, 'audit events') as AuditPageResult;
@@ -150,6 +178,10 @@ export default function AuditPage() {
   const canMutateViews = me ? canOperate(me.role) : true;
   const formatError = useApiErrorMessage();
   const [url, updateUrl] = useUrlState(AUDIT_URL_PARAMS);
+  const rawCursor = url.cursor;
+  const cursorInvalid = rawCursor !== '' && !isValidAuditCursor(rawCursor);
+  const cursor = cursorInvalid ? '' : rawCursor;
+  const [cursorResetNotice, setCursorResetNotice] = useState(false);
   const tab: 'audit' | 'history' = canUseHistory ? url.tab : 'audit';
   const setTab = useCallback(
     (next: 'audit' | 'history') => updateUrl({ tab: next === 'audit' ? '' : next }),
@@ -220,11 +252,20 @@ export default function AuditPage() {
 
   useEffect(() => {
     setCursorStack((prev) => {
-      if (!url.cursor) return prev.length === 1 && prev[0] === '' ? prev : [''];
-      if (prev.includes(url.cursor)) return prev;
-      return ['', url.cursor];
+      if (!cursor) return prev.length === 1 && prev[0] === '' ? prev : [''];
+      if (prev.includes(cursor)) return prev;
+      return ['', cursor];
     });
-  }, [url.cursor]);
+  }, [cursor]);
+
+  // A malformed/oversized ?cursor= deep link is dropped instead of retrying a
+  // request the server rejects; the operator sees why they are back on page 1.
+  useEffect(() => {
+    if (!cursorInvalid) return;
+    setCursorResetNotice(true);
+    setCursorStack(['']);
+    updateUrl({ cursor: '', page: '0' }, { replace: true });
+  }, [cursorInvalid, updateUrl]);
 
   const [data, setData] = useState<AuditPageResult | null>(null);
   const [dataParams, setDataParams] = useState<string | null>(null);
@@ -274,8 +315,8 @@ export default function AuditPage() {
 
   const params = useMemo(() => {
     const q = new URLSearchParams(filterParams);
-    if (url.cursor) {
-      q.set('cursor', url.cursor);
+    if (cursor) {
+      q.set('cursor', cursor);
       q.set('size', String(PAGE_SIZE));
     } else {
       q.set('page', String(effectivePage));
@@ -283,7 +324,7 @@ export default function AuditPage() {
     }
     q.set('purpose', effectivePurpose);
     return q.toString();
-  }, [filterParams, effectivePage, url.cursor, effectivePurpose]);
+  }, [filterParams, effectivePage, cursor, effectivePurpose]);
 
   // Export must follow what is currently visible in the filter controls, not
   // the 300 ms-debounced values used by the list request: an operator who
@@ -361,7 +402,7 @@ export default function AuditPage() {
           setData(res);
           setDataParams(params);
           setLoadError(null);
-          if (!url.cursor && res.items.length === 0 && requestedPage > 0) {
+          if (!cursor && res.items.length === 0 && requestedPage > 0) {
             updateUrl(
               { page: String(Math.max(0, Math.ceil(res.total / PAGE_SIZE) - 1)) },
               { replace: true },
@@ -373,7 +414,7 @@ export default function AuditPage() {
         }
       },
     );
-  }, [actorInvalid, dateRangeInvalid, params, effectivePage, latest, updateUrl, url.cursor]);
+  }, [actorInvalid, dateRangeInvalid, params, effectivePage, latest, updateUrl, cursor]);
 
   useEffect(() => {
     load();
@@ -382,18 +423,23 @@ export default function AuditPage() {
   const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
   const staleData = Boolean(data && dataParams !== params);
   const historySeed = UUID_RE.test(target.trim()) ? target.trim() : undefined;
-  const cursorIndex = cursorStack.indexOf(url.cursor);
-  const canPrev = url.cursor ? cursorIndex > 0 : effectivePage > 0;
+  const resetCursorPage = () => {
+    setCursorStack(['']);
+    updateUrl({ cursor: '', page: '0' }, { replace: true });
+  };
+
+  const cursorIndex = cursorStack.indexOf(cursor);
+  const canPrev = cursor ? cursorIndex > 0 : effectivePage > 0;
   const canNext = Boolean(
-    data && (data.nextCursor || (!url.cursor && data.hasMore && effectivePage < totalPages - 1)),
+    data && (data.nextCursor || (!cursor && data.hasMore && effectivePage < totalPages - 1)),
   );
   const showNav = Boolean(
-    data && (url.cursor || data.nextCursor || data.hasMore || effectivePage > 0 || totalPages > 1),
+    data && (cursor || data.nextCursor || data.hasMore || effectivePage > 0 || totalPages > 1),
   );
 
   const goPrev = () => {
-    if (url.cursor) {
-      const idx = cursorStack.indexOf(url.cursor);
+    if (cursor) {
+      const idx = cursorStack.indexOf(cursor);
       if (idx > 0) {
         const prevCursor = cursorStack[idx - 1];
         setCursorStack(cursorStack.slice(0, idx));
@@ -415,7 +461,7 @@ export default function AuditPage() {
       updateUrl({ cursor: nextCursor, page: '0' });
       return;
     }
-    if (!url.cursor && data.hasMore && effectivePage < totalPages - 1) {
+    if (!cursor && data.hasMore && effectivePage < totalPages - 1) {
       setPage(effectivePage + 1);
     }
   };
@@ -517,6 +563,18 @@ export default function AuditPage() {
         </div>
       )}
       <div role="tabpanel" id="audit-panel-audit" aria-labelledby="audit-tab-audit" hidden={tab !== 'audit'}>
+        {cursorResetNotice && (
+          <div className="deep-link-banner" role="status">
+            <span>{t('audit.cursor.invalid')}</span>
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={() => setCursorResetNotice(false)}
+            >
+              {t('common.close')}
+            </button>
+          </div>
+        )}
         <div className="filters">
           <label className="filter-field">
             <span>{t('audit.filter.purpose')}</span>
@@ -698,7 +756,16 @@ export default function AuditPage() {
             </button>
           </div>
         ) : failed && (!data || staleData) ? (
-          <ErrorBlock onRetry={load} error={loadError} retrying={refreshing} />
+          <>
+            <ErrorBlock onRetry={load} error={loadError} retrying={refreshing} />
+            {cursor && (
+              <div className="action-row" style={{ justifyContent: 'center' }}>
+                <button type="button" className="btn ghost" onClick={resetCursorPage}>
+                  {t('audit.cursor.reset')}
+                </button>
+              </div>
+            )}
+          </>
         ) : !data ? (
           <Loading />
         ) : (
@@ -714,6 +781,14 @@ export default function AuditPage() {
                 >
                   {t('common.retry')}
                 </button>
+                {cursor && (
+                  <>
+                    {' '}
+                    <button type="button" className="btn ghost sm" onClick={resetCursorPage}>
+                      {t('audit.cursor.reset')}
+                    </button>
+                  </>
+                )}
               </div>
             )}
             {data.items.length === 0 ? (
@@ -840,7 +915,7 @@ export default function AuditPage() {
                       {t('common.page.prev')}
                     </button>
                     <span>
-                      {url.cursor
+                      {cursor
                         ? t('audit.page.cursor', { n: Math.max(1, cursorIndex + 1) })
                         : `${effectivePage + 1} / ${totalPages}`}
                     </span>

@@ -176,11 +176,11 @@ describe('AuditPage compliance UI', () => {
       if (path === '/api/v1/admin/audit?page=0&size=25&purpose=routine_review') {
         return Promise.resolve({
           ...pageOf([entry({ id: 1 })], { total: 60, hasMore: true }),
-          nextCursor: 'cur-2',
+          nextCursor: 'djE6MTA',
           nextAfterId: 10,
         });
       }
-      if (path === '/api/v1/admin/audit?cursor=cur-2&size=25&purpose=routine_review') {
+      if (path === '/api/v1/admin/audit?cursor=djE6MTA&size=25&purpose=routine_review') {
         cursorCalls += 1;
         return Promise.resolve({
           ...pageOf([entry({ id: 2, action: 'ALERT_UPDATE' })], { total: 60, hasMore: false }),
@@ -203,11 +203,53 @@ describe('AuditPage compliance UI', () => {
     await waitFor(() => expect(cursorCalls).toBe(1));
     expect(await screen.findByRole('cell', { name: 'ALERT_UPDATE' })).toBeInTheDocument();
     expect(screen.getByText('Cursor page 2')).toBeInTheDocument();
-    expect(currentLocation()).toBe('/audit?cursor=cur-2');
+    expect(currentLocation()).toBe('/audit?cursor=djE6MTA');
 
     await user.click(screen.getByRole('button', { name: 'Previous' }));
     await waitFor(() => expect(screen.getByRole('cell', { name: 'USER_SUSPEND' })).toBeInTheDocument());
     expect(screen.getByText('1 / 3')).toBeInTheDocument();
+    expect(currentLocation()).toBe('/audit');
+  });
+
+  it('drops a malformed or oversized cursor deep link and starts from the first page', async () => {
+    const user = userEvent.setup();
+    baseStub(() => undefined);
+    renderAudit('/audit?cursor=not-a-cursor');
+    expect(await screen.findByRole('cell', { name: 'USER_SUSPEND' })).toBeInTheDocument();
+    expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/audit?page=0&size=25&purpose=routine_review');
+    expect(apiMock.mock.calls.some(([p]) => String(p).includes('cursor='))).toBe(false);
+    expect(currentLocation()).toBe('/audit');
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'That page link was invalid, so the audit log started from the first page.',
+    );
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByText(/That page link was invalid/)).toBeNull();
+  });
+
+  it('rejects an oversized cursor deep link instead of sending it to the server', async () => {
+    baseStub(() => undefined);
+    renderAudit(`/audit?cursor=${'A'.repeat(180)}`);
+    expect(await screen.findByRole('cell', { name: 'USER_SUSPEND' })).toBeInTheDocument();
+    expect(apiMock.mock.calls.some(([p]) => String(p).includes('cursor='))).toBe(false);
+    expect(currentLocation()).toBe('/audit');
+  });
+
+  it('offers a first-page reset when the server rejects a cursor page', async () => {
+    const user = userEvent.setup();
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') return Promise.resolve(adminMe);
+      if (path.startsWith('/api/v1/admin/audit?cursor=')) {
+        return Promise.reject(new ApiException(400, 'VALIDATION_FAILED', 'Invalid cursor'));
+      }
+      if (path.startsWith('/api/v1/admin/audit?')) return Promise.resolve(pageOf([entry()]));
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
+    });
+    renderAudit('/audit?cursor=djE6NDI');
+    expect(await screen.findByText('Something went wrong')).toBeInTheDocument();
+    const reset = screen.getByRole('button', { name: 'Start from first page' });
+    await user.click(reset);
+    expect(await screen.findByRole('cell', { name: 'USER_SUSPEND' })).toBeInTheDocument();
+    expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/audit?page=0&size=25&purpose=routine_review');
     expect(currentLocation()).toBe('/audit');
   });
 
@@ -665,6 +707,59 @@ describe('AuditPage compliance UI', () => {
       'NexaChat could not complete the request. Try again in a moment.',
     );
     expect(within(chainSection).queryByText('Chain valid')).toBeNull();
+  });
+
+  it('syncs the chain verification purpose with the page purpose until manually edited', async () => {
+    const user = userEvent.setup();
+    const chainCalls: string[] = [];
+    baseStub((path) => {
+      if (path === '/api/v1/admin/audit/governance') {
+        return Promise.resolve({
+          retentionDays: 365,
+          archiveEnabled: true,
+          archiveAfterDays: 30,
+          revision: 2,
+          updatedBy: null,
+          updatedAt: null,
+        });
+      }
+      if (path === '/api/v1/admin/audit/archive/batches?limit=25') return Promise.resolve([]);
+      if (path.startsWith('/api/v1/admin/audit/chain/verify?')) {
+        chainCalls.push(path);
+        return Promise.resolve({
+          valid: true,
+          checked: 10,
+          fromId: null,
+          toId: null,
+          breakId: null,
+          reason: null,
+        });
+      }
+      return undefined;
+    });
+    renderAudit();
+    await screen.findByText('u-admin');
+    const pagePurpose = screen.getByLabelText('Purpose');
+    await user.click(screen.getByText('Governance & archive'));
+    const chainSection = (await screen.findByRole('heading', { name: 'Chain verification' }))
+      .closest('.audit-gov-section') as HTMLElement;
+    const chainPurpose = within(chainSection).getByLabelText('Verification purpose');
+    expect(chainPurpose).toHaveValue('routine_review');
+
+    await user.clear(pagePurpose);
+    await user.type(pagePurpose, 'incident_42');
+    await waitFor(() => expect(chainPurpose).toHaveValue('incident_42'));
+    await user.click(within(chainSection).getByRole('button', { name: 'Verify chain' }));
+    await waitFor(() => expect(chainCalls).toHaveLength(1));
+    expect(chainCalls[0]).toBe('/api/v1/admin/audit/chain/verify?purpose=incident_42');
+
+    // A purpose typed for the chain check is kept when the page filter moves.
+    await user.clear(chainPurpose);
+    await user.type(chainPurpose, 'case_7');
+    await user.clear(pagePurpose);
+    await user.type(pagePurpose, 'quarterly_review');
+    await waitFor(() => expect(currentLocation()).toBe('/audit?purpose=quarterly_review'));
+    expect(chainPurpose).toHaveValue('case_7');
   });
 
   it('previews an archive with a reason even when the unused max-rows field is invalid', async () => {

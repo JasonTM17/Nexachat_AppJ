@@ -121,6 +121,60 @@ describe('api', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
+  it('rotates an access JWT whose exp already passed on 401 without ending the session', async () => {
+    const b64url = (value: string) =>
+      btoa(value).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const jwt = (exp: number) =>
+      `${b64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }))}.${b64url(JSON.stringify({ sub: 'admin-1', exp }))}.sig`;
+    const expiredAccess = jwt(Math.floor(Date.now() / 1000) - 60);
+    const refreshedAccess = jwt(Math.floor(Date.now() / 1000) + 900);
+    tokenStore.set(expiredAccess, 'good-refresh');
+    const expired = vi.fn();
+    window.addEventListener('admin:session-expired', expired);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(401, { error: { code: 'TOKEN_EXPIRED' } }))
+      .mockResolvedValueOnce(
+        jsonResponse(200, { accessToken: refreshedAccess, refreshToken: 'new-ref' }),
+      )
+      .mockResolvedValueOnce(jsonResponse(200, { userId: 'admin-1', role: 'ADMIN' }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      await expect(api('/api/v1/admin/me')).resolves.toEqual({ userId: 'admin-1', role: 'ADMIN' });
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(tokenStore.access).toBe(refreshedAccess);
+      expect(tokenStore.refresh).toBe('new-ref');
+      expect(expired).not.toHaveBeenCalled();
+      expect(sessionStorage.getItem(SESSION_EXPIRED_KEY)).toBeNull();
+    } finally {
+      window.removeEventListener('admin:session-expired', expired);
+    }
+  });
+
+  it('ends a session with an expired access JWT cleanly when the refresh token is rejected', async () => {
+    tokenStore.set('expired-access', 'revoked-refresh');
+    const events: string[] = [];
+    const onExpired = () => events.push('expired');
+    window.addEventListener('admin:session-expired', onExpired);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(401, { error: { code: 'TOKEN_EXPIRED' } }))
+      .mockResolvedValueOnce(jsonResponse(401, { error: { code: 'INVALID_REFRESH' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const err = await api('/api/v1/admin/me').catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ApiException);
+      // One refresh attempt and no retry loop once the refresh is refused.
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(tokenStore.access).toBeNull();
+      expect(tokenStore.refresh).toBeNull();
+      expect(sessionStorage.getItem(SESSION_EXPIRED_KEY)).toBe('1');
+      expect(events).toEqual(['expired']);
+    } finally {
+      window.removeEventListener('admin:session-expired', onExpired);
+    }
+  });
+
   it('discards refresh credentials received after signing out', async () => {
     tokenStore.set('session-a', 'refresh-a');
     const parsing = deferred<void>();

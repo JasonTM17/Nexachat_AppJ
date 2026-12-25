@@ -248,6 +248,10 @@ export default function OpsPage() {
 
   const hasDataRef = useRef(false);
   const statusSeq = useRef(0);
+  const pipelineRef = useRef<OpsAlertPipelineSettings | null>(null);
+  const expectationRef = useRef<OpsReleaseExpectation | null>(null);
+  const pipeConflictBaseline = useRef<OpsAlertPipelineSettings | null>(null);
+  const expConflictBaseline = useRef<OpsReleaseExpectation | null>(null);
 
   const syncPipelineForm = (settings: OpsAlertPipelineSettings) => {
     setPipeEnabled(Boolean(settings.enabled));
@@ -285,14 +289,30 @@ export default function OpsPage() {
     );
   }, [latest]);
 
+  // Conflict reloads must never throw away input the admin is still editing.
+  // Per field: whenever the local value differs from the pre-mutation
+  // baseline it carries admin intent and is kept; untouched fields adopt the
+  // authoritative server value so the console never drifts stale. Same rule
+  // as the revisioned E2EE and Social editors.
   const loadPipeline = useCallback(() => {
+    const before = pipeConflictBaseline.current || pipelineRef.current;
     latestPipeline(
       api<unknown>('/api/v1/admin/ops/alert-pipeline')
         .then((res) => expectRecord<OpsAlertPipelineSettings>(res, 'alert pipeline')),
       (res, err) => {
         if (res) {
           setPipeline(res);
-          syncPipelineForm(res);
+          pipelineRef.current = res;
+          if (!before) {
+            syncPipelineForm(res);
+          } else {
+            setPipeEnabled((cur) => (cur === Boolean(before.enabled) ? Boolean(res.enabled) : cur));
+            setPipeDryRun((cur) => (cur === Boolean(before.dryRun) ? Boolean(res.dryRun) : cur));
+            setPipeReferenceOnly((cur) => (
+              cur === Boolean(before.referenceOnly) ? Boolean(res.referenceOnly) : cur
+            ));
+          }
+          pipeConflictBaseline.current = null;
           setPipelineError(null);
         } else {
           setPipelineError(err);
@@ -302,13 +322,25 @@ export default function OpsPage() {
   }, [latestPipeline]);
 
   const loadExpectation = useCallback(() => {
+    const before = expConflictBaseline.current || expectationRef.current;
     latestExpectation(
       api<unknown>('/api/v1/admin/ops/release-expectation')
         .then((res) => expectRecord<OpsReleaseExpectation>(res, 'release expectation')),
       (res, err) => {
         if (res) {
           setExpectation(res);
-          syncExpectationForm(res);
+          expectationRef.current = res;
+          if (!before) {
+            syncExpectationForm(res);
+          } else {
+            const beforeSha = before.sha ?? '';
+            const beforeVersion = before.version ?? '';
+            const beforeTag = before.tag ?? '';
+            setExpSha((cur) => (cur === beforeSha ? (res.sha ?? '') : cur));
+            setExpVersion((cur) => (cur === beforeVersion ? (res.version ?? '') : cur));
+            setExpTag((cur) => (cur === beforeTag ? (res.tag ?? '') : cur));
+          }
+          expConflictBaseline.current = null;
           setExpectationError(null);
         } else {
           setExpectationError(err);
@@ -352,6 +384,8 @@ export default function OpsPage() {
       });
       const updated = expectRecord<OpsAlertPipelineSettings>(res, 'alert pipeline');
       setPipeline(updated);
+      pipelineRef.current = updated;
+      pipeConflictBaseline.current = null;
       syncPipelineForm(updated);
       setPipeReason('');
       setPipeNotice(t('ops.saved'));
@@ -359,6 +393,10 @@ export default function OpsPage() {
       loadStatus();
     } catch (err) {
       if (isConflict(err)) {
+        // Keep the operator's edits via the per-field merge and drop the reason
+        // so a retry cannot submit someone else's values under a stale reason.
+        pipeConflictBaseline.current = pipeline;
+        setPipeReason('');
         setPipeSaveError(t('ops.error.conflict'));
         loadPipeline();
         loadStatus();
@@ -409,6 +447,8 @@ export default function OpsPage() {
       });
       const updated = expectRecord<OpsReleaseExpectation>(res, 'release expectation');
       setExpectation(updated);
+      expectationRef.current = updated;
+      expConflictBaseline.current = null;
       syncExpectationForm(updated);
       setExpReason('');
       setExpNotice(t('ops.saved'));
@@ -416,6 +456,8 @@ export default function OpsPage() {
       loadStatus();
     } catch (err) {
       if (isConflict(err)) {
+        expConflictBaseline.current = expectation;
+        setExpReason('');
         setExpSaveError(t('ops.error.conflict'));
         loadExpectation();
         loadStatus();
@@ -439,6 +481,8 @@ export default function OpsPage() {
       });
       const updated = expectRecord<OpsAlertPipelineSettings>(res, 'alert pipeline');
       setPipeline(updated);
+      pipelineRef.current = updated;
+      pipeConflictBaseline.current = null;
       syncPipelineForm(updated);
       setPipeReason('');
       setPipeResetOpen(false);
@@ -448,6 +492,8 @@ export default function OpsPage() {
     } catch (err) {
       setPipeResetOpen(false);
       if (isConflict(err)) {
+        pipeConflictBaseline.current = pipeline;
+        setPipeReason('');
         setPipeSaveError(t('ops.error.conflict'));
         loadPipeline();
         loadStatus();
@@ -471,6 +517,8 @@ export default function OpsPage() {
       });
       const updated = expectRecord<OpsReleaseExpectation>(res, 'release expectation');
       setExpectation(updated);
+      expectationRef.current = updated;
+      expConflictBaseline.current = null;
       syncExpectationForm(updated);
       setExpReason('');
       setExpResetOpen(false);
@@ -480,6 +528,8 @@ export default function OpsPage() {
     } catch (err) {
       setExpResetOpen(false);
       if (isConflict(err)) {
+        expConflictBaseline.current = expectation;
+        setExpReason('');
         setExpSaveError(t('ops.error.conflict'));
         loadExpectation();
         loadStatus();

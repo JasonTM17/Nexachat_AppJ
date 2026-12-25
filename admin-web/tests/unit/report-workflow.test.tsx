@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import ReportsPage from '../../src/pages/ReportsPage';
@@ -192,6 +192,36 @@ describe('ReportsPage workflow', () => {
     expect(screen.getByLabelText('SLA hours')).toHaveValue(12);
   });
 
+  it('keeps an invalid Reports SLA draft explicit and reverts it on blur without a silent stale filter', async () => {
+    apiMock.mockImplementation((path: string) => {
+      const me = meRoute(adminMe)(path);
+      if (me) return me;
+      if (path === '/api/v1/admin/reports/assignees') return Promise.resolve([]);
+      if (path.startsWith('/api/v1/admin/reports?')) {
+        return Promise.resolve(safetyPage([safetyReport()], { summary: summary({ slaHours: 24 }) }));
+      }
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
+    });
+    renderWith(<ReportsPage />, '/reports?overdue=true&slaHours=24');
+    await screen.findAllByText(/Nam/);
+    const sla = screen.getByLabelText('SLA hours');
+    expect(sla).toHaveValue(24);
+    const listCalls = apiMock.mock.calls.filter(([p]) => String(p).startsWith('/api/v1/admin/reports?')).length;
+
+    fireEvent.change(sla, { target: { value: '1000' } });
+    expect(sla).toHaveValue(1000);
+    expect(sla).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText('Still filtering by 24h until this is valid.')).toBeInTheDocument();
+    expect(currentLocation()).toBe('/reports?overdue=true&slaHours=24');
+    expect(apiMock.mock.calls.filter(([p]) => String(p).startsWith('/api/v1/admin/reports?')).length)
+      .toBe(listCalls);
+
+    fireEvent.blur(sla);
+    expect(sla).toHaveValue(24);
+    expect(screen.queryByText(/Still filtering/)).toBeNull();
+    expect(currentLocation()).toBe('/reports?overdue=true&slaHours=24');
+  });
+
   it('sends revision guards on resolve and refetches while preserving filters on 409 conflict', async () => {
     const user = userEvent.setup();
     let resolveCalls = 0;
@@ -370,7 +400,8 @@ describe('ReportsPage workflow', () => {
     const result = await screen.findByRole('region', { name: 'Bulk action results' });
     expect(within(result).getByText('1 succeeded, 1 failed')).toBeInTheDocument();
     expect(within(result).getByText(/Report is already resolved/)).toBeInTheDocument();
-    expect(within(result).getByText(/REPORT_RESOLUTION_CONFLICT/)).toBeInTheDocument();
+    expect(within(result).getByText(/Already resolved or changed/)).toBeInTheDocument();
+    expect(within(result).queryByText(/REPORT_RESOLUTION_CONFLICT/)).toBeNull();
     await waitFor(() => expect(screen.queryByText('2 selected')).toBeNull());
     await waitFor(() => expect(screen.queryByText(/Nam/)).toBeNull());
 
@@ -425,6 +456,51 @@ describe('ReportsPage workflow', () => {
         body: { reportIds: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'], release: true },
       }),
     );
+  });
+
+  it('localizes bulk report conflict codes and never prints unknown server codes raw', async () => {
+    const user = userEvent.setup();
+    const r1 = safetyReport({ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' });
+    const r2 = safetyReport({ id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', targetUserName: 'Lan' });
+    apiMock.mockImplementation((path: string, opts?: { method?: string }) => {
+      const me = meRoute(adminMe)(path);
+      if (me) return me;
+      if (path === '/api/v1/admin/reports/assignees') return Promise.resolve([mod2]);
+      if (path.startsWith('/api/v1/admin/reports?')) return Promise.resolve(safetyPage([r1, r2]));
+      if (path === '/api/v1/admin/reports/bulk/assign' && opts?.method === 'POST') {
+        return Promise.resolve({
+          succeeded: 0,
+          failed: 2,
+          results: [
+            {
+              reportId: r1.id,
+              success: false,
+              outcome: 'CONFLICT',
+              errorCode: 'REPORT_ASSIGNMENT_CONFLICT',
+              message: 'Assignment changed',
+            },
+            {
+              reportId: r2.id,
+              success: false,
+              outcome: 'CONFLICT',
+              errorCode: 'FUTURE_SERVER_CODE',
+              message: 'Try again',
+            },
+          ],
+        });
+      }
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
+    });
+    renderWith(<ReportsPage />, '/reports');
+    await screen.findAllByText(/Nam/);
+    await user.click(screen.getByRole('checkbox', { name: 'Select all' }));
+    await user.click(screen.getByRole('button', { name: 'Claim selected' }));
+    const result = await screen.findByRole('region', { name: 'Bulk action results' });
+    expect(within(result).getByText(/Assignment changed elsewhere/)).toBeInTheDocument();
+    expect(within(result).queryByText(/REPORT_ASSIGNMENT_CONFLICT/)).toBeNull();
+    // Unknown server codes fall back to the localized outcome label.
+    expect(within(result).getAllByText(/Already updated/).length).toBeGreaterThanOrEqual(2);
+    expect(within(result).queryByText(/FUTURE_SERVER_CODE/)).toBeNull();
   });
 
   it('hides evidence from moderators and only fetches evidence on explicit admin request', async () => {
@@ -571,6 +647,9 @@ describe('FeedPage workflow', () => {
     await user.click(screen.getByRole('button', { name: 'Case' }));
     expect(await screen.findByText('Case timeline')).toBeInTheDocument();
     expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/feed/reports/eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee/timeline');
+    // Timeline event kinds are localized instead of printing the raw enum.
+    expect(await screen.findByText('Event: Resolved')).toBeInTheDocument();
+    expect(screen.queryByText(/Event: RESOLVED/)).toBeNull();
     await user.type(screen.getByLabelText('Add a note'), 'feed follow up');
     await user.click(screen.getByRole('button', { name: 'Add note' }));
     await waitFor(() =>
@@ -579,6 +658,35 @@ describe('FeedPage workflow', () => {
         body: { body: 'feed follow up' },
       }),
     );
+  });
+
+  it('keeps an invalid Feed SLA draft explicit and reverts it on blur without a silent stale filter', async () => {
+    apiMock.mockImplementation((path: string) => {
+      const me = meRoute(adminMe)(path);
+      if (me) return me;
+      if (path === '/api/v1/admin/feed/assignees') return Promise.resolve([]);
+      if (path.startsWith('/api/v1/admin/feed/reports?')) {
+        return Promise.resolve(feedPage([feedReport()], { summary: summary({ slaHours: 24 }) }));
+      }
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
+    });
+    renderWith(<FeedPage />, '/feed?content=POST&slaHours=24');
+    await screen.findAllByText('An');
+    const sla = screen.getByLabelText('SLA hours');
+    expect(sla).toHaveValue(24);
+    const listCalls = apiMock.mock.calls.filter(([p]) => String(p).startsWith('/api/v1/admin/feed/reports?')).length;
+
+    fireEvent.change(sla, { target: { value: '0' } });
+    expect(sla).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText('Still filtering by 24h until this is valid.')).toBeInTheDocument();
+    expect(currentLocation()).toBe('/feed?content=POST&slaHours=24');
+    expect(apiMock.mock.calls.filter(([p]) => String(p).startsWith('/api/v1/admin/feed/reports?')).length)
+      .toBe(listCalls);
+
+    fireEvent.blur(sla);
+    expect(sla).toHaveValue(24);
+    expect(screen.queryByText(/Still filtering/)).toBeNull();
+    expect(currentLocation()).toBe('/feed?content=POST&slaHours=24');
   });
 
   it('reports a feed resolution conflict and refreshes the queue', async () => {

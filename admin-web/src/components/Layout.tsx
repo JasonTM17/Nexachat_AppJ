@@ -10,11 +10,13 @@ import { AdminBrand } from './AdminBrand';
 import { RouteErrorBoundary } from './ErrorBoundary';
 import { SessionCountdown } from './SessionCountdown';
 import { CommandPalette } from './CommandPalette';
+import { useConfirmDiscard } from './UnsavedChangesGuard';
 import { Loading } from './ui';
 
 export default function Layout() {
   const { t } = useI18n();
   const { signOut, me, isAdmin } = useSession();
+  const confirmDiscard = useConfirmDiscard();
   const navigate = useNavigate();
   const location = useLocation();
   const navRef = useRef<HTMLElement>(null);
@@ -48,6 +50,8 @@ export default function Layout() {
 
   const handleSignOut = async () => {
     if (signingOut) return;
+    // Manual sign-out unmounts every editor; warn before discarding drafts.
+    if (!(await confirmDiscard())) return;
     setSigningOut(true);
     try {
       // Wait for the server revocation attempt before leaving the shell so a

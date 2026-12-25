@@ -276,6 +276,28 @@ export default function BotsPage() {
     [url.q, url.kind, url.status, url.delivery, page],
   );
 
+  const loadDetail = useCallback((botId: string, options: { background?: boolean } = {}) => {
+    const seq = ++detailSeq.current;
+    if (!options.background) setDetailLoading(true);
+    setDetailError(null);
+    api<unknown>(adminBotDetailPath(botId))
+      .then(normalizeDetail)
+      .then((res) => {
+        if (seq !== detailSeq.current || selectedBotIdRef.current !== botId) return;
+        setDetail(res);
+      })
+      .catch((err) => {
+        if (seq !== detailSeq.current || selectedBotIdRef.current !== botId) return;
+        // A background poll keeps the last good detail visible (with the inline
+        // retry notice) instead of replacing the open drawer with an error state.
+        if (!options.background) setDetail(null);
+        setDetailError(err ?? true);
+      })
+      .finally(() => {
+        if (seq === detailSeq.current) setDetailLoading(false);
+      });
+  }, []);
+
   const load = useCallback(() => {
     if (!isAdmin) return;
     setFailed(false);
@@ -294,6 +316,10 @@ export default function BotsPage() {
           if (page > totalPages - 1) {
             updateUrl({ page: String(totalPages - 1) }, { replace: true });
           }
+          // The 30s poll (and manual Refresh) also refreshes the open drawer so
+          // status, credential badges, and action buttons never go stale.
+          const selectedId = selectedBotIdRef.current;
+          if (selectedId) loadDetail(selectedId, { background: true });
         } else {
           setLoadError(err ?? true);
           // Same rule as the sibling queues: only a failed refresh of the
@@ -307,32 +333,12 @@ export default function BotsPage() {
         }
       },
     );
-  }, [isAdmin, query, latest, page, updateUrl]);
+  }, [isAdmin, query, latest, page, updateUrl, loadDetail]);
 
   useEffect(() => {
     if (!sessionLoading && isAdmin) load();
   }, [sessionLoading, isAdmin, load]);
   useVisiblePolling(load, POLL_MS);
-
-  const loadDetail = useCallback((botId: string) => {
-    const seq = ++detailSeq.current;
-    setDetailLoading(true);
-    setDetailError(null);
-    api<unknown>(adminBotDetailPath(botId))
-      .then(normalizeDetail)
-      .then((res) => {
-        if (seq !== detailSeq.current || selectedBotIdRef.current !== botId) return;
-        setDetail(res);
-      })
-      .catch((err) => {
-        if (seq !== detailSeq.current || selectedBotIdRef.current !== botId) return;
-        setDetail(null);
-        setDetailError(err ?? true);
-      })
-      .finally(() => {
-        if (seq === detailSeq.current) setDetailLoading(false);
-      });
-  }, []);
 
   useEffect(() => {
     if (sessionLoading || !isAdmin) return;

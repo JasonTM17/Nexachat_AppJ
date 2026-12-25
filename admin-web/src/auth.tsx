@@ -25,7 +25,7 @@ import {
   broadcastSessionRefresh,
   subscribeSessionEnd,
 } from './lib/sessionSync';
-import { resolveSessionExpiresAt } from './lib/jwt';
+import { safeStorageRemove, safeStorageSet } from './lib/storage';
 import {
   PROFILE_REFRESH_INTERVAL_MS,
   isStaffRole,
@@ -115,7 +115,6 @@ export function SessionProvider({
   const lastProfileCheckRef = useRef(0);
   const profileInFlightRef = useRef(false);
   const idleFiredRef = useRef(false);
-  const expiryFiredRef = useRef(false);
   const idleWarningOpenRef = useRef(false);
 
   const activeUserId = me?.userId ?? null;
@@ -129,13 +128,13 @@ export function SessionProvider({
     (notice: 'expired' | 'none' | 'idle', broadcast: 'expired' | 'signout' | null) => {
       tokenStore.clear();
       if (notice === 'expired') {
-        sessionStorage.setItem(SESSION_EXPIRED_KEY, '1');
-        sessionStorage.removeItem(IDLE_SIGNED_OUT_KEY);
+        safeStorageSet('session', SESSION_EXPIRED_KEY, '1');
+        safeStorageRemove('session', IDLE_SIGNED_OUT_KEY);
       } else if (notice === 'idle') {
-        sessionStorage.setItem(IDLE_SIGNED_OUT_KEY, '1');
-        sessionStorage.removeItem(SESSION_EXPIRED_KEY);
+        safeStorageSet('session', IDLE_SIGNED_OUT_KEY, '1');
+        safeStorageRemove('session', SESSION_EXPIRED_KEY);
       } else {
-        sessionStorage.removeItem(SESSION_EXPIRED_KEY);
+        safeStorageRemove('session', SESSION_EXPIRED_KEY);
       }
       if (broadcast) broadcastSessionEnd(broadcast);
       setBootError(null);
@@ -173,7 +172,7 @@ export function SessionProvider({
         if (cancelled || generation !== tokenStore.generation) return;
         if (err instanceof ApiException && (err.status === 401 || err.status === 403)) {
           tokenStore.clear();
-          sessionStorage.setItem(SESSION_EXPIRED_KEY, '1');
+          safeStorageSet('session', SESSION_EXPIRED_KEY, '1');
           broadcastSessionEnd('expired');
           setMe(null);
         } else {
@@ -300,8 +299,8 @@ export function SessionProvider({
       setLoading(false);
       setMe(null);
       if (event.type === 'signout') {
-        sessionStorage.removeItem(SESSION_EXPIRED_KEY);
-        sessionStorage.removeItem(IDLE_SIGNED_OUT_KEY);
+        safeStorageRemove('session', SESSION_EXPIRED_KEY);
+        safeStorageRemove('session', IDLE_SIGNED_OUT_KEY);
         if (refreshToken) {
           // Revoke this tab's own lineage, but suppress the unconfirmed
           // warning: duplicate-tab logout is intentional and the other tab
@@ -309,8 +308,8 @@ export function SessionProvider({
           void revokeSession(refreshToken, accessToken).catch(() => false);
         }
       } else {
-        sessionStorage.setItem(SESSION_EXPIRED_KEY, '1');
-        sessionStorage.removeItem(IDLE_SIGNED_OUT_KEY);
+        safeStorageSet('session', SESSION_EXPIRED_KEY, '1');
+        safeStorageRemove('session', IDLE_SIGNED_OUT_KEY);
       }
     });
   }, [finishSession]);
@@ -320,7 +319,6 @@ export function SessionProvider({
   useEffect(() => {
     if (!activeUserId) return;
     idleFiredRef.current = false;
-    expiryFiredRef.current = false;
     lastActivityRef.current = Date.now();
     setNowMs(Date.now());
     const onActivity = () => {
@@ -351,8 +349,8 @@ export function SessionProvider({
     const refreshToken = tokenStore.refresh;
     const accessToken = tokenStore.access;
     tokenStore.clear();
-    sessionStorage.removeItem(SESSION_EXPIRED_KEY);
-    sessionStorage.setItem(IDLE_SIGNED_OUT_KEY, '1');
+    safeStorageRemove('session', SESSION_EXPIRED_KEY);
+    safeStorageSet('session', IDLE_SIGNED_OUT_KEY, '1');
     setBootError(null);
     setSignOutWarning(false);
     setLoading(false);
@@ -390,18 +388,10 @@ export function SessionProvider({
     setNowMs((prev) => Math.max(now, prev + 1));
   }, []);
 
-  // Session expiry countdown: access-token `exp` (refreshed by api.ts) or an
-  // explicit `/me` deadline. When it passes, sign out through the same
-  // clean expired-session flow (notice + cross-tab broadcast).
-  const expiresAt = activeUserId
-    ? resolveSessionExpiresAt(tokenStore.access, me?.expiresAt)
-    : null;
-  useEffect(() => {
-    if (!activeUserId || expiresAt === null) return;
-    if (nowMs < expiresAt || expiryFiredRef.current) return;
-    expiryFiredRef.current = true;
-    finishSession('expired', 'expired');
-  }, [activeUserId, expiresAt, nowMs, finishSession]);
+  // Access-token `exp` is a rotation point, not the end of the session: the
+  // API layer answers the next 401 by rotating the refresh token (api.ts),
+  // and only a terminal refresh refusal or server revocation ends the
+  // session. There is deliberately no timer-driven sign-out here.
 
   const signIn = useCallback(async (identifier: string, password: string) => {
     await apiLogin(identifier, password);
@@ -416,8 +406,7 @@ export function SessionProvider({
       lastActivityRef.current = Date.now();
       setNowMs(Date.now());
       idleFiredRef.current = false;
-      expiryFiredRef.current = false;
-      sessionStorage.removeItem(IDLE_SIGNED_OUT_KEY);
+      safeStorageRemove('session', IDLE_SIGNED_OUT_KEY);
       setBootError(null);
       setSignOutWarning(false);
       setMe(res);
@@ -447,8 +436,8 @@ export function SessionProvider({
     const generation = tokenStore.generation;
     // A deliberate sign-out must not leave a stale "session expired" or idle
     // notice behind for the next login screen.
-    sessionStorage.removeItem(SESSION_EXPIRED_KEY);
-    sessionStorage.removeItem(IDLE_SIGNED_OUT_KEY);
+    safeStorageRemove('session', SESSION_EXPIRED_KEY);
+    safeStorageRemove('session', IDLE_SIGNED_OUT_KEY);
     setBootError(null);
     setMe(null);
     setSignOutWarning(false);

@@ -6,12 +6,22 @@ import {
   type ReportFamily,
   type ReportTimeline,
 } from '../api';
-import { useI18n } from '../i18n';
+import { useI18n, type StringKey } from '../i18n';
 import { useLatestRequest } from '../lib/async';
 import { expectRecord, isRecord, malformedResponse } from '../lib/shape';
 import { ErrorBlock, fmtTime, useApiErrorMessage } from './ui';
 
 const MAX_NOTE = 2000;
+
+const CASE_EVENT_KIND_KEYS: Record<string, StringKey> = {
+  RESOLVED: 'case.event.RESOLVED',
+  NOTE: 'case.event.NOTE',
+};
+
+function eventKindLabel(kind: string, t: (key: StringKey) => string): string {
+  const key = CASE_EVENT_KIND_KEYS[kind];
+  return key ? t(key) : kind;
+}
 
 function normalizeTimeline(value: unknown): ReportTimeline {
   const raw = expectRecord<Record<string, unknown>>(value, 'report timeline');
@@ -147,7 +157,7 @@ export function ReportCasePanel({
               {timeline.events.map((event) => (
                 <li key={`event-${event.id}`} className="note">
                   <div className="case-entry-head">
-                    <strong>{t('case.event.kind')}: {event.kind}</strong>
+                    <strong>{t('case.event.kind')}: {eventKindLabel(event.kind, t)}</strong>
                     <span className="muted meta-copy">
                       {event.actorName || event.actorId} · {fmtTime(event.createdAt)}
                     </span>
