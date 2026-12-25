@@ -662,7 +662,21 @@ export default function UsersPage() {
                   {!item.success && (
                     <span className="muted">
                       {' '}
-                      {[item.code, item.message].filter(Boolean).join(' · ')}
+                      {(() => {
+                        const codeKey: Record<string, StringKey> = {
+                          NOT_FOUND: 'bulk.error.NOT_FOUND',
+                          USER_NOT_FOUND: 'bulk.error.USER_NOT_FOUND',
+                          VALIDATION_FAILED: 'bulk.error.VALIDATION_FAILED',
+                          CONFLICT: 'bulk.error.CONFLICT',
+                          FORBIDDEN: 'bulk.error.FORBIDDEN',
+                          NOT_ADMIN: 'bulk.error.NOT_ADMIN',
+                          LAST_ADMIN: 'bulk.error.LAST_ADMIN',
+                        };
+                        const label = item.code
+                          ? (codeKey[item.code] ? t(codeKey[item.code]) : item.code)
+                          : null;
+                        return [label, item.message].filter(Boolean).join(' · ');
+                      })()}
                     </span>
                   )}
                 </li>

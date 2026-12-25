@@ -449,7 +449,16 @@ export default function RulesPage() {
       )}
 
       {showNew && (
-        <div className="card" style={{ marginBottom: 16 }}>
+        <form
+          className="card"
+          style={{ marginBottom: 16 }}
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (createBusy || !form.name.trim() || (form.patternType !== 'CARD' && !form.pattern.trim())) return;
+            setConfirmCreate(true);
+          }}
+        >
           {formError !== null && <div className="form-error" role="alert">{ruleErrorText(formError)}</div>}
           <div className="filters">
             <div className="field" style={{ minWidth: 200 }}>
@@ -537,6 +546,7 @@ export default function RulesPage() {
           </div>
           <div className="dialog-actions">
             <button
+              type="button"
               className="btn ghost"
               onClick={() => {
                 setFormError(null);
@@ -547,8 +557,8 @@ export default function RulesPage() {
               {t('common.cancel')}
             </button>
             <button
+              type="submit"
               className="btn primary"
-              onClick={() => setConfirmCreate(true)}
               disabled={
                 createBusy ||
                 !form.name.trim() ||
@@ -558,15 +568,22 @@ export default function RulesPage() {
               {createBusy ? t('common.loading') : t('common.save')}
             </button>
           </div>
-        </div>
+        </form>
       )}
 
       {editing && editForm && (
-        <div
+        <form
           className="card"
           role="region"
           aria-label={`${t('rules.edit')} ${editing.name}`}
           style={{ marginBottom: 16 }}
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (editBusy || !editForm.name.trim() || (editForm.patternType !== 'CARD' && !editForm.pattern.trim()) || !hasEditChanges) return;
+            const body = buildEditBody(editing, editForm);
+            if (Object.keys(body).length > 0) setPendingEdit({ rule: editing, body });
+          }}
         >
           {editError !== null && (
             <div className="form-error" role="alert">{ruleErrorText(editError)}</div>
@@ -656,15 +673,12 @@ export default function RulesPage() {
             />
           </div>
           <div className="dialog-actions">
-            <button className="btn ghost" onClick={closeEdit} disabled={editBusy}>
+            <button type="button" className="btn ghost" onClick={closeEdit} disabled={editBusy}>
               {t('common.cancel')}
             </button>
             <button
+              type="submit"
               className="btn primary"
-              onClick={() => {
-                const body = buildEditBody(editing, editForm);
-                if (Object.keys(body).length > 0) setPendingEdit({ rule: editing, body });
-              }}
               disabled={
                 editBusy ||
                 !editForm.name.trim() ||
@@ -675,7 +689,7 @@ export default function RulesPage() {
               {editBusy ? t('common.loading') : t('common.save')}
             </button>
           </div>
-        </div>
+        </form>
       )}
 
       <div className="filters" role="search" aria-label={t('rules.filter.search')}>

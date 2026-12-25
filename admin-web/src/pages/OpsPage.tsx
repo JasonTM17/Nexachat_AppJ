@@ -7,6 +7,7 @@ import {
   type OpsStatus,
 } from '../api';
 import { useSession } from '../auth';
+import { useUnsavedChangesWarning } from '../hooks/useUnsavedChangesWarning';
 import { isAdmin as isAdminRole } from '../lib/roles';
 import { useI18n, type StringKey } from '../i18n';
 import { useLatestRequest, useVisiblePolling } from '../lib/async';
@@ -490,6 +491,20 @@ export default function OpsPage() {
     }
   };
 
+  const pipeDirty = pipeline !== null && (
+    pipeEnabled !== Boolean(pipeline.enabled)
+    || pipeDryRun !== Boolean(pipeline.dryRun)
+    || pipeReferenceOnly !== Boolean(pipeline.referenceOnly)
+    || pipeReason.trim() !== ''
+  );
+  const expDirty = expectation !== null && (
+    expSha !== (expectation.sha ?? '')
+    || expVersion !== (expectation.version ?? '')
+    || expTag !== (expectation.tag ?? '')
+    || expReason.trim() !== ''
+  );
+  useUnsavedChangesWarning(pipeDirty || expDirty);
+
   if (failed && !status) {
     return <ErrorBlock error={loadError} onRetry={loadStatus} retrying={refreshing} />;
   }
@@ -574,7 +589,7 @@ export default function OpsPage() {
             <Chip tone={opsStatusTone(database?.status)}>{opsStatusLabel(database?.status, t)}</Chip>
           </div>
           <dl>
-            <Metric label={t('ops.db.latency')} value={database?.latencyMs !== null && database?.latencyMs !== undefined ? `${database.latencyMs} ms` : null} />
+            <Metric label={t('ops.db.latency')} value={database?.latencyMs !== null && database?.latencyMs !== undefined ? t('ops.unit.ms', { n: fmtNum(database.latencyMs) }) : null} />
             <Metric label={t('ops.db.detail')} value={opsDetailLabel(database?.detail, t)} />
           </dl>
           <div className="action-row">
@@ -625,7 +640,7 @@ export default function OpsPage() {
             <Metric label={t('ops.queue.failures')} value={fmtNum(queue?.failures ?? 0)} />
             <Metric label={t('ops.queue.scanned')} value={fmtNum(queue?.scanned ?? 0)} />
             <Metric label={t('ops.queue.alertsCreated')} value={fmtNum(queue?.alertsCreated ?? 0)} />
-            <Metric label={t('ops.queue.retention')} value={queue ? `${t(queue.retentionEnabled ? 'common.on' : 'common.off')}${queue.retentionDryRun ? ` · ${t('alerts.dryRun')}` : ''} · ${queue.retentionDays}d` : null} />
+            <Metric label={t('ops.queue.retention')} value={queue ? `${t(queue.retentionEnabled ? 'common.on' : 'common.off')}${queue.retentionDryRun ? ` · ${t('alerts.dryRun')}` : ''} · ${t('ops.unit.days', { n: fmtNum(queue.retentionDays) })}` : null} />
           </dl>
         </section>
 
@@ -659,8 +674,8 @@ export default function OpsPage() {
           <dl>
             <Metric label={t('ops.backup.latest')} value={backup?.latestBundle} />
             <Metric label={t('ops.backup.manifestAt')} value={backup?.latestManifestAt ? fmtTime(backup.latestManifestAt) : null} />
-            <Metric label={t('ops.backup.ageHours')} value={backup?.ageHours !== null && backup?.ageHours !== undefined ? `${backup.ageHours} h` : null} />
-            <Metric label={t('ops.backup.staleAfter')} value={backup?.staleAfterHours !== undefined ? `${backup.staleAfterHours} h` : null} />
+            <Metric label={t('ops.backup.ageHours')} value={backup?.ageHours !== null && backup?.ageHours !== undefined ? t('ops.unit.hours', { n: fmtNum(backup.ageHours) }) : null} />
+            <Metric label={t('ops.backup.staleAfter')} value={backup?.staleAfterHours !== undefined ? t('ops.unit.hours', { n: fmtNum(backup.staleAfterHours) }) : null} />
             <Metric label={t('ops.backup.detail')} value={opsDetailLabel(backup?.detail, t)} />
           </dl>
           <h3>{t('ops.backup.restoreDrill')}</h3>
@@ -671,7 +686,7 @@ export default function OpsPage() {
           </div>
           <dl>
             <Metric label={t('ops.backup.drilledAt')} value={backup?.restoreDrill?.drilledAt ? fmtTime(backup.restoreDrill.drilledAt) : null} />
-            <Metric label={t('ops.backup.drillAge')} value={backup?.restoreDrill?.ageDays !== null && backup?.restoreDrill?.ageDays !== undefined ? `${backup.restoreDrill.ageDays} d` : null} />
+            <Metric label={t('ops.backup.drillAge')} value={backup?.restoreDrill?.ageDays !== null && backup?.restoreDrill?.ageDays !== undefined ? t('ops.unit.days', { n: fmtNum(backup.restoreDrill.ageDays) }) : null} />
           </dl>
         </section>
       </div>
@@ -713,7 +728,7 @@ export default function OpsPage() {
                     </td>
                     <td data-label={t('ops.peers.tls')} className="meta-copy">
                       {peer.tls
-                        ? `${opsStatusLabel(peer.tls.status, t)}${peer.tls.daysRemaining !== null && peer.tls.daysRemaining !== undefined ? ` · ${peer.tls.daysRemaining}d` : ''}${peer.tls.expiringSoon ? ` · ${t('ops.peers.tlsSoon')}` : ''}`
+                        ? `${opsStatusLabel(peer.tls.status, t)}${peer.tls.daysRemaining !== null && peer.tls.daysRemaining !== undefined ? ` · ${t('ops.unit.days', { n: fmtNum(peer.tls.daysRemaining) })}` : ''}${peer.tls.expiringSoon ? ` · ${t('ops.peers.tlsSoon')}` : ''}`
                         : '—'}
                     </td>
                     <td data-label={t('ops.peers.expected')}>

@@ -67,6 +67,15 @@ const STATUS_KEY: Record<string, StringKey> = {
   DISMISSED: 'alerts.status.dismissed',
 };
 
+const KIND_KEY: Record<string, StringKey> = {
+  USER: 'moderation.kind.USER',
+  MESSAGE: 'moderation.kind.MESSAGE',
+  CONVERSATION: 'moderation.kind.CONVERSATION',
+  POST: 'moderation.kind.POST',
+  COMMENT: 'moderation.kind.COMMENT',
+  NOTE: 'moderation.kind.NOTE',
+};
+
 const STATUS_TONE: Record<string, string> = {
   OPEN: 'high',
   ACKNOWLEDGED: 'medium',
@@ -475,7 +484,7 @@ export default function ModerationPage() {
                         <Chip>{t(SOURCE_KEY[item.source] ?? 'moderation.col.source')}</Chip>
                       </td>
                       <td data-label={t('moderation.col.kind')} className="col-lo">
-                        {item.kind}
+                        {KIND_KEY[item.kind] ? t(KIND_KEY[item.kind]) : item.kind}
                       </td>
                       <td data-label={t('moderation.col.category')} className="col-lo">
                         {(() => {

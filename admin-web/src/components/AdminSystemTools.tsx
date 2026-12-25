@@ -6,7 +6,7 @@ import {
   type RetentionPreview,
   type RetentionStatus,
 } from '../api';
-import { useI18n } from '../i18n';
+import { useI18n, type StringKey } from '../i18n';
 import { useLatestRequest } from '../lib/async';
 import { expectRecord, expectRecords, isRecord, malformedResponse } from '../lib/shape';
 import { UUID_RE } from '../lib/url-state';
@@ -35,6 +35,13 @@ function normalizeRetention(value: unknown): RetentionPreview {
 }
 
 const RETENTION_PURPOSES = ['FRAUD', 'IMPERSONATION', 'HARASSMENT', 'SECURITY'] as const;
+
+const PUSH_STATUS_KEYS: Record<string, StringKey> = {
+  SENT: 'system.notify.status.SENT',
+  PARTIAL: 'system.notify.status.PARTIAL',
+  NO_DEVICES: 'system.notify.status.NO_DEVICES',
+  FAILED: 'system.notify.status.FAILED',
+};
 
 function normalizeRetentionStatus(value: unknown): RetentionStatus {
   const raw = expectRecord<Record<string, unknown>>(value, 'retention status');
@@ -281,7 +288,7 @@ export function AdminSystemTools() {
         {lastPush && (
           <p className="muted meta-copy" role="status">
             {t('system.notify.result', {
-              status: lastPush.status,
+              status: PUSH_STATUS_KEYS[lastPush.status] ? t(PUSH_STATUS_KEYS[lastPush.status]) : lastPush.status,
               accepted: lastPush.acceptedCount,
               devices: lastPush.deviceCount,
             })}
@@ -309,7 +316,7 @@ export function AdminSystemTools() {
                   {history.map((row) => (
                     <tr className="plain" key={row.id}>
                       <td data-label={t('audit.col.time')} className="col-time">{fmtTime(row.createdAt)}</td>
-                      <td data-label={t('system.notify.status')}><Chip>{row.status}</Chip></td>
+                      <td data-label={t('system.notify.status')}><Chip>{PUSH_STATUS_KEYS[row.status] ? t(PUSH_STATUS_KEYS[row.status]) : row.status}</Chip></td>
                       <td data-label={t('system.notify.recipient')} className="mono micro-copy">{row.targetUserId ?? '-'}</td>
                       <td data-label={t('system.notify.pushTitle')}>
                         <div>{row.title}</div>

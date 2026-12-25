@@ -203,7 +203,7 @@ describe('OpsPage', () => {
     expect(screen.getByText('12 ms')).toBeInTheDocument();
     expect(screen.getByText('api-render')).toBeInTheDocument();
     expect(screen.getByText('site-vercel')).toBeInTheDocument();
-    expect(screen.getByText(/45d/)).toBeInTheDocument();
+    expect(screen.getByText(/45 d/)).toBeInTheDocument();
     expect(screen.getByText(/expiring soon/)).toBeInTheDocument();
     expect(screen.getByText('Down')).toBeInTheDocument();
     expect(screen.getByText('bundle-2026-11-16')).toBeInTheDocument();
