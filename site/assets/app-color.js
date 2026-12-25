@@ -56,11 +56,24 @@
       if (typeof window !== 'undefined') window.nexachatDesktop?.setTheme?.(theme);
     } catch { /* Desktop bridge is optional. */ }
   }
+  // Action labels match social-app.js and lang.js: the accessible name says
+  // what pressing the button does, while aria-pressed carries the dark state.
+  function themeToggleLabel(dark) {
+    const english = (root.dataset?.lang || root.lang) === 'en';
+    if (english) return dark ? 'Switch to light theme' : 'Switch to dark theme';
+    return dark ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối';
+  }
   function applyTheme(value) {
     theme = value === 'dark' ? 'dark' : 'light';
     root.setAttribute('data-theme', theme);
     if (landing) {
-      document.getElementById('home-theme')?.setAttribute('aria-pressed', String(theme === 'dark'));
+      const toggle = document.getElementById('home-theme');
+      if (toggle) {
+        const label = themeToggleLabel(theme === 'dark');
+        toggle.setAttribute('aria-pressed', String(theme === 'dark'));
+        toggle.setAttribute('aria-label', label);
+        toggle.setAttribute('title', label);
+      }
       for (const source of document.querySelectorAll('.hero__social-preview source')) {
         source.media = theme === 'dark' ? 'all' : 'not all';
       }

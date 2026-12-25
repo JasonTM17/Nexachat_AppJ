@@ -10,6 +10,8 @@ const copy = {
     retrySlow: 'Kết nối lại đang mất nhiều thời gian hơn dự kiến. Kiểm tra mạng rồi thử lại.',
     webLink: 'Mở NexaChat trên web',
     downloadLink: 'Tải ứng dụng cho máy tính',
+    themeToDark: 'Chuyển sang giao diện tối',
+    themeToLight: 'Chuyển sang giao diện sáng',
   },
   en: {
     heading: 'Can’t connect to NexaChat',
@@ -22,46 +24,184 @@ const copy = {
     retrySlow: 'Reconnecting is taking longer than expected. Check your connection and try again.',
     webLink: 'Open NexaChat on the web',
     downloadLink: 'Download for desktop',
+    themeToDark: 'Switch to dark theme',
+    themeToLight: 'Switch to light theme',
   },
 };
 
 const RETRY_TIMEOUT_MS = 8000;
 const ONLINE_RETRY_DEBOUNCE_MS = 1500;
+const LANG_KEY = 'nexachat-lang';
+const SOCIAL_LANG_KEY = 'social.language';
+const THEME_KEY = 'social.theme.v2';
 const search = window.location?.search || '';
 const languageFromQuery = /[?&]lang=(vi|en)(?:&|$)/i.exec(search)?.[1]?.toLowerCase() || null;
 const themeFromQuery = /[?&]theme=(light|dark)(?:&|$)/i.exec(search)?.[1]?.toLowerCase() || null;
-if (themeFromQuery) {
-  document.documentElement.dataset.theme = themeFromQuery;
+
+// file:// storage can be unavailable or read-only; every access degrades to
+// an in-memory switch without breaking the recovery actions.
+function readStorage(key) {
+  try {
+    const value = window.localStorage?.getItem?.(key);
+    return value === undefined || value === null ? null : String(value);
+  } catch {
+    return null;
+  }
 }
-const language = languageFromQuery
+
+function writeStorage(key, value) {
+  try {
+    window.localStorage?.setItem?.(key, value);
+  } catch {
+    // Storage restricted: the choice still applies for this page view.
+  }
+}
+
+function storedLanguage() {
+  const primary = readStorage(LANG_KEY);
+  if (primary === 'vi' || primary === 'en') return primary;
+  const shared = readStorage(SOCIAL_LANG_KEY);
+  return shared === 'vi' || shared === 'en' ? shared : null;
+}
+
+function storedTheme() {
+  const stored = readStorage(THEME_KEY);
+  return stored === 'dark' || stored === 'light' ? stored : null;
+}
+
+function systemTheme() {
+  try {
+    if (typeof window.matchMedia === 'function'
+        && window.matchMedia('(prefers-color-scheme: light)').matches) {
+      return 'light';
+    }
+  } catch {
+    // Unsupported media query: the stylesheet's dark default applies.
+  }
+  return 'dark';
+}
+
+function setThemeAttribute(value) {
+  const root = document.documentElement;
+  if (root?.dataset) root.dataset.theme = value;
+  else if (typeof root?.setAttribute === 'function') root.setAttribute('data-theme', value);
+}
+
+let language = languageFromQuery
+  || storedLanguage()
   || (String(navigator?.language || '').toLowerCase().split('-')[0] === 'vi' ? 'vi' : 'en');
 const isCrash = /[?&]reason=crash(?:&|$)/.test(search);
 const retryFailed = /[?&]retryFailed=1(?:&|$)/.test(search);
 const retryButton = document.getElementById('retry-btn');
 const status = document.getElementById('offline-status');
+const headingElement = document.getElementById('offline-heading');
+const instructionElement = document.getElementById('offline-instruction');
+const webLink = document.getElementById('offline-web-link');
+const downloadLink = document.getElementById('offline-download-link');
+const themeButton = document.getElementById('offline-theme');
+const languageButtons = [
+  ['vi', document.getElementById('offline-lang-vi')],
+  ['en', document.getElementById('offline-lang-en')],
+];
 let retryTimer = null;
 let onlineRetryTimer = null;
 let retryPending = false;
 let navigationPending = false;
+// '', 'retrying', 'stillOffline' or 'retrySlow'; rendered from the active copy.
+let statusKey = retryFailed ? 'stillOffline' : '';
 
-document.documentElement.lang = language;
-const heading = isCrash ? copy[language].crashHeading : copy[language].heading;
-const headingElement = document.getElementById('offline-heading');
-headingElement.textContent = heading;
-document.title = `${heading} · NexaChat`;
-document.getElementById('offline-instruction').textContent = isCrash
-  ? copy[language].crashInstruction
-  : copy[language].instruction;
-retryButton.textContent = copy[language].action;
-const webLink = document.getElementById('offline-web-link');
-const downloadLink = document.getElementById('offline-download-link');
-if (webLink) webLink.textContent = copy[language].webLink;
-if (downloadLink) downloadLink.textContent = copy[language].downloadLink;
-if (retryFailed && status) {
-  status.textContent = copy[language].stillOffline;
+function currentTheme() {
+  const explicit = document.documentElement?.dataset?.theme;
+  if (explicit === 'dark' || explicit === 'light') return explicit;
+  return systemTheme();
+}
+
+function syncThemeButton() {
+  if (!themeButton || typeof themeButton.setAttribute !== 'function') return;
+  const dark = currentTheme() === 'dark';
+  const label = dark ? copy[language].themeToLight : copy[language].themeToDark;
+  themeButton.setAttribute('aria-pressed', String(dark));
+  themeButton.setAttribute('aria-label', label);
+  themeButton.setAttribute('title', label);
+}
+
+function renderStatus() {
+  if (status) status.textContent = statusKey ? (copy[language][statusKey] || '') : '';
   if (headingElement && typeof headingElement.setAttribute === 'function') {
-    headingElement.setAttribute('aria-describedby', 'offline-instruction offline-status');
+    headingElement.setAttribute(
+      'aria-describedby',
+      statusKey === 'stillOffline' ? 'offline-instruction offline-status' : 'offline-instruction',
+    );
   }
+}
+
+function render() {
+  const strings = copy[language] || copy.en;
+  document.documentElement.lang = language;
+  const heading = isCrash ? strings.crashHeading : strings.heading;
+  if (headingElement) headingElement.textContent = heading;
+  document.title = `${heading} · NexaChat`;
+  if (instructionElement) {
+    instructionElement.textContent = isCrash ? strings.crashInstruction : strings.instruction;
+  }
+  if (retryButton) retryButton.textContent = strings.action;
+  if (webLink) webLink.textContent = strings.webLink;
+  if (downloadLink) downloadLink.textContent = strings.downloadLink;
+  for (const [code, button] of languageButtons) {
+    if (button && typeof button.setAttribute === 'function') {
+      button.setAttribute('aria-pressed', String(code === language));
+    }
+  }
+  syncThemeButton();
+  renderStatus();
+}
+
+function selectLanguage(next) {
+  if (next !== 'vi' && next !== 'en') return;
+  if (next === language) {
+    render();
+    return;
+  }
+  language = next;
+  writeStorage(LANG_KEY, language);
+  writeStorage(SOCIAL_LANG_KEY, language);
+  if (typeof window.nexachatDesktop?.setLanguage === 'function') {
+    try {
+      window.nexachatDesktop.setLanguage(language);
+    } catch {
+      // The desktop bridge is optional; the screen still switches in place.
+    }
+  }
+  render();
+}
+
+function selectTheme(next) {
+  const theme = next === 'light' ? 'light' : 'dark';
+  setThemeAttribute(theme);
+  writeStorage(THEME_KEY, theme);
+  if (typeof window.nexachatDesktop?.setTheme === 'function') {
+    try {
+      window.nexachatDesktop.setTheme(theme);
+    } catch {
+      // The desktop bridge is optional; the screen still switches in place.
+    }
+  }
+  syncThemeButton();
+}
+
+if (themeFromQuery) setThemeAttribute(themeFromQuery);
+else {
+  const savedTheme = storedTheme();
+  if (savedTheme) setThemeAttribute(savedTheme);
+}
+render();
+
+for (const [code, button] of languageButtons) {
+  if (!button || typeof button.addEventListener !== 'function') continue;
+  button.addEventListener('click', () => selectLanguage(code));
+}
+if (themeButton && typeof themeButton.addEventListener === 'function') {
+  themeButton.addEventListener('click', () => selectTheme(currentTheme() === 'dark' ? 'light' : 'dark'));
 }
 
 // Move focus to the recovery heading on load so assistive technology announces
@@ -110,7 +250,8 @@ if (typeof window.addEventListener === 'function') {
     clearOnlineRetryTimer();
     setRetryBusy(false);
     navigationPending = false;
-    if (status) status.textContent = '';
+    statusKey = '';
+    renderStatus();
   });
 }
 
@@ -122,7 +263,8 @@ function handleRetryTimeout() {
   // so never claim the app is unreachable while the navigation may still be
   // in flight; restore Retry with honest slow-connection guidance instead.
   setRetryBusy(false);
-  if (status) status.textContent = copy[language].retrySlow;
+  statusKey = 'retrySlow';
+  renderStatus();
 }
 
 function triggerRetry() {
@@ -130,7 +272,8 @@ function triggerRetry() {
   if (retryPending) return;
   setRetryBusy(true);
   navigationPending = false;
-  if (status) status.textContent = copy[language].retrying;
+  statusKey = 'retrying';
+  renderStatus();
   clearRetryTimer();
   if (typeof setTimeout === 'function') {
     retryTimer = setTimeout(handleRetryTimeout, RETRY_TIMEOUT_MS);
@@ -142,7 +285,8 @@ function triggerRetry() {
     } catch {
       clearRetryTimer();
       setRetryBusy(false);
-      if (status) status.textContent = copy[language].stillOffline;
+      statusKey = 'stillOffline';
+      renderStatus();
       return;
     }
   }

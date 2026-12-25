@@ -97,6 +97,63 @@ test('the bilingual download HTML provides latest links without hard-coded versi
   }
 });
 
+test('download hero labels and the release meta block stay stable before and after metadata arrives', () => {
+  const html = readFileSync(new URL('download.html', SITE), 'utf8');
+  for (const lang of ['vi', 'en']) {
+    const section = html.split('<section id="lang-' + lang + '"')[1].split('</section>')[0];
+    const hero = section.match(/<div class="page-actions">([\s\S]*?)<\/div>/)[1];
+    const apk = hero.match(/<a\b[^>]*data-release-link="apk"[^>]*>([^<]+)<\/a>/);
+    assert.ok(apk, `${lang} hero APK link`);
+    const ready = apk[0].match(/data-release-ready-label="([^"]+)"/)?.[1];
+    assert.equal(apk[1], ready, `${lang} hero APK label must already equal its metadata-ready label`);
+    // The version line reserves its own row so it never reflows the grid below.
+    assert.match(
+      section,
+      /<p class="install-hint release-meta">\s*<span class="release-meta__version"><span data-release-version-label hidden>[^<]+<strong data-release-version><\/strong><\/span><\/span>\s*<span class="release-meta__links">/,
+    );
+  }
+  const css = readFileSync(new URL('../../site/style.css', import.meta.url), 'utf8');
+  assert.match(css, /\.language-section > \.page-actions\s*\{\s*justify-content:\s*flex-start;\s*\}/);
+  assert.match(css, /\.prose \.release-meta\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;/);
+  assert.match(css, /\.release-meta__version\s*\{[^}]*min-height:\s*1\.55em;/);
+});
+
+test('the desktop shortcut label stays short and localized so metadata never reflows the hero action', async () => {
+  const tag = 'v1.2.118';
+  for (const [ua, expected, suffix] of [
+    ['Windows NT 10.0; Win64; x64', 'Windows x64', 'win-x64.exe'],
+    ['Linux x86_64', 'Linux x64', 'linux-x64.AppImage'],
+  ]) {
+    const file = `NexaChat-1.2.118-${suffix}`;
+    const { locales } = await runDownloadPage(
+      () => response(stableRelease(tag, [file, file + '.sha256'])),
+      setTimeout,
+      { userAgent: ua },
+    );
+    assert.equal(locales[0].desktopOptionsLink.textContent, 'Tải bản ' + expected);
+    assert.equal(locales[1].desktopOptionsLink.textContent, 'Download for ' + expected);
+    for (const locale of locales) {
+      assert.equal(/\(\./.test(locale.desktopOptionsLink.textContent), false, 'file extensions stay in the desktop card');
+    }
+  }
+});
+
+test('desktop banners point to the action button instead of a stale release-page step', () => {
+  const script = readFileSync(new URL('download.js', SITE), 'utf8');
+  assert.equal(script.includes('từ trang phát hành'), false);
+  assert.equal(script.includes('from the release page'), false);
+  for (const phrase of [
+    'tải gói macOS (.dmg) qua nút bên dưới.',
+    'tải gói Windows (.exe) qua nút bên dưới.',
+    'tải gói Linux (.AppImage) qua nút bên dưới.',
+    'get the macOS (.dmg) installer with the button below.',
+    'get the Windows (.exe) installer with the button below.',
+    'get the Linux (.AppImage) build with the button below.',
+  ]) {
+    assert.ok(script.includes(phrase), phrase);
+  }
+});
+
 test('the download hero has a localized Web App link for each iOS visitor, hidden without platform detection', () => {
   const html = readFileSync(new URL('download.html', SITE), 'utf8');
   for (const [lang, label] of [['vi', 'Mở NexaChat Web App'], ['en', 'Open NexaChat Web App']]) {

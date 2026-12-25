@@ -79,15 +79,15 @@
       },
       macos: {
         title: 'Khuyên dùng cho máy Mac (Electron Desktop)',
-        body: 'Mở NexaChat trên web hoặc tải gói macOS (.dmg) từ trang phát hành.',
+        body: 'Mở NexaChat trên web hoặc tải gói macOS (.dmg) qua nút bên dưới.',
       },
       windows: {
         title: 'Khuyên dùng cho Windows (Electron Desktop)',
-        body: 'Mở NexaChat trên web hoặc tải gói Windows (.exe) từ trang phát hành.',
+        body: 'Mở NexaChat trên web hoặc tải gói Windows (.exe) qua nút bên dưới.',
       },
       linux: {
         title: 'Khuyên dùng cho Linux (Electron Desktop)',
-        body: 'Mở NexaChat trên web hoặc tải gói Linux (.AppImage) từ trang phát hành.',
+        body: 'Mở NexaChat trên web hoặc tải gói Linux (.AppImage) qua nút bên dưới.',
       },
     },
     en: {
@@ -101,15 +101,15 @@
       },
       macos: {
         title: 'Recommended for macOS (Electron Desktop)',
-        body: 'Open NexaChat on the web or get the macOS (.dmg) installer from the release page.',
+        body: 'Open NexaChat on the web or get the macOS (.dmg) installer with the button below.',
       },
       windows: {
         title: 'Recommended for Windows (Electron Desktop)',
-        body: 'Open NexaChat on the web or get the Windows (.exe) installer from the release page.',
+        body: 'Open NexaChat on the web or get the Windows (.exe) installer with the button below.',
       },
       linux: {
         title: 'Recommended for Linux (Electron Desktop)',
-        body: 'Open NexaChat on the web or get the Linux (.AppImage) build from the release page.',
+        body: 'Open NexaChat on the web or get the Linux (.AppImage) build with the button below.',
       },
     },
   };
@@ -216,10 +216,12 @@
         .map((suffix) => `NexaChat-${tag.slice(1)}-${suffix}`)
         .find((name) => hasAsset(name) && hasAsset(name + '.sha256'));
       if (installer) {
-        const label = windows ? 'Windows x64 (.exe)' : 'Linux x64 (.AppImage)';
+        // Keep the label short enough to stay on one line at 320px so the
+        // metadata swap never changes the hero action height.
+        const label = windows ? 'Windows x64' : 'Linux x64';
         for (const link of document.querySelectorAll('[data-desktop-options]')) {
           link.href = assetBase + installer;
-          link.textContent = link.closest?.('[lang]')?.lang === 'vi' ? 'Tải cho ' + label : 'Download for ' + label;
+          link.textContent = link.closest?.('[lang]')?.lang === 'vi' ? 'Tải bản ' + label : 'Download for ' + label;
         }
       }
     }

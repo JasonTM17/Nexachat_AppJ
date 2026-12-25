@@ -263,6 +263,43 @@ html[data-lang='en'] .language-switch a[href='#lang-en'] {
   outline-offset: 2px;
 }
 
+/* The invite page switches language in place with buttons because any URL
+   fragment or query would invalidate the invite token. Hidden until data-lang
+   exists so the control is never shown when JavaScript is unavailable. */
+html:not([data-lang]) .join-language {
+  display: none;
+}
+
+.join-language button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.75rem;
+  border: 0;
+  border-radius: var(--control-radius);
+  background-color: transparent;
+  color: var(--primary);
+  font: inherit;
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.join-language button:hover {
+  color: var(--primary-hover);
+  background-color: var(--secondary-bg);
+}
+
+.join-language button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+html[data-lang='vi'] .join-language [data-lang-switch='vi'],
+html[data-lang='en'] .join-language [data-lang-switch='en'] {
+  color: var(--logo-on-brand);
+  background-color: var(--btn-bg);
+}
+
 .language-section {
   scroll-margin-top: 1.25rem;
 }
@@ -375,6 +412,12 @@ html[data-lang='en'] noscript [lang='vi'] {
 .install-hint code {
   font-family: var(--font-mono);
   font-size: 0.85em;
+}
+
+/* The timed "app didn't open" recovery replaces the static install hint so an
+   invitee never sees two Download prompts stacked. */
+#invite-valid:has(#app-fallback:not([hidden])) .install-hint:not(#app-fallback) {
+  display: none;
 }
 
 .btn {
@@ -1584,6 +1627,36 @@ html[data-lang='en'] #lang-vi {
 
 .platform-banner p {
   margin: 0;
+}
+
+/* Release metadata arrives after first paint: keep the version on a reserved
+   line and left-align the hero action so the platform grid never jumps. */
+.language-section > .page-actions {
+  justify-content: flex-start;
+}
+
+.prose .release-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: start;
+}
+
+.release-meta__version {
+  display: block;
+  min-height: 1.55em;
+}
+
+.release-meta__links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  max-inline-size: 100%;
+}
+
+.release-meta__sep {
+  white-space: pre;
 }
 
 /* Release metadata failure notice on the download page. */
