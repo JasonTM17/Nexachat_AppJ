@@ -2606,6 +2606,7 @@ function confirmAction(message, returnFocusOverride = null, options = {}) {
   const returnFocus = returnFocusOverride || env.document?.activeElement || null;
   msgEl.textContent = message;
   okBtn.textContent = options.confirmLabel || t('delete');
+  okBtn.classList?.toggle('is-danger', options.tone === 'danger');
   cancelBtn.textContent = options.cancelLabel || t('cancel');
   return new Promise((resolve) => {
     let done = false;
@@ -2642,7 +2643,7 @@ function confirmAction(message, returnFocusOverride = null, options = {}) {
 
 async function deletePost(post, button, returnFocusTarget = null) {
   const epoch = uiEpoch;
-  const confirmed = confirmAction(t('confirmDeletePost'), returnFocusTarget);
+  const confirmed = confirmAction(t('confirmDeletePost'), returnFocusTarget, { tone: 'danger' });
   if (confirmed && typeof confirmed.then === 'function' ? !(await confirmed) : !confirmed) {
     return;
   }
@@ -3323,6 +3324,7 @@ function ensureShorts() {
       onReactionsChanged: reactions.sync,
       onCommentsChanged: comments.onCommentsChanged,
       openReport: (commentId, trigger, onSent) => openReportDialog('COMMENT', commentId, undefined, onSent, trigger),
+      confirmAction,
       onError: (error) => {
         if (error instanceof SocialSessionError || error?.payload?.error?.code === 'SOCIAL_FEATURE_DISABLED') {
           void handleError(error, 'feedError', els.feedStatus);
@@ -3534,6 +3536,7 @@ function ensureChat() {
       FormDataImpl: env.FormData,
       WebSocketImpl: appOverrides.WebSocket || (env.window && env.window.WebSocket),
       onUnreadChange: updateChatUnreadChrome,
+      confirmAction,
       onReportConversation: (id, onSent, trigger) => openReportDialog('CONVERSATION', id, undefined, onSent, trigger),
       openProfile: (id, name, trigger) => void openAuthorProfile(id, name, trigger),
       onFriendsChanged: () => {

@@ -809,7 +809,7 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
     if (!current || remove.disabled) return;
     const message = t('confirmRemove');
     if (typeof confirmAction === 'function') {
-      const outcome = confirmAction(message, remove, { confirmLabel: t('remove'), cancelLabel: t('cancel') });
+      const outcome = confirmAction(message, remove, { confirmLabel: t('remove'), cancelLabel: t('cancel'), tone: 'danger' });
       if (outcome && typeof outcome.then === 'function') {
         void outcome.then((confirmed) => { if (confirmed) performRemoveNote(current); });
       } else if (outcome) {

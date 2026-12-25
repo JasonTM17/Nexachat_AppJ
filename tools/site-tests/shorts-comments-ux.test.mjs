@@ -15,6 +15,7 @@ const copy = {
     commentsFailed: 'Chưa tải được bình luận.', commentsLoadMore: 'Tải thêm', retry: 'Thử lại',
     commentPlaceholder: 'Viết bình luận…', commentSend: 'Gửi', commentSending: 'Đang gửi…',
     commentSendFailed: 'Không gửi được bình luận.', deleteComment: 'Xóa', commentDeleteFailed: 'Không xóa được bình luận.',
+    confirmDeleteComment: 'Xóa bình luận này?',
     like: 'Thích', liked: 'Đã thích', viewProfile: 'Xem trang cá nhân của {name}',
   },
   en: {
@@ -23,6 +24,7 @@ const copy = {
     commentsFailed: 'Could not load comments.', commentsLoadMore: 'Load more', retry: 'Try again',
     commentPlaceholder: 'Write a comment…', commentSend: 'Send', commentSending: 'Sending…',
     commentSendFailed: 'Could not send the comment.', deleteComment: 'Delete', commentDeleteFailed: 'Could not delete the comment.',
+    confirmDeleteComment: 'Delete this comment?',
     like: 'Like', liked: 'Liked', viewProfile: 'View profile for {name}',
   },
 };
@@ -144,7 +146,7 @@ function commentFixtures() {
   ];
 }
 
-function harness({ language = 'vi', page = { items: [], nextCursor: null }, onRequest, openAuthorProfile, openReport, nextClientId } = {}) {
+function harness({ language = 'vi', page = { items: [], nextCursor: null }, onRequest, openAuthorProfile, openReport, nextClientId, confirmAction } = {}) {
   const { doc, byId } = createStubDocument();
   const requests = [];
   const errors = [];
@@ -183,6 +185,7 @@ function harness({ language = 'vi', page = { items: [], nextCursor: null }, onRe
     render: () => comments.render(),
     openAuthorProfile,
     openReport,
+    confirmAction,
   });
   comments.setClip(0);
   const click = (id) => byId(id).dispatchEvent(new Event('click'));
@@ -730,6 +733,63 @@ test('a stale page response does not resurrect a comment deleted while paginatio
   assert.deepEqual(list.children.map((item) => item.dataset.commentId), [nextItem.id],
     'deleted comment stays gone after the stale page arrives');
   assert.equal(h.byId('shorts-comments-heading').textContent, 'Bình luận (1)');
+});
+
+test('own-comment delete asks the styled confirm first and only deletes when accepted', async () => {
+  const seed = { ...commentFixtures()[1] };
+  const asks = [];
+  let answer = false;
+  const h = harness({
+    page: { items: [seed], nextCursor: null },
+    onRequest: (path, options) => (path === '/comments/c-2' && options.method === 'DELETE' ? {} : undefined),
+    confirmAction: (message, trigger, options) => {
+      asks.push({ message, trigger, options });
+      return Promise.resolve(answer);
+    },
+  });
+  h.comments.setClip(0);
+  await h.open();
+  const list = h.byId('shorts-comments-list');
+  let del = findByClass(list, 'shorts-comment-delete')[0];
+  assert.ok(del, 'own comment exposes delete');
+  del.dispatchEvent(new Event('click'));
+  await flush();
+  await flush();
+  assert.equal(asks.length, 1, 'confirmation is requested before deleting');
+  assert.equal(asks[0].message, 'Xóa bình luận này?');
+  assert.equal(asks[0].trigger, del, 'the delete button is the focus-restore target');
+  assert.deepEqual(asks[0].options, { confirmLabel: 'Xóa', tone: 'danger' });
+  assert.equal(h.requests.filter((r) => r.method === 'DELETE').length, 0, 'cancelling sends no DELETE');
+  assert.equal(list.children.length, 1, 'comment stays rendered after cancel');
+  assert.equal(findByClass(list, 'shorts-comment-delete')[0].disabled, false, 'delete is usable again after cancel');
+
+  // Accepting the dialog re-reads the current row and performs the same deletion.
+  answer = true;
+  del = findByClass(list, 'shorts-comment-delete')[0];
+  del.dispatchEvent(new Event('click'));
+  await flush();
+  await flush();
+  await flush();
+  assert.equal(asks.length, 2);
+  assert.deepEqual(h.requests.filter((r) => r.method === 'DELETE').map((r) => r.path), ['/comments/c-2']);
+  assert.equal(list.children.length, 0, 'comment disappears after confirmed delete');
+  assert.equal(h.doc.activeElement, h.byId('shorts-comment-input'), 'focus returns to the composer');
+});
+
+test('own-comment delete skips the confirm when no confirmAction is injected (reduced harness)', async () => {
+  const seed = { ...commentFixtures()[1] };
+  const h = harness({
+    page: { items: [seed], nextCursor: null },
+    onRequest: (path, options) => (path === '/comments/c-2' && options.method === 'DELETE' ? {} : undefined),
+  });
+  h.comments.setClip(0);
+  await h.open();
+  const del = findByClass(h.byId('shorts-comments-list'), 'shorts-comment-delete')[0];
+  del.dispatchEvent(new Event('click'));
+  await flush();
+  await flush();
+  assert.deepEqual(h.requests.filter((r) => r.method === 'DELETE').map((r) => r.path), ['/comments/c-2']);
+  assert.equal(h.byId('shorts-comments-list').children.length, 0);
 });
 
 test('drawer empty, loading and error states are announced and retryable', async () => {
