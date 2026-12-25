@@ -42,7 +42,18 @@
       <section id="lang-vi" class="prose language-section" lang="vi" tabindex="-1" aria-labelledby="delete-title-vi">
         <h1 id="delete-title-vi" class="brand">Xóa tài khoản</h1>
         <p class="lead">Xóa tài khoản NexaChat trong ứng dụng Android.</p>
-        <h2>Trong ứng dụng</h2>
+        <nav class="toc" aria-label="Mục lục">
+          <p class="toc__title">Mục lục</p>
+          <ul>
+            <li><a href="#delete-vi-app">Trong ứng dụng</a></li>
+            <li><a href="#delete-vi-deleted">Dữ liệu bị xóa</a></li>
+            <li><a href="#delete-vi-retained">Dữ liệu còn lại và thời gian lưu</a></li>
+            <li><a href="#delete-vi-after">Sau khi xóa</a></li>
+            <li><a href="#delete-vi-lost">Mất thiết bị hoặc không đăng nhập được</a></li>
+            <li><a href="#web-deletion-heading-vi">Xóa trên web</a></li>
+          </ul>
+        </nav>
+        <h2 id="delete-vi-app">Trong ứng dụng</h2>
         <ol>
           <li>Mở NexaChat và đăng nhập.</li>
           <li>Mở Hồ sơ (Cài đặt).</li>
@@ -50,7 +61,7 @@
           <li>Nhập mật khẩu hiện tại nếu tài khoản có mật khẩu; nếu tài khoản không có mật khẩu, dùng mã gửi tới email đã xác minh theo hướng dẫn trong ứng dụng.</li>
         </ol>
         <p>Cần phiên đăng nhập hợp lệ. Xác nhận bằng mật khẩu hiện tại nếu tài khoản có mật khẩu hoặc bằng mã gửi tới email đã xác minh nếu tài khoản không có mật khẩu. Sau khi xóa, ứng dụng đưa bạn về màn hình đăng nhập. Không thể hoàn tác.</p>
-        <h2>Dữ liệu bị xóa</h2>
+        <h2 id="delete-vi-deleted">Dữ liệu bị xóa</h2>
         <ul>
           <li>Phiên đăng nhập trên mọi thiết bị; access token hiện có bị vô hiệu hóa và kết nối realtime bị đóng.</li>
           <li>Đăng ký thiết bị nhận thông báo đẩy.</li>
@@ -62,7 +73,7 @@
           <li>Số điện thoại và tên hiển thị: số được giải phóng và không còn trong tìm kiếm; tên được đặt về giá trị trung tính.</li>
           <li>Tài khoản được đánh dấu đã xóa.</li>
         </ul>
-        <h2>Dữ liệu còn lại và thời gian lưu</h2>
+        <h2 id="delete-vi-retained">Dữ liệu còn lại và thời gian lưu</h2>
         <ul>
           <li>Tin nhắn bạn đã gửi và tệp đính kèm vẫn hiển thị với người còn lại, gắn với “Deleted account”. Không có thời hạn tự động: dữ liệu còn lại chừng nào cuộc trò chuyện còn tồn tại.</li>
           <li>Cuộc trò chuyện trực tiếp vẫn mở với người còn lại; tin nhắn trong nhóm vẫn ở trong nhóm.</li>
@@ -71,14 +82,14 @@
           <li>Bản ghi tài khoản đã xóa được giữ để tin nhắn còn lại vẫn có người gửi; bản ghi này không có số điện thoại, email hay tên thật.</li>
         </ul>
         <p>Chính sách lưu trữ của nhà vận hành có thể dọn một số bản ghi phụ sau thời hạn mặc định: cuộc gọi đã kết thúc và bình chọn đã đóng sau 365 ngày, lời nhắc một lần đã gửi sau 30 ngày, tệp của tin nhắn đã thu hồi sau 30 ngày. Tin nhắn không tự động hết hạn.</p>
-        <h2>Sau khi xóa</h2>
+        <h2 id="delete-vi-after">Sau khi xóa</h2>
         <ul>
           <li>Đăng nhập bằng số điện thoại cũ được xử lý như người dùng không tồn tại.</li>
           <li>Tìm kiếm không trả về tài khoản.</li>
           <li>Trang cá nhân hiển thị trạng thái đã xóa trung tính.</li>
           <li>Đăng ký lại bằng cùng số điện thoại tạo tài khoản mới, không liên quan đến tài khoản đã xóa.</li>
         </ul>
-        <h2>Mất thiết bị hoặc không đăng nhập được</h2>
+        <h2 id="delete-vi-lost">Mất thiết bị hoặc không đăng nhập được</h2>
         <p>Biểu mẫu xóa trên web (khi được bật) chỉ dành cho tài khoản có số điện thoại và email khôi phục đã xác minh; tài khoản Google không có số điện thoại cần được xóa trong ứng dụng. Nếu còn thiết bị khác, đăng nhập và làm theo các bước trên. Nếu không còn cách nào đăng nhập, hãy <a href="https://github.com/JasonTM17/Nexachat_AppJ/issues">mở issue GitHub</a> để liên hệ người bảo trì.</p>
         <section id="web-deletion-section-vi" class="deletion-web" aria-labelledby="web-deletion-heading-vi">
           <h2 id="web-deletion-heading-vi" class="deletion-web__title">Xóa trên web (mất thiết bị)</h2>
@@ -86,11 +97,12 @@
             <p>Xóa trên web chưa khả dụng. Làm theo các bước trong ứng dụng ở trên hoặc <a href="https://github.com/JasonTM17/Nexachat_AppJ/issues">mở issue GitHub</a> để liên hệ người bảo trì nếu bạn không đăng nhập được.</p>
           </div>
           <div id="web-deletion-form-wrap-vi" hidden>
-            <p class="deletion-web__hint">Với tài khoản có số điện thoại và email khôi phục đã xác minh, nhập số điện thoại đã đăng ký. Mã OTP được gửi tới email đó. Dùng định dạng quốc tế, ví dụ +84901234567.</p>
+            <p class="deletion-web__hint" id="deletion-phone-hint-vi">Với tài khoản có số điện thoại và email khôi phục đã xác minh, nhập số điện thoại đã đăng ký. Mã OTP được gửi tới email đó. Dùng định dạng quốc tế, ví dụ +84901234567.</p>
             <form id="web-deletion-form-vi" class="deletion-form" action="#" method="post" novalidate>
+              <p class="deletion-step"><span class="deletion-step__count">Bước 1/2</span> Xác minh số điện thoại</p>
               <div class="form-field">
                 <label class="form-label" for="deletion-phone-vi">Số điện thoại</label>
-                <input class="form-input" type="tel" id="deletion-phone-vi" name="phone" autocomplete="tel" inputmode="tel" enterkeyhint="send" required aria-describedby="deletion-phone-error-vi">
+                <input class="form-input" type="tel" id="deletion-phone-vi" name="phone" autocomplete="tel" inputmode="tel" enterkeyhint="send" required aria-describedby="deletion-phone-hint-vi deletion-phone-error-vi">
                 <p class="form-error" id="deletion-phone-error-vi" role="alert" hidden>Nhập số điện thoại hợp lệ (ví dụ +84901234567).</p>
               </div>
               <div class="form-actions">
@@ -99,6 +111,7 @@
               <p class="form-error" id="web-deletion-send-error-vi" role="alert" tabindex="-1" hidden>Chưa xác nhận được yêu cầu gửi mã. Kiểm tra kết nối rồi chọn Gửi mã.</p>
               <p class="deletion-web__neutral" id="request-feedback-vi" hidden aria-live="polite">Nếu số này có email khôi phục đã xác minh, chúng tôi đã gửi mã. Hãy kiểm tra hộp thư đến và thư rác.</p>
               <div id="post-send-fields-vi" hidden>
+                <p class="deletion-step"><span class="deletion-step__count">Bước 2/2</span> Nhập mã và xác nhận xóa</p>
                 <div class="form-field">
                   <label class="form-label" for="deletion-code-vi">Mã 6 chữ số</label>
                   <input class="form-input" type="text" id="deletion-code-vi" name="code" inputmode="numeric" pattern="\d{6}" maxlength="6" enterkeyhint="go" autocomplete="one-time-code" aria-describedby="deletion-code-error-vi">
@@ -119,6 +132,7 @@
             </form>
             <div id="web-deletion-success-vi" hidden aria-live="polite" tabindex="-1">
               <p class="lead">Tài khoản đã được xóa.</p>
+              <div class="page-actions"><a class="btn btn-secondary" href="/#lang-vi" lang="vi">Trang chủ</a></div>
             </div>
           </div>
         </section>
@@ -126,7 +140,18 @@
       <section id="lang-en" class="prose language-section" lang="en" tabindex="-1" aria-labelledby="delete-title-en">
         <h1 id="delete-title-en" class="brand">Delete account</h1>
         <p class="lead">Delete a NexaChat account in the Android app.</p>
-        <h2>In the app</h2>
+        <nav class="toc" aria-label="Contents">
+          <p class="toc__title">Contents</p>
+          <ul>
+            <li><a href="#delete-en-app">In the app</a></li>
+            <li><a href="#delete-en-deleted">Data that is deleted</a></li>
+            <li><a href="#delete-en-retained">Data that remains and how long it is kept</a></li>
+            <li><a href="#delete-en-after">After deletion</a></li>
+            <li><a href="#delete-en-lost">Lost device or cannot sign in</a></li>
+            <li><a href="#web-deletion-heading-en">Web deletion</a></li>
+          </ul>
+        </nav>
+        <h2 id="delete-en-app">In the app</h2>
         <ol>
           <li>Open NexaChat and sign in.</li>
           <li>Open Profile (Settings).</li>
@@ -134,7 +159,7 @@
           <li>Enter the current password if the account has one; if the account has no password, use a code sent to its verified email as the app prompts.</li>
         </ol>
         <p>A valid session is required. Confirm with the current password if the account has one, or with a code sent to its verified email if the account has no password. After deletion the app returns you to the sign-in screen. Deletion cannot be undone.</p>
-        <h2>Data that is deleted</h2>
+        <h2 id="delete-en-deleted">Data that is deleted</h2>
         <ul>
           <li>Sessions on every device; existing access tokens are invalidated and realtime connections are closed.</li>
           <li>Push notification device registrations.</li>
@@ -146,7 +171,7 @@
           <li>Phone number and display name: the number is released and no longer searchable; the name is set to a neutral value.</li>
           <li>The account is marked deleted.</li>
         </ul>
-        <h2>Data that remains and how long it is kept</h2>
+        <h2 id="delete-en-retained">Data that remains and how long it is kept</h2>
         <ul>
           <li>Messages you sent and their attachments stay visible to the other members, attributed to “Deleted account”. There is no automatic expiry: they remain for as long as the conversation exists.</li>
           <li>Direct conversations stay open for the other member; group messages stay in the group.</li>
@@ -155,14 +180,14 @@
           <li>The deleted account record is kept so remaining messages still have a sender; it has no phone number, email, or real name.</li>
         </ul>
         <p>The operator's retention policy may remove some derived records after the default periods: ended calls and closed polls after 365 days, fired one-time reminders after 30 days, and attachments of recalled messages after 30 days. Messages themselves do not expire automatically.</p>
-        <h2>After deletion</h2>
+        <h2 id="delete-en-after">After deletion</h2>
         <ul>
           <li>Signing in with the old phone number is treated as an unknown user.</li>
           <li>Search never returns the account.</li>
           <li>The profile shows a neutral deleted state.</li>
           <li>Registering again with the same phone number creates a new, unrelated account.</li>
         </ul>
-        <h2>Lost device or cannot sign in</h2>
+        <h2 id="delete-en-lost">Lost device or cannot sign in</h2>
         <p>The web deletion form (when enabled) is only for accounts with a phone number and verified recovery email; a Google-created account without a phone number must be deleted in the app. If you have another device, sign in and follow the steps above. If you have no way to sign in, <a href="https://github.com/JasonTM17/Nexachat_AppJ/issues">open a GitHub issue</a> to contact the maintainer.</p>
         <section id="web-deletion-section" class="deletion-web" aria-labelledby="web-deletion-heading-en">
           <h2 id="web-deletion-heading-en" class="deletion-web__title">Web deletion (lost device)</h2>
@@ -170,11 +195,12 @@
             <p>Web deletion is not available yet. Follow the in-app steps above or <a href="https://github.com/JasonTM17/Nexachat_AppJ/issues">open a GitHub issue</a> to contact the maintainer if you cannot sign in.</p>
           </div>
           <div id="web-deletion-form-wrap" hidden>
-            <p class="deletion-web__hint">For an account with a phone number and verified recovery email, enter the registered phone number. A one-time code is sent to that email. Use international format, e.g. +84901234567.</p>
+            <p class="deletion-web__hint" id="deletion-phone-hint">For an account with a phone number and verified recovery email, enter the registered phone number. A one-time code is sent to that email. Use international format, e.g. +84901234567.</p>
             <form id="web-deletion-form" class="deletion-form" action="#" method="post" novalidate>
+              <p class="deletion-step"><span class="deletion-step__count">Step 1 of 2</span> Verify your phone number</p>
               <div class="form-field">
                 <label class="form-label" for="deletion-phone">Phone number</label>
-                <input class="form-input" type="tel" id="deletion-phone" name="phone" autocomplete="tel" inputmode="tel" enterkeyhint="send" required aria-describedby="deletion-phone-error">
+                <input class="form-input" type="tel" id="deletion-phone" name="phone" autocomplete="tel" inputmode="tel" enterkeyhint="send" required aria-describedby="deletion-phone-hint deletion-phone-error">
                 <p class="form-error" id="deletion-phone-error" role="alert" hidden>
                   <span lang="vi">Nhập số điện thoại hợp lệ (ví dụ +84901234567).</span>
                   <span lang="en">Enter a valid phone number (e.g. +84901234567).</span>
@@ -192,6 +218,7 @@
                 <span lang="en">If this number has a verified recovery email, we sent a code. Check your inbox and spam folder.</span>
               </p>
               <div id="post-send-fields" hidden>
+                <p class="deletion-step"><span class="deletion-step__count">Step 2 of 2</span> Enter the code and confirm deletion</p>
                 <div class="form-field">
                   <label class="form-label" for="deletion-code">6-digit code</label>
                   <input class="form-input" type="text" id="deletion-code" name="code" inputmode="numeric" pattern="\d{6}" maxlength="6" enterkeyhint="go" autocomplete="one-time-code" aria-describedby="deletion-code-error">
@@ -221,6 +248,7 @@
             </form>
             <div id="web-deletion-success" hidden aria-live="polite" tabindex="-1">
               <p class="lead">Your account has been deleted.</p>
+              <div class="page-actions"><a class="btn btn-secondary" href="/#lang-en" lang="en">Home</a></div>
             </div>
           </div>
         </section>
