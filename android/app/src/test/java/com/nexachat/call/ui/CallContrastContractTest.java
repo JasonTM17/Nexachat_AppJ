@@ -115,6 +115,63 @@ public final class CallContrastContractTest {
         }
     }
 
+    /**
+     * Night mode selects the whole values-night Theme.NexaChat.Call definition,
+     * so its primary/error roles must stay legible on the fixed dark call scene.
+     */
+    @Test public void callThemeRoleContrastHoldsInDayAndNightConfigurations() throws Exception {
+        for (boolean night : new boolean[]{false, true}) {
+            Path stylesPath = Path.of("src/main/res",
+                    night ? "values-night/styles_call.xml" : "values/styles_call.xml");
+            NodeList styles = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+                    .parse(stylesPath.toFile()).getElementsByTagName("style");
+            Map<String, String> theme = new HashMap<>();
+            boolean found = false;
+            for (int i = 0; i < styles.getLength(); i++) {
+                Element style = (Element) styles.item(i);
+                if (!style.getAttribute("name").equals("Theme.NexaChat.Call")) continue;
+                found = true;
+                NodeList items = style.getElementsByTagName("item");
+                for (int j = 0; j < items.getLength(); j++) {
+                    Element item = (Element) items.item(j);
+                    theme.put(item.getAttribute("name"), item.getTextContent().trim());
+                }
+            }
+            assertTrue(stylesPath + " must define Theme.NexaChat.Call", found);
+            Map<String, String> colors = new HashMap<>();
+            load(colors, "values");
+            if (night) load(colors, "values-night");
+            for (String[] pair : new String[][]{
+                    {"colorPrimary", "colorOnPrimary"},
+                    {"colorError", "colorOnError"}}) {
+                assertTrue(stylesPath + " " + pair[0] + " must be a color resource",
+                        theme.get(pair[0]) != null && theme.get(pair[0]).startsWith("@color/"));
+                assertTrue(stylesPath + " " + pair[1] + " must be a color resource",
+                        theme.get(pair[1]) != null && theme.get(pair[1]).startsWith("@color/"));
+                assertRoleContrast(colors, stylesPath.toString(), pair[0],
+                        theme.get(pair[0]).substring("@color/".length()),
+                        pair[1], theme.get(pair[1]).substring("@color/".length()));
+            }
+            for (String surface : new String[]{"nexa_call_surface", "nexa_call_surface_end"}) {
+                assertRoleContrast(colors, stylesPath.toString(), "colorPrimary",
+                        theme.get("colorPrimary").substring("@color/".length()),
+                        surface, surface);
+                assertRoleContrast(colors, stylesPath.toString(), "colorError",
+                        theme.get("colorError").substring("@color/".length()),
+                        surface, surface);
+            }
+        }
+    }
+
+    private static void assertRoleContrast(Map<String, String> colors, String source,
+            String foregroundRole, String foregroundToken, String backgroundRole, String backgroundToken) {
+        double a = luminance(resolve(colors, foregroundToken));
+        double b = luminance(resolve(colors, backgroundToken));
+        double ratio = (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+        assertTrue(source + " " + foregroundRole + " (" + foregroundToken + ") on "
+                + backgroundRole + " (" + backgroundToken + ") contrast=" + ratio, ratio >= 4.5);
+    }
+
     @Test public void callButtonsDeclareTintInTheAppNamespace() throws Exception {
         for (String layout : new String[]{"layout/activity_call.xml",
                 "layout-land/activity_call.xml", "layout/activity_incoming_call.xml",

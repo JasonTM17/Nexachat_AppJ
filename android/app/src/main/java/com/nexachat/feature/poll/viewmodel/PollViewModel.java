@@ -60,7 +60,7 @@ public final class PollViewModel extends ViewModel {
     private final List<Poll> polls = new ArrayList<>();
     private final Map<String, LinkedHashSet<String>> selections = new HashMap<>();
     private final Map<String, String> voterNames = new LinkedHashMap<>();
-    private final List<PollRepository.Cancellable> activeRequests = new ArrayList<>();
+    private final List<RequestSlot> activeRequests = new ArrayList<>();
     @Nullable private PollViewerSource.Cancellable viewerRequest;
 
     private boolean loading;
@@ -185,10 +185,12 @@ public final class PollViewModel extends ViewModel {
         createdPollId = null;
         publish();
         PollDraft normalized = draft.normalized();
+        RequestSlot slot = new RequestSlot();
         PollRepository.Cancellable request = repository.create(
                 conversationId, normalized, new PollRepository.ItemCallback() {
                     @Override
                     public void onSuccess(@NonNull Poll poll) {
+                        settle(slot);
                         creating = false;
                         createdPollId = poll.getId();
                         loaded = true;
@@ -201,12 +203,13 @@ public final class PollViewModel extends ViewModel {
 
                     @Override
                     public void onFailure(@NonNull PollRepository.Failure failure) {
+                        settle(slot);
                         creating = false;
                         createError = failure;
                         publish();
                     }
                 });
-        activeRequests.add(request);
+        track(slot, request);
     }
 
     public void consumeCreatedPoll() {
@@ -308,10 +311,12 @@ public final class PollViewModel extends ViewModel {
             events.emit(PollActionError.NOT_ADMIN);
             return;
         }
+        RequestSlot slot = new RequestSlot();
         PollRepository.Cancellable request = repository.close(
                 conversationId, pollId, new PollRepository.ItemCallback() {
                     @Override
                     public void onSuccess(@NonNull Poll updated) {
+                        settle(slot);
                         mergePoll(updated, false);
                         lastSince = Math.max(lastSince, updated.getVersion());
                         publish();
@@ -319,10 +324,11 @@ public final class PollViewModel extends ViewModel {
 
                     @Override
                     public void onFailure(@NonNull PollRepository.Failure failure) {
+                        settle(slot);
                         events.emit(PollActionError.fromFailure(failure));
                     }
                 });
-        activeRequests.add(request);
+        track(slot, request);
     }
 
     public void deletePoll(@NonNull String pollId) {
@@ -334,10 +340,12 @@ public final class PollViewModel extends ViewModel {
             events.emit(PollActionError.NOT_ADMIN);
             return;
         }
+        RequestSlot slot = new RequestSlot();
         PollRepository.Cancellable request = repository.delete(
                 conversationId, pollId, new PollRepository.DeleteCallback() {
                     @Override
                     public void onSuccess() {
+                        settle(slot);
                         polls.removeIf(candidate -> candidate.getId().equals(pollId));
                         selections.remove(pollId);
                         publish();
@@ -345,10 +353,11 @@ public final class PollViewModel extends ViewModel {
 
                     @Override
                     public void onFailure(@NonNull PollRepository.Failure failure) {
+                        settle(slot);
                         events.emit(PollActionError.fromFailure(failure));
                     }
                 });
-        activeRequests.add(request);
+        track(slot, request);
     }
 
     /** Exposed for tests and for the fragment's resume timer. */
@@ -367,11 +376,13 @@ public final class PollViewModel extends ViewModel {
         }
         changesInFlight = true;
         long since = lastSince;
+        RequestSlot slot = new RequestSlot();
         PollRepository.Cancellable request = repository.changes(
                 conversationId, since, RetrofitPollRepository.CHANGES_PAGE_SIZE,
                 new PollRepository.ChangesCallback() {
                     @Override
                     public void onSuccess(@NonNull PollChanges changes) {
+                        settle(slot);
                         applyChanges(changes);
                         if (changes.hasMore()) {
                             requestChanges(page + 1);
@@ -384,6 +395,7 @@ public final class PollViewModel extends ViewModel {
 
                     @Override
                     public void onFailure(@NonNull PollRepository.Failure failure) {
+                        settle(slot);
                         changesInFlight = false;
                         if (!polls.isEmpty()) {
                             refreshError = failure;
@@ -391,7 +403,7 @@ public final class PollViewModel extends ViewModel {
                         publish();
                     }
                 });
-        activeRequests.add(request);
+        track(slot, request);
     }
 
     private void applyChanges(@NonNull PollChanges changes) {
@@ -440,9 +452,11 @@ public final class PollViewModel extends ViewModel {
     private void applyOptimistic(
             @NonNull Poll previous, @NonNull List<String> selection, boolean vote) {
         Poll optimistic = previous.withSelection(selection, myUserId);
+        RequestSlot slot = new RequestSlot();
         PollRepository.ItemCallback callback = new PollRepository.ItemCallback() {
             @Override
             public void onSuccess(@NonNull Poll updated) {
+                settle(slot);
                 votingPollId = null;
                 mergePoll(updated, true);
                 selections.put(updated.getId(), new LinkedHashSet<>(updated.getMyOptionIds()));
@@ -452,6 +466,7 @@ public final class PollViewModel extends ViewModel {
 
             @Override
             public void onFailure(@NonNull PollRepository.Failure failure) {
+                settle(slot);
                 votingPollId = null;
                 Poll restored = failure == PollRepository.Failure.CLOSED
                         ? previous.asClosed(clock.instant())
@@ -473,7 +488,7 @@ public final class PollViewModel extends ViewModel {
                 ? repository.vote(conversationId, previous.getId(),
                         new ArrayList<>(selection), callback)
                 : repository.retractVote(conversationId, previous.getId(), callback);
-        activeRequests.add(request);
+        track(slot, request);
     }
 
     private void requestPage(@Nullable String before, boolean firstPage) {
@@ -491,10 +506,12 @@ public final class PollViewModel extends ViewModel {
         }
         publish();
         int requestGeneration = ++generation;
+        RequestSlot slot = new RequestSlot();
         PollRepository.Cancellable request = repository.load(
                 conversationId, before, new PollRepository.PageCallback() {
                     @Override
                     public void onSuccess(@NonNull PollPage page) {
+                        settle(slot);
                         if (requestGeneration != generation) {
                             return;
                         }
@@ -522,6 +539,7 @@ public final class PollViewModel extends ViewModel {
 
                     @Override
                     public void onFailure(@NonNull PollRepository.Failure failure) {
+                        settle(slot);
                         if (requestGeneration != generation) {
                             return;
                         }
@@ -536,7 +554,7 @@ public final class PollViewModel extends ViewModel {
                         publish();
                     }
                 });
-        activeRequests.add(request);
+        track(slot, request);
     }
 
     private void replacePoll(Poll poll) {
@@ -615,6 +633,31 @@ public final class PollViewModel extends ViewModel {
                 createdPollId, votingPollId, selectionCopy, voterNames, myUserId, admin));
     }
 
+    /** Number of repository requests still in flight; settled requests are dropped. */
+    @VisibleForTesting
+    int activeRequestCount() {
+        return activeRequests.size();
+    }
+
+    private void track(RequestSlot slot, PollRepository.Cancellable handle) {
+        slot.handle = handle;
+        // A synchronous cache hit or fake can settle before the handle is returned.
+        if (!slot.settled) {
+            activeRequests.add(slot);
+        }
+    }
+
+    private void settle(RequestSlot slot) {
+        slot.settled = true;
+        activeRequests.remove(slot);
+    }
+
+    /** One in-flight repository request, removed from the active list once it settles. */
+    private static final class RequestSlot {
+        @Nullable private PollRepository.Cancellable handle;
+        private boolean settled;
+    }
+
     @Override
     protected void onCleared() {
         generation++;
@@ -622,8 +665,11 @@ public final class PollViewModel extends ViewModel {
             viewerRequest.cancel();
             viewerRequest = null;
         }
-        for (PollRepository.Cancellable request : activeRequests) {
-            request.cancel();
+        for (RequestSlot slot : activeRequests) {
+            if (slot.handle != null) {
+                slot.handle.cancel();
+                slot.handle = null;
+            }
         }
         activeRequests.clear();
     }

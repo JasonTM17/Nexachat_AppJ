@@ -79,6 +79,29 @@ public final class AppPaletteSwatchTest {
     }
 
     @Test
+    public void nightAccentFileDefinesSecondaryTextAndOutlineRolesExplicitly() throws Exception {
+        Map<String, String> day = colors("values/colors_app_accent.xml");
+        Map<String, String> night = colors("values-night/colors_app_accent.xml");
+        for (String role : new String[]{
+                "accent_on_surface_variant", "accent_outline", "accent_outline_variant"}) {
+            assertTrue(role + " must define an explicit night value", night.containsKey(role));
+            assertFalse(role + " night value must differ from the day fallback",
+                    night.get(role).equalsIgnoreCase(day.get(role)));
+        }
+        int nightSecondary = parseArgb(night.get("accent_on_surface_variant"));
+        int nightDivider = parseArgb(night.get("accent_outline_variant"));
+        assertTrue("night secondary text must be light on dark accent surfaces",
+                luminance(nightSecondary) > 0.50);
+        assertTrue("night outline variant must stay dark instead of flipping bright",
+                luminance(nightDivider) < 0.15);
+        for (String surface : new String[]{"accent_background", "accent_low", "accent_container",
+                "accent_high", "accent_highest"}) {
+            assertTrue("night secondary text on " + surface,
+                    contrast(nightSecondary, parseArgb(night.get(surface))) >= 4.5);
+        }
+    }
+
+    @Test
     public void profileBindUsesPaletteResourcesNotHardcodedDayArgb() throws Exception {
         String source = Files.readString(
                 locateSource("feature/profile/ui/ProfileFragment.java"), StandardCharsets.UTF_8);

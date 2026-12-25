@@ -28,4 +28,7 @@
     <color name="accent_container">#21252a</color>
     <color name="accent_high">#2b3036</color>
     <color name="accent_highest">#363b42</color>
+    <color name="accent_on_surface_variant">#c9d3e0</color>
+    <color name="accent_outline">#9b8d95</color>
+    <color name="accent_outline_variant">#4f434b</color>
 </resources>

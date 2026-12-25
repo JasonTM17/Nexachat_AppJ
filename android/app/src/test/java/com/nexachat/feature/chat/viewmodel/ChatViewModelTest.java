@@ -1764,6 +1764,60 @@ public final class ChatViewModelTest {
     }
 
     @Test
+    public void queuedTextSendClearsThePersistedDraftAfterOutboxPersists() {
+        ComposerDraftRepository drafts = Mockito.mock(ComposerDraftRepository.class);
+        when(drafts.load(anyString())).thenReturn(Maybe.empty());
+        List<String> order = Collections.synchronizedList(new ArrayList<>());
+        when(drafts.save(anyString(), any())).thenAnswer(invocation ->
+                Completable.fromAction(() -> order.add("save")));
+        when(drafts.clear(anyString())).thenAnswer(invocation ->
+                Completable.fromAction(() -> order.add("clear")));
+        when(messageRepository.send(anyString(), any(), any(), anyString(), any()))
+                .thenReturn(Completable.error(new MessageRepository.QueuedForDeliveryException(
+                        new java.io.IOException("offline"))));
+        ChatViewModel vm = new ChatViewModel(
+                new SavedStateHandle(Map.of("conversationId", CONVERSATION_ID)),
+                messageRepository, conversationRepository, attachmentRepository,
+                session, tokenStore, null, null, null, null, null, drafts);
+        viewModelStore.put("chat-" + (++viewModelCount), vm);
+
+        vm.onInputChange("see you at 8");
+        vm.send();
+
+        verify(drafts).clear(CONVERSATION_ID);
+        assertEquals("", vm.getUiState().getValue().getInput());
+        assertEquals(ChatViewModel.ErrorOperation.SEND,
+                vm.getUiState().getValue().getChatError().getOperation());
+        assertTrue("draft was flushed before the queued clear", order.contains("save"));
+        assertEquals("clear must run after the send-time save", "clear", order.get(order.size() - 1));
+    }
+
+    @Test
+    public void queuedSendDoesNotClearPersistedDraftWhenUserTypedNewText() {
+        ComposerDraftRepository drafts = Mockito.mock(ComposerDraftRepository.class);
+        when(drafts.load(anyString())).thenReturn(Maybe.empty());
+        when(drafts.save(anyString(), any())).thenReturn(Completable.complete());
+        when(drafts.clear(anyString())).thenReturn(Completable.complete());
+        CompletableSubject sendGate = CompletableSubject.create();
+        when(messageRepository.send(anyString(), eq("first message"), any(), anyString(), any()))
+                .thenReturn(sendGate);
+        ChatViewModel vm = new ChatViewModel(
+                new SavedStateHandle(Map.of("conversationId", CONVERSATION_ID)),
+                messageRepository, conversationRepository, attachmentRepository,
+                session, tokenStore, null, null, null, null, null, drafts);
+        viewModelStore.put("chat-" + (++viewModelCount), vm);
+
+        vm.onComposerDraftChange(MentionDraft.empty("first message"));
+        vm.send();
+        vm.onComposerDraftChange(MentionDraft.empty("next draft"));
+        sendGate.onError(new MessageRepository.QueuedForDeliveryException(
+                new java.io.IOException("offline")));
+
+        verify(drafts, never()).clear(CONVERSATION_ID);
+        assertEquals("next draft", vm.getUiState().getValue().getInput());
+    }
+
+    @Test
     public void refusedSendRestoresTheComposerText() {
         when(messageRepository.send(anyString(), any(), any(), anyString(), any()))
                 .thenReturn(Completable.error(new IllegalStateException("offline")));

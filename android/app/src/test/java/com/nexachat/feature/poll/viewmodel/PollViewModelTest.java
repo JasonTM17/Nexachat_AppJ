@@ -352,6 +352,51 @@ public final class PollViewModelTest {
         assertFalse(viewModel.getUiState().getValue().hasMore());
     }
 
+    @Test
+    public void settledRequestsLeaveTheActiveSetAndOnlyInFlightRequestsCancelOnClear() {
+        FakeRepository repository = new FakeRepository();
+        repository.nextPage = new PollPage(List.of(
+                poll("p-1", ME, PollStatus.OPEN, null,
+                        List.of(option("o-1", "A", 0, List.of()),
+                                option("o-2", "B", 0, List.of())),
+                        List.of(), 1L)), null);
+        PollViewModel viewModel = createViewModel(repository, true, viewer(false));
+        viewModel.load();
+        for (int i = 0; i < 3; i++) {
+            viewModel.refreshChanges();
+            repository.changes.get(i).succeed(new PollChanges(List.of(), 1L, false));
+        }
+        viewModel.toggleOption("p-1", "o-1");
+        viewModel.submitVote("p-1");
+        repository.votes.get(0).succeed(poll("p-1", ME, PollStatus.OPEN, null,
+                List.of(option("o-1", "A", 1, List.of(ME)),
+                        option("o-2", "B", 0, List.of())),
+                List.of("o-1"), 2L));
+        viewModel.closePoll("p-1");
+        repository.closes.get(0).succeed(poll("p-1", ME, PollStatus.CLOSED, null,
+                List.of(option("o-1", "A", 1, List.of(ME)),
+                        option("o-2", "B", 0, List.of())),
+                List.of("o-1"), 3L));
+
+        assertEquals("settled requests must not accumulate while the board stays alive",
+                0, viewModel.activeRequestCount());
+        viewModel.refreshChanges();
+        assertEquals(1, viewModel.activeRequestCount());
+
+        viewModel.onCleared();
+
+        assertFalse(repository.pages.get(0).cancelled);
+        for (int i = 0; i < repository.changes.size() - 1; i++) {
+            assertFalse("settled change refresh " + i + " must be dropped from the active set",
+                    repository.changes.get(i).cancelled);
+        }
+        assertFalse(repository.votes.get(0).cancelled);
+        assertFalse(repository.closes.get(0).cancelled);
+        assertTrue("the still in-flight refresh must be cancelled on clear",
+                repository.changes.get(repository.changes.size() - 1).cancelled);
+        assertEquals(0, viewModel.activeRequestCount());
+    }
+
     private PollViewModel createViewModel(
             FakeRepository repository, boolean group, FakeViewer viewer) {
         SavedStateHandle savedState = new SavedStateHandle(Map.of(
@@ -479,6 +524,7 @@ public final class PollViewModelTest {
 
     private static final class PendingPage implements PollRepository.Cancellable {
         private final PollRepository.PageCallback callback;
+        private boolean cancelled;
 
         public PendingPage(PollRepository.PageCallback callback) {
             this.callback = callback;
@@ -488,12 +534,13 @@ public final class PollViewModelTest {
             callback.onSuccess(page);
         }
 
-        @Override public void cancel() { }
+        @Override public void cancel() { cancelled = true; }
     }
 
     private static final class PendingChanges implements PollRepository.Cancellable {
         private final long since;
         private final PollRepository.ChangesCallback callback;
+        private boolean cancelled;
 
         public PendingChanges(long since, PollRepository.ChangesCallback callback) {
             this.since = since;
@@ -508,12 +555,13 @@ public final class PollViewModelTest {
             callback.onFailure(failure);
         }
 
-        @Override public void cancel() { }
+        @Override public void cancel() { cancelled = true; }
     }
 
     private static final class PendingItem implements PollRepository.Cancellable {
         private final List<String> optionIds;
         private final PollRepository.ItemCallback callback;
+        private boolean cancelled;
 
         public PendingItem(List<String> optionIds, PollRepository.ItemCallback callback) {
             this.optionIds = optionIds;
@@ -528,11 +576,12 @@ public final class PollViewModelTest {
             callback.onFailure(failure);
         }
 
-        @Override public void cancel() { }
+        @Override public void cancel() { cancelled = true; }
     }
 
     private static final class PendingDelete implements PollRepository.Cancellable {
         private final PollRepository.DeleteCallback callback;
+        private boolean cancelled;
 
         public PendingDelete(PollRepository.DeleteCallback callback) {
             this.callback = callback;
@@ -546,12 +595,13 @@ public final class PollViewModelTest {
             callback.onFailure(failure);
         }
 
-        @Override public void cancel() { }
+        @Override public void cancel() { cancelled = true; }
     }
 
     private static final class PendingCreate implements PollRepository.Cancellable {
         private final PollDraft draft;
         private final PollRepository.ItemCallback callback;
+        private boolean cancelled;
 
         public PendingCreate(PollDraft draft, PollRepository.ItemCallback callback) {
             this.draft = draft;
@@ -562,6 +612,6 @@ public final class PollViewModelTest {
             callback.onSuccess(poll);
         }
 
-        @Override public void cancel() { }
+        @Override public void cancel() { cancelled = true; }
     }
 }
