@@ -12,11 +12,11 @@ public enum ChatColor {
     PLUM(0xFF75436D, 0xFF67355D),
     INDIGO(0xFF3949AB, 0xFF303F9F),
     BLUE(0xFF1565C0, 0xFF0D47A1),
-    TEAL(0xFF00796B, 0xFF00695C),
-    GREEN(0xFF2E7D32, 0xFF1B5E20),
+    TEAL(0xFF00695C, 0xFF00574D),
+    GREEN(0xFF236B27, 0xFF1B5E20),
     AMBER(0xFFBF360C, 0xFFA5360B),
     ROSE(0xFFC2185B, 0xFF880E4F),
-    SLATE(0xFF546E7A, 0xFF455A64);
+    SLATE(0xFF455A64, 0xFF37474F);
 
     /** Applied when there is no saved choice. Keep existing enum names stable. */
     public static final ChatColor DEFAULT = PLUM;
