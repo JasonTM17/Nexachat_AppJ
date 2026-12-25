@@ -22,6 +22,7 @@ public class ObservabilityMetricsTest {
         assertThat(registry.find(ObservabilityMetrics.OUTBOX_REPLAYS).counter()).isNotNull();
         assertThat(registry.find(ObservabilityMetrics.IDEMPOTENCY_REPLAYS).counter()).isNotNull();
         assertThat(registry.find(ObservabilityMetrics.STOMP_EVENTS).counter()).isNotNull();
+        assertThat(registry.find(ObservabilityMetrics.STOMP_SESSIONS_REJECTED).counter()).isNotNull();
         assertThat(registry.find(ObservabilityMetrics.DELTA_SYNC_DURATION).timer()).isNotNull();
         assertThat(registry.find(ObservabilityMetrics.DELTA_SYNC_BYTES).summary()).isNotNull();
         assertThat(registry.find(ObservabilityMetrics.PUSH_SENDS).counter()).isNotNull();
@@ -52,6 +53,8 @@ public class ObservabilityMetricsTest {
     @Test
     public void recordsStompPushAndAuthMetrics() {
         metrics.recordStompEvent("CONNECT");
+        metrics.recordStompSessionRejected("total_limit");
+        metrics.recordStompSessionRejected("per_user_limit");
         metrics.recordPushSend("SUCCESS");
         metrics.recordPushSend("UNREGISTERED");
         metrics.recordRateLimitRejection("message-send");
@@ -59,6 +62,10 @@ public class ObservabilityMetricsTest {
 
         assertThat(registry.get(ObservabilityMetrics.STOMP_EVENTS)
                 .tag("event", "CONNECT").counter().count()).isEqualTo(1);
+        assertThat(registry.get(ObservabilityMetrics.STOMP_SESSIONS_REJECTED)
+                .tag("reason", "total_limit").counter().count()).isEqualTo(1);
+        assertThat(registry.get(ObservabilityMetrics.STOMP_SESSIONS_REJECTED)
+                .tag("reason", "per_user_limit").counter().count()).isEqualTo(1);
         assertThat(registry.get(ObservabilityMetrics.PUSH_SENDS)
                 .tag("result", "SUCCESS").counter().count()).isEqualTo(1);
         assertThat(registry.get(ObservabilityMetrics.PUSH_SENDS)
@@ -115,6 +122,8 @@ public class ObservabilityMetricsTest {
         metrics.recordOutboxReplay();
         metrics.recordIdempotencyReplay();
         metrics.recordStompEvent("CONNECT");
+        metrics.recordStompSessionRejected("total_limit");
+        metrics.recordStompSessionRejected("per_user_limit");
         metrics.recordDeltaSync(10, 2048, true);
         metrics.recordPushSend("SUCCESS");
         metrics.recordCallTransition("accept", "ACTIVE", "NONE");

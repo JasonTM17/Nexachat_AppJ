@@ -92,6 +92,15 @@ RUN java \
 FROM runtime AS final
 COPY --from=cds /app/application.jsa /app/application.jsa
 
+# Release identity baked at image build time (after AppCDS so layer caches stay warm).
+# Empty defaults preserve OpsReleaseMetadata fallback behavior; runtime env vars still override.
+ARG NEXACHAT_BUILD_SHA=""
+ARG NEXACHAT_BUILD_VERSION=""
+ARG NEXACHAT_BUILD_BUILT_AT=""
+ENV NEXACHAT_BUILD_SHA=${NEXACHAT_BUILD_SHA} \
+    NEXACHAT_BUILD_VERSION=${NEXACHAT_BUILD_VERSION} \
+    NEXACHAT_BUILD_BUILT_AT=${NEXACHAT_BUILD_BUILT_AT}
+
 EXPOSE 8080
 
 # -Xshare stays on "auto": if the archive is ever unusable the JVM logs a

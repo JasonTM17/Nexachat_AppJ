@@ -1,6 +1,7 @@
 package com.nexachat.feature.groupcall.service;
 
 import android.Manifest;
+import android.annotation.SuppressLint;
 import android.app.Notification;
 import android.app.Service;
 import android.content.Context;
@@ -87,7 +88,11 @@ public class GroupCallForegroundService extends Service {
     }
 
     /** Foreground-service type bit mask for the given platform level and grants. */
+    @SuppressLint("InlinedApi")
     public static int foregroundType(int sdkInt, boolean video, boolean cameraGranted) {
+        if (sdkInt < Build.VERSION_CODES.R) {
+            return 0;
+        }
         int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
         if (video && cameraGranted) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
         return type;
@@ -177,7 +182,7 @@ public class GroupCallForegroundService extends Service {
             return;
         }
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 startForeground(GroupCallNotifications.NOTIFICATION_ID, notification,
                         foregroundType(Build.VERSION.SDK_INT, video, cameraGranted));
             } else {
@@ -188,7 +193,7 @@ public class GroupCallForegroundService extends Service {
             GroupCallLog.w("foreground start failed");
             // Android 14+ can reject the camera type; fall back to microphone-only.
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     startForeground(GroupCallNotifications.NOTIFICATION_ID, notification,
                             ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
                 } else {

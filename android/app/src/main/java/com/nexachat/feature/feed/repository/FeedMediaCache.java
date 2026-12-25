@@ -15,6 +15,7 @@ import androidx.media3.datasource.cache.CacheWriter;
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor;
 import androidx.media3.datasource.cache.SimpleCache;
 import java.io.File;
+import java.lang.ref.WeakReference;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.logging.Logger;
@@ -42,7 +43,7 @@ public final class FeedMediaCache {
     private static final Runnable PREFETCH_DRAIN = FeedMediaCache::drainPrefetch;
     @Nullable private static String pendingPrefetchUrl;
     @Nullable private static OkHttpClient pendingPrefetchClient;
-    @Nullable private static Context pendingPrefetchContext;
+    @Nullable private static WeakReference<Context> pendingPrefetchContext;
     @Nullable private static String runningPrefetchUrl;
     @Nullable private static CacheWriter runningPrefetchWriter;
 
@@ -75,8 +76,10 @@ public final class FeedMediaCache {
         if (absoluteUrl == null || absoluteUrl.isBlank()) {
             return;
         }
-        Context application = context.getApplicationContext();
-        Context appContext = application != null ? application : context;
+        Context appContext = context.getApplicationContext();
+        if (appContext == null) {
+            return;
+        }
         CacheWriter staleWriter = null;
         synchronized (PREFETCH_LOCK) {
             // A newer target supersedes the in-flight clip too, so its bandwidth goes to the
@@ -86,7 +89,7 @@ public final class FeedMediaCache {
             }
             pendingPrefetchUrl = absoluteUrl;
             pendingPrefetchClient = okHttpClient;
-            pendingPrefetchContext = appContext;
+            pendingPrefetchContext = new WeakReference<>(appContext);
         }
         if (staleWriter != null) {
             staleWriter.cancel();
@@ -101,7 +104,7 @@ public final class FeedMediaCache {
         synchronized (PREFETCH_LOCK) {
             url = pendingPrefetchUrl;
             okHttpClient = pendingPrefetchClient;
-            appContext = pendingPrefetchContext;
+            appContext = pendingPrefetchContext == null ? null : pendingPrefetchContext.get();
             pendingPrefetchUrl = null;
             pendingPrefetchClient = null;
             pendingPrefetchContext = null;

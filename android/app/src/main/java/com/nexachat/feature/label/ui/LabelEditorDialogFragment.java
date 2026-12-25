@@ -1,6 +1,7 @@
 package com.nexachat.feature.label.ui;
 
 import android.app.Dialog;
+import android.content.DialogInterface;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.os.Bundle;
@@ -141,12 +142,6 @@ public final class LabelEditorDialogFragment extends DialogFragment {
                 .setNegativeButton(R.string.action_cancel, null)
                 .create();
         editorDialog = editor;
-        editor.setOnDismissListener(d -> {
-            if (editorDialog == editor) {
-                editorDialog = null;
-                saveInFlight = false;
-            }
-        });
         editor.setOnShowListener(ignored -> {
             FormDialogs.resizeAboveIme(editor);
             android.widget.Button positive = editor.getButton(AlertDialog.BUTTON_POSITIVE);
@@ -236,6 +231,15 @@ public final class LabelEditorDialogFragment extends DialogFragment {
                 : getDialog() instanceof AlertDialog found ? found : null;
         if (alert != null && alert.getButton(AlertDialog.BUTTON_POSITIVE) != null) {
             alert.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(enabled);
+        }
+    }
+
+    @Override
+    public void onDismiss(@NonNull DialogInterface dialog) {
+        super.onDismiss(dialog);
+        if (editorDialog == dialog) {
+            editorDialog = null;
+            saveInFlight = false;
         }
     }
 

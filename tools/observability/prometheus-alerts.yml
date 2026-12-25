@@ -100,3 +100,25 @@ groups:
         annotations:
           summary: Storage stream consumption p95 is above 60 seconds
           description: "p95 stream consumption has been above 60s for 10 minutes; check for stalled clients or slow object storage."
+
+  - name: nexachat-realtime
+    rules:
+      - alert: NexaChatWsSessionCapacityHigh
+        expr: |
+          nexachat_ws_sessions_active / clamp_min(nexachat_ws_sessions_max, 1) > 0.85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: WebSocket session capacity is above 85%
+          description: "Active authenticated STOMP sessions have exceeded 85% of the configured per-node limit for 5 minutes."
+
+      - alert: NexaChatWsSessionsRejected
+        expr: |
+          sum(increase(nexachat_ws_sessions_rejected_total[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: WebSocket sessions are being rejected
+          description: "One or more STOMP session admission attempts were rejected by total or per-user limits over the last 5 minutes."

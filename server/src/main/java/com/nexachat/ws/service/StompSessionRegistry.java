@@ -1,10 +1,12 @@
 package com.nexachat.ws.service;
 
 import com.nexachat.auth.event.AccessTokensRevokedEvent;
+import com.nexachat.observability.metrics.ObservabilityMetrics;
 import com.nexachat.user.repository.UserRepository;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.event.EventListener;
@@ -62,6 +64,7 @@ public class StompSessionRegistry implements WebSocketHandlerDecoratorFactory, W
     private static final int SESSION_TRANSPORT_LOCK_STRIPES = 64;
 
     private final UserRepository userRepository;
+    private final ObservabilityMetrics metrics;
     private final int maxTotalSessions;
     private final int maxSessionsPerUser;
     private final int sendBufferSizeBytes;
@@ -82,7 +85,17 @@ public class StompSessionRegistry implements WebSocketHandlerDecoratorFactory, W
             });
 
     public StompSessionRegistry(UserRepository userRepository) {
-        this(userRepository, DEFAULT_MAX_TOTAL_SESSIONS, MAX_SESSIONS_PER_USER, DEFAULT_SEND_BUFFER_BYTES);
+        this(userRepository, DEFAULT_MAX_TOTAL_SESSIONS, MAX_SESSIONS_PER_USER, DEFAULT_SEND_BUFFER_BYTES,
+                (ObservabilityMetrics) null);
+    }
+
+    public StompSessionRegistry(
+            UserRepository userRepository,
+            int maxTotalSessions,
+            int maxSessionsPerUser,
+            int sendBufferSizeBytes) {
+        this(userRepository, maxTotalSessions, maxSessionsPerUser, sendBufferSizeBytes,
+                (ObservabilityMetrics) null);
     }
 
     @Autowired
@@ -90,11 +103,34 @@ public class StompSessionRegistry implements WebSocketHandlerDecoratorFactory, W
             UserRepository userRepository,
             @Value("${nexachat.ws.max-total-sessions:150}") int maxTotalSessions,
             @Value("${nexachat.ws.max-sessions-per-user:5}") int maxSessionsPerUser,
-            @Value("${nexachat.ws.send-buffer-size-bytes:131072}") int sendBufferSizeBytes) {
+            @Value("${nexachat.ws.send-buffer-size-bytes:131072}") int sendBufferSizeBytes,
+            ObjectProvider<ObservabilityMetrics> metricsProvider) {
+        this(userRepository, maxTotalSessions, maxSessionsPerUser, sendBufferSizeBytes,
+                metricsProvider == null ? null : metricsProvider.getIfAvailable());
+    }
+
+    public StompSessionRegistry(
+            UserRepository userRepository,
+            int maxTotalSessions,
+            int maxSessionsPerUser,
+            int sendBufferSizeBytes,
+            ObservabilityMetrics metrics) {
         this.userRepository = userRepository;
+        this.metrics = metrics;
         this.maxTotalSessions = Math.max(1, maxTotalSessions);
         this.maxSessionsPerUser = Math.max(1, maxSessionsPerUser);
         this.sendBufferSizeBytes = Math.max(16 * 1024, sendBufferSizeBytes);
+        if (metrics != null) {
+            metrics.registerStompSessionGauges(this::activeSessionCount, this::maxTotalSessions);
+        }
+    }
+
+    public int activeSessionCount() {
+        return userBySession.size();
+    }
+
+    public int maxTotalSessions() {
+        return maxTotalSessions;
     }
 
     @Override
@@ -231,16 +267,32 @@ public class StompSessionRegistry implements WebSocketHandlerDecoratorFactory, W
 
     /** False once total sessions or {@code userId} session count reaches configured limit. */
     public boolean canOpenSession(UUID userId) {
-        if (userBySession.size() >= maxTotalSessions) {
+        int active = userBySession.size();
+        if (active >= maxTotalSessions) {
+            recordRejection("total_limit", active, -1);
             return false;
         }
         synchronized (userLifecycleLock(userId)) {
-            if (userBySession.size() >= maxTotalSessions) {
+            active = userBySession.size();
+            if (active >= maxTotalSessions) {
+                recordRejection("total_limit", active, -1);
                 return false;
             }
             Set<String> sessions = sessionsByUser.get(userId);
-            return sessions == null || sessions.size() < maxSessionsPerUser;
+            if (sessions != null && sessions.size() >= maxSessionsPerUser) {
+                recordRejection("per_user_limit", active, sessions.size());
+                return false;
+            }
+            return true;
         }
+    }
+
+    private void recordRejection(String reason, int activeTotal, int userSessionCount) {
+        if (metrics != null) {
+            metrics.recordStompSessionRejected(reason);
+        }
+        log.warn("STOMP session admission rejected: reason={} activeSessions={} maxTotalSessions={} userSessions={} maxSessionsPerUser={}",
+                reason, activeTotal, maxTotalSessions, userSessionCount, maxSessionsPerUser);
     }
 
     /** Closes a socket whose handshake or executor-time authentication was rejected. */

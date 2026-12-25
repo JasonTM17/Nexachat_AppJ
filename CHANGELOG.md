@@ -6,6 +6,30 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+- **Observability & container release identity**:
+  - **Container / CI**: `server/Dockerfile` accepts build-time
+    `NEXACHAT_BUILD_SHA`, `NEXACHAT_BUILD_VERSION`, and
+    `NEXACHAT_BUILD_BUILT_AT` arguments in the final stage (after AppCDS so
+    layer caches stay warm); `.github/workflows/ci.yml`'s `publish-container`
+    job populates them along with matching OCI image labels so
+    `/api/v1/meta/runtime` reports real release identity (overridable at
+    runtime). Guarded by `tools/checks/test_dockerfile_build_metadata.py`.
+  - **Server realtime telemetry**: `StompSessionRegistry` registers
+    `nexachat.ws.sessions.active` and `nexachat.ws.sessions.max` gauges,
+    increments `nexachat.ws.sessions.rejected` (`reason=total_limit|per_user_limit`),
+    and emits PII-free warning logs on admission rejection. Added
+    `nexachat-realtime` alert rules to `tools/observability/prometheus-alerts.yml`.
+- **Android lifecycle & lint hardening**:
+  - `LabelEditorDialogFragment` handles dismissal via `onDismiss()` instead of
+    `setOnDismissListener()` in `onCreateDialog()`.
+  - `FeedMediaCache` holds its pending prefetch application `Context` via
+    `WeakReference` to avoid static-field leaks.
+  - `GroupCallForegroundService` gates microphone/camera foreground-service
+    type flags at API 30 (`Build.VERSION_CODES.R`) and matches the test matrix.
+  - `GroupCallAlertLedger` and `SocialActivityAlertLedger` retain their
+    `SessionEvents` RxJava `Disposable`; `AuthInterceptorTokenCacheTest` and
+    `TokenStoreAccessCacheTest` assert returned session epochs.
+
 ## [1.2.120] - 2026-12-25
 
 - **Performance & reliability**:

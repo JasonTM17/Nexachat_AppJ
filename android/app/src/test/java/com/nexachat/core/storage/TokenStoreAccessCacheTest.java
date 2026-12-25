@@ -133,8 +133,8 @@ public final class TokenStoreAccessCacheTest {
         FakeDataStore dataStore = new FakeDataStore();
         CountingCipher cipher = new CountingCipher();
         TokenStore store = new TokenStore(dataStore.rx, cipher);
-        store.establishNewSession("access-1", 1_700_000_000_000L, "refresh-1", RECALL)
-                .blockingGet();
+        assertEquals(1L, store.establishNewSession("access-1", 1_700_000_000_000L, "refresh-1", RECALL)
+                .blockingGet().longValue());
 
         // Login publishes the fresh access token directly; the encrypted values stay on disk.
         assertEquals("access-1", store.readAccessToken().blockingGet());
@@ -167,7 +167,8 @@ public final class TokenStoreAccessCacheTest {
         FakeDataStore dataStore = new FakeDataStore();
         CountingCipher cipher = new CountingCipher();
         TokenStore store = new TokenStore(dataStore.rx, cipher);
-        store.establishNewSession("access-1", 1_000L, "refresh-1", RECALL).blockingGet();
+        assertEquals(1L, store.establishNewSession("access-1", 1_000L, "refresh-1", RECALL)
+                .blockingGet().longValue());
         assertTrue(store.reservePendingRefresh(1L, "refresh-1", "request-key-1").blockingGet());
 
         store.commitRefreshRotation(
@@ -192,7 +193,8 @@ public final class TokenStoreAccessCacheTest {
         FakeDataStore dataStore = new FakeDataStore();
         CountingCipher cipher = new CountingCipher();
         TokenStore store = new TokenStore(dataStore.rx, cipher);
-        store.establishNewSession("access-a", 1_000L, "refresh-a", RECALL).blockingGet();
+        assertEquals(1L, store.establishNewSession("access-a", 1_000L, "refresh-a", RECALL)
+                .blockingGet().longValue());
         assertEquals("access-a", store.readAccessTokenForSession(1L).blockingGet());
 
         long closingEpoch = store.reserveSessionClosing(1L).blockingGet();
@@ -223,7 +225,8 @@ public final class TokenStoreAccessCacheTest {
         FakeDataStore dataStore = new FakeDataStore();
         CountingCipher cipher = new CountingCipher();
         TokenStore store = new TokenStore(dataStore.rx, cipher);
-        store.establishNewSession("access-1", 1_000L, "refresh-1", RECALL).blockingGet();
+        assertEquals(1L, store.establishNewSession("access-1", 1_000L, "refresh-1", RECALL)
+                .blockingGet().longValue());
 
         store.markSessionReauthRequired(1L).blockingAwait();
         assertNull(store.readAccessTokenForSession(1L).blockingGet());
@@ -244,7 +247,8 @@ public final class TokenStoreAccessCacheTest {
         FakeDataStore dataStore = new FakeDataStore();
         CountingCipher cipher = new CountingCipher();
         TokenStore seed = new TokenStore(dataStore.rx, cipher);
-        seed.establishNewSession("access-1", 1_000L, "refresh-1", RECALL).blockingGet();
+        assertEquals(1L, seed.establishNewSession("access-1", 1_000L, "refresh-1", RECALL)
+                .blockingGet().longValue());
 
         TokenStore cold = new TokenStore(dataStore.rx, cipher);
         cipher.decryptCalls.set(0);
@@ -292,7 +296,8 @@ public final class TokenStoreAccessCacheTest {
         FakeDataStore dataStore = new FakeDataStore();
         CountingCipher cipher = new CountingCipher();
         TokenStore seed = new TokenStore(dataStore.rx, cipher);
-        seed.establishNewSession("access-1", 1_000L, "refresh-1", RECALL).blockingGet();
+        assertEquals(1L, seed.establishNewSession("access-1", 1_000L, "refresh-1", RECALL)
+                .blockingGet().longValue());
 
         TokenStore cold = new TokenStore(dataStore.rx, cipher);
         dataStore.failNextDataReads.set(1);
@@ -311,7 +316,8 @@ public final class TokenStoreAccessCacheTest {
         FakeDataStore dataStore = new FakeDataStore();
         CountingCipher cipher = new CountingCipher();
         TokenStore seed = new TokenStore(dataStore.rx, cipher);
-        seed.establishNewSession("access-1", 1_000L, "refresh-1", RECALL).blockingGet();
+        assertEquals(1L, seed.establishNewSession("access-1", 1_000L, "refresh-1", RECALL)
+                .blockingGet().longValue());
 
         cipher.failDecrypt = true;
         TokenStore cold = new TokenStore(dataStore.rx, cipher);

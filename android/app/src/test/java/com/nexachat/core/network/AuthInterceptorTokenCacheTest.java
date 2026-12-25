@@ -162,8 +162,8 @@ public final class AuthInterceptorTokenCacheTest {
     @Test
     public void repeatedRequestsReuseCachedAccessTokenAfterColdRestart() throws Exception {
         TokenStore seed = new TokenStore(dataStore.rx, cipher);
-        seed.establishNewSession("access-1", 1_700_000_000_000L, "refresh-1", RECALL)
-                .blockingGet();
+        assertEquals(1L, seed.establishNewSession("access-1", 1_700_000_000_000L, "refresh-1", RECALL)
+                .blockingGet().longValue());
         TokenStore restarted = new TokenStore(dataStore.rx, cipher);
         OkHttpClient client = client(restarted);
 
@@ -183,7 +183,8 @@ public final class AuthInterceptorTokenCacheTest {
     @Test
     public void refreshRotationLogoutAndAccountSwitchUpdateInterceptedBearer() throws Exception {
         TokenStore store = new TokenStore(dataStore.rx, cipher);
-        store.establishNewSession("access-1", 1_000L, "refresh-1", RECALL).blockingGet();
+        assertEquals(1L, store.establishNewSession("access-1", 1_000L, "refresh-1", RECALL)
+                .blockingGet().longValue());
         OkHttpClient client = client(store);
         assertEquals("Bearer access-1", executeAndTake(client, "/api/v1/users/me"));
 
@@ -219,7 +220,8 @@ public final class AuthInterceptorTokenCacheTest {
     @Test
     public void unauthorizedRecoveryPublishesRotatedAccessTokenToCache() throws Exception {
         TokenStore store = new TokenStore(dataStore.rx, cipher);
-        store.establishNewSession("access-1", 1_000L, "refresh-1", RECALL).blockingGet();
+        assertEquals(1L, store.establishNewSession("access-1", 1_000L, "refresh-1", RECALL)
+                .blockingGet().longValue());
         AuthApi authApi = mock(AuthApi.class);
         @SuppressWarnings("unchecked")
         Call<AuthResponse> refreshCall = mock(Call.class);
@@ -266,7 +268,8 @@ public final class AuthInterceptorTokenCacheTest {
     @Test
     public void concurrentRequestsShareOneColdLoadThroughInterceptor() throws Exception {
         TokenStore seed = new TokenStore(dataStore.rx, cipher);
-        seed.establishNewSession("access-1", 1_000L, "refresh-1", RECALL).blockingGet();
+        assertEquals(1L, seed.establishNewSession("access-1", 1_000L, "refresh-1", RECALL)
+                .blockingGet().longValue());
         TokenStore cold = new TokenStore(dataStore.rx, cipher);
         OkHttpClient client = client(cold);
         cipher.decryptEntered = new CountDownLatch(1);

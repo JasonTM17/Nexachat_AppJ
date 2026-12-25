@@ -4,6 +4,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
 import com.nexachat.core.network.client.SessionEvents;
+import io.reactivex.rxjava3.disposables.Disposable;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -40,11 +41,12 @@ public final class GroupCallAlertLedger {
 
     private final LongSupplier clock;
     private final Map<String, Entry> entries = new LinkedHashMap<>();
+    @Nullable private final Disposable sessionSubscription;
 
     @Inject
     public GroupCallAlertLedger(@NonNull SessionEvents sessionEvents) {
-        this(System::currentTimeMillis);
-        Objects.requireNonNull(sessionEvents, "sessionEvents")
+        this.clock = System::currentTimeMillis;
+        this.sessionSubscription = Objects.requireNonNull(sessionEvents, "sessionEvents")
                 .getEvents()
                 .mergeWith(sessionEvents.getLifecycleEvents())
                 .subscribe(this::onSessionEvent, ignored -> { });
@@ -53,6 +55,7 @@ public final class GroupCallAlertLedger {
     @VisibleForTesting
     public GroupCallAlertLedger(@NonNull LongSupplier clock) {
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.sessionSubscription = null;
     }
 
     private synchronized void onSessionEvent(@Nullable SessionEvents.Event event) {
