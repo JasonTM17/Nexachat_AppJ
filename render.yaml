@@ -44,12 +44,12 @@ services:
     envVars:
       # ---- Process / runtime ------------------------------------------------
       # Render defaults PORT to 10000; the app and the image health check use
-      # 8080 (application.yml:2, server/Dockerfile:95).
+      # 8080 (application.yml:2, server/Dockerfile:109).
       - key: PORT
         value: "8080"
       - key: SPRING_PROFILES_ACTIVE
         value: prod,render,json-logs
-      # Replaces the image default (server/Dockerfile:99). MaxRAMPercentage=50
+      # Replaces the image default (server/Dockerfile:113). MaxRAMPercentage=50
       # reserves half of the 512 MB cgroup for heap; metaspace gets 192m because
       # the class set exceeded the former 128m cap and exited with OutOfMemory
       # Error: Metaspace. SerialGC and C1-only compilation avoid competing

@@ -218,34 +218,34 @@ manually to the service):
 |---|---|---|
 | `PORT` | `application.yml:2` | `8080`; Render's default is `10000` |
 | `SPRING_PROFILES_ACTIVE` | `logback-spring.xml:10` | `prod,render,json-logs` |
-| `JAVA_OPTS` | `render.yaml` (overrides `server/Dockerfile:99`) | 512 MB JVM fit; loads the AppCDS archive built into the image |
-| `DATABASE_URL` | `application-prod.yml:55` | direct shared PostgreSQL JDBC URL, `sslmode=require` |
-| `DATABASE_USER` | `application-prod.yml:56` | |
-| `DATABASE_PASSWORD` | `application-prod.yml:57` | secret |
-| `JWT_SECRET` | `application-prod.yml:79` | generated; ≥ 32 bytes (`JwtService.java:37-49`) |
-| `NEXACHAT_REFRESH_REPLAY_KEY` | `application.yml:110` | generated; base64 of exactly 32 bytes |
-| `NEXACHAT_CORS_ALLOWED_ORIGINS` | `application.yml:136` | `https://nexachat.io.vn` for web account deletion |
-| `NEXACHAT_TRUSTED_PROXY_CIDRS` | `application.yml:170` | `10.0.0.0/8,::1/128` for the Render peers described in §8 |
-| `NEXACHAT_CLIENT_IP_HEADER` | `application.yml:174` | `CF-Connecting-IP` as overwritten by Cloudflare, see §8 |
-| `STORAGE_ROOT` | `application-prod.yml:84` | `/app/data/uploads`; also the `diskSpace` health path |
+| `JAVA_OPTS` | `render.yaml` (overrides `server/Dockerfile:113`) | 512 MB JVM fit; loads the AppCDS archive built into the image |
+| `DATABASE_URL` | `application-prod.yml:81` | direct shared PostgreSQL JDBC URL, `sslmode=require` |
+| `DATABASE_USER` | `application-prod.yml:82` | |
+| `DATABASE_PASSWORD` | `application-prod.yml:83` | secret |
+| `JWT_SECRET` | `application-prod.yml:119` | generated; ≥ 32 bytes (`JwtService.java:37-49`) |
+| `NEXACHAT_REFRESH_REPLAY_KEY` | `application.yml:136` | generated; base64 of exactly 32 bytes |
+| `NEXACHAT_CORS_ALLOWED_ORIGINS` | `application.yml:165` | `https://nexachat.io.vn` for web account deletion |
+| `NEXACHAT_TRUSTED_PROXY_CIDRS` | `application.yml:175` | `10.0.0.0/8,::1/128` for the Render peers described in §8 |
+| `NEXACHAT_CLIENT_IP_HEADER` | `application.yml:179` | `CF-Connecting-IP` as overwritten by Cloudflare, see §8 |
+| `STORAGE_ROOT` | `application-prod.yml:124` | `/app/data/uploads`; also the `diskSpace` health path |
 | `NEXACHAT_STORAGE_PROVIDER` | `render.yaml` | `azure` |
 | `NEXACHAT_STORAGE_AZURE_ACCOUNT_NAME` | `application.yml` | Same account as the primary API |
 | `NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY` | `application.yml` | Secret supplied in Render |
 | `NEXACHAT_STORAGE_AZURE_CONTAINER` | `application.yml` | Same private container as the primary API |
-| `NEXACHAT_MAIL_PROVIDER` | `application.yml:98` | `resend`; SMTP ports are blocked on Render Free |
-| `RESEND_API_KEY` | `application.yml:107` | secret |
-| `RESEND_FROM` | `application.yml:99` | sender on a domain verified in Resend |
-| `FCM_ENABLED` | `application.yml:387` | `false` until credentials exist |
-| `FCM_PROJECT_ID` | `application.yml:388` | |
-| `FCM_SERVICE_ACCOUNT_JSON` | `application.yml:390` | full JSON inline, no file needed (`GoogleServiceAccountCredentialsFactory.java:58-101`) |
-| `FIREBASE_REALTIME_ENABLED` | `application.yml:399` | `false` |
-| `FIREBASE_DATABASE_URL` | `application.yml:402` | only when the bridge is enabled |
-| `NEXACHAT_GOOGLE_SIGNIN_ENABLED` | `application.yml:124` | `false`; all `/api/v1/auth/google/*` answer 404 while off |
+| `NEXACHAT_MAIL_PROVIDER` | `application.yml:124` | `resend`; SMTP ports are blocked on Render Free |
+| `RESEND_API_KEY` | `application.yml:133` | secret |
+| `RESEND_FROM` | `application.yml:125` | sender on a domain verified in Resend |
+| `FCM_ENABLED` | `application.yml:560` | `false` until credentials exist |
+| `FCM_PROJECT_ID` | `application.yml:561` | |
+| `FCM_SERVICE_ACCOUNT_JSON` | `application.yml:563` | full JSON inline, no file needed (`GoogleServiceAccountCredentialsFactory.java:58-101`) |
+| `FIREBASE_REALTIME_ENABLED` | `application.yml:572` | `false` |
+| `FIREBASE_DATABASE_URL` | `application.yml:575` | only when the bridge is enabled |
+| `NEXACHAT_GOOGLE_SIGNIN_ENABLED` | `application.yml:150` | `false`; all `/api/v1/auth/google/*` answer 404 while off |
 | `NEXACHAT_GOOGLE_SIGNUP_ENABLED` | `nexachat.google.signin.signup-enabled` | `false`; Google **account creation** from an unknown Google `sub`; needs sign-in enabled |
-| `NEXACHAT_GOOGLE_WEB_CLIENT_ID` | `application.yml:125` | secret when sign-in is enabled; expected ID token `aud` |
-| `NEXACHAT_GOOGLE_ANDROID_CLIENT_IDS` | `application.yml:127` | secret when sign-in is enabled; comma-separated Android OAuth IDs trusted as `azp` |
-| `NEXACHAT_GOOGLE_JWKS_URI` | `application.yml:128` | public Google JWKS URL; override only in tests |
-| `NEXACHAT_GOOGLE_NONCE_TTL_SECONDS` | `application.yml:129` | `300` |
+| `NEXACHAT_GOOGLE_WEB_CLIENT_ID` | `application.yml:151` | secret when sign-in is enabled; expected ID token `aud` |
+| `NEXACHAT_GOOGLE_ANDROID_CLIENT_IDS` | `application.yml:153` | secret when sign-in is enabled; comma-separated Android OAuth IDs trusted as `azp` |
+| `NEXACHAT_GOOGLE_JWKS_URI` | `application.yml:154` | public Google JWKS URL; override only in tests |
+| `NEXACHAT_GOOGLE_NONCE_TTL_SECONDS` | `application.yml:155` | `300` |
 
 Line numbers reflect the current server codebase on main.
 
@@ -388,25 +388,25 @@ order of magnitude smaller than a real spin-up. Never average the two.
 
 ### What the render profile pins
 
-`SPRING_PROFILES_ACTIVE: prod,render,json-logs` (`render.yaml:38-39`) is the
+`SPRING_PROFILES_ACTIVE: prod,render,json-logs` (`render.yaml:50-51`) is the
 only thing that loads `application-render.yml`; Compose and test runs never see
 it. Every knob below is deliberate and documented at its source:
 
 | Knob | Value | Why | Source |
 |---|---|---|---|
-| Tomcat request threads | max 20, min-spare 2 | "0.1 CPU cannot use Tomcat's default 200 request threads; a small pool keeps the 512 MB box from spending memory on idle stacks" | `application-render.yml:10-16` |
+| Tomcat request threads | max 20, min-spare 2 | "0.1 CPU cannot use Tomcat's default 200 request threads; a small pool keeps the 512 MB box from spending memory on idle stacks" | `application-render.yml:11-16` |
 | Tomcat accept queue / connections | `accept-count: 50`, `max-connections: 200` | queue instead of refusing while all 20 threads are busy | `application-render.yml:17-18` |
-| Hikari pool size | max 5 | one 0.1 CPU instance needs far fewer connections than the shared Azure Database for PostgreSQL Flexible Server allows (legacy Neon 0.25 CU allowed 105) | `application-render.yml:23-26` |
-| Hikari idle policy | `minimum-idle: 0`, `idle-timeout: 60000` | idle connections are released after 1 minute on the small Render box (also lets legacy standalone Neon Free compute suspend) | `application-render.yml:27-30` |
-| Hikari timeouts | connect 20 s, validate 3 s, max lifetime 20 min, leak warn 60 s | bounds a slow database connection/wake instead of blocking a request thread forever | `application-render.yml:31-34` |
-| Heap | `-XX:MaxRAMPercentage=50.0` of 512 MB | leaves room for metaspace, code cache, thread stacks and direct buffers inside the cgroup (`render.yaml:40-45`) | `render.yaml:48` |
-| GC and JIT | `-XX:+UseSerialGC`, `-XX:TieredStopAtLevel=1` (C1 only) | "avoid competing GC/JIT threads on 0.1 CPU" (`render.yaml:42-43`) | `render.yaml:49,53` |
-| Thread stacks | `-Xss512k` | 20 Tomcat threads plus the STOMP executor have to fit in the same 512 MB | `render.yaml:50` |
-| Processors the JVM sees | `-XX:ActiveProcessorCount=1` | sizes every JVM default pool (ForkJoin, GC, schedulers) to one CPU, matching the real quota | `render.yaml:52` |
-| Metaspace | `-XX:MaxMetaspaceSize=192m` | caps the non-heap half of the fit; the former 128m cap was hit with `OutOfMemoryError: Metaspace`; overflow still exits via `-XX:+ExitOnOutOfMemoryError` | `render.yaml:51,54` |
-| Boot archive | `-XX:SharedArchiveFile=/app/application.jsa` (AppCDS, built into the image) | cuts boot time (§7 above); `-Xshare` stays on `auto`, so a missing archive only warns | `render.yaml:44-45,55` |
-| Background jobs | 30-minute cadence (`reminders.max-idle-ms`, `rag.index.backfill-interval-ms`, `refresh-replay.cleanup-interval-ms`, `disappearing.purge-interval-ms` = 1800000) | keeps scheduled work infrequent on the small Render box (and legacy standalone Neon idle-friendly) | `application-render.yml:46-57` |
-| Upload concurrency | `nexachat.uploads.max-concurrent: 2` | each in-flight upload buffers up to 25 MB on a ~256 MB max heap | `application-render.yml:58-61` |
+| Hikari pool size | max 5 | one 0.1 CPU instance needs far fewer connections than the shared Azure Database for PostgreSQL Flexible Server allows (legacy Neon 0.25 CU allowed 105) | `application-render.yml:22-27` |
+| Hikari idle policy | `minimum-idle: 0`, `idle-timeout: 60000` | idle connections are released after 1 minute on the small Render box (also lets legacy standalone Neon Free compute suspend) | `application-render.yml:31-32` |
+| Hikari timeouts | connect 20 s, validate 3 s, max lifetime 20 min, leak warn 60 s | bounds a slow database connection/wake instead of blocking a request thread forever | `application-render.yml:33-36` |
+| Heap | `-XX:MaxRAMPercentage=50.0` of 512 MB | leaves room for metaspace, code cache, thread stacks and direct buffers inside the cgroup (`render.yaml:58-68`) | `render.yaml:60` |
+| GC and JIT | `-XX:+UseSerialGC`, `-XX:TieredStopAtLevel=1` (C1 only) | "avoid competing GC/JIT threads on 0.1 CPU" (`render.yaml:53-57`) | `render.yaml:61,65` |
+| Thread stacks | `-Xss512k` | 20 Tomcat threads plus the STOMP executor have to fit in the same 512 MB | `render.yaml:62` |
+| Processors the JVM sees | `-XX:ActiveProcessorCount=1` | sizes every JVM default pool (ForkJoin, GC, schedulers) to one CPU, matching the real quota | `render.yaml:64` |
+| Metaspace | `-XX:MaxMetaspaceSize=192m` | caps the non-heap half of the fit; the former 128m cap was hit with `OutOfMemoryError: Metaspace`; overflow still exits via `-XX:+ExitOnOutOfMemoryError` | `render.yaml:63,66` |
+| Boot archive | `-XX:SharedArchiveFile=/app/application.jsa` (AppCDS, built into the image) | cuts boot time (§7 above); `-Xshare` stays on `auto`, so a missing archive only warns | `render.yaml:56-57,67` |
+| Background jobs | 30-minute cadence (`reminders.max-idle-ms`, `rag.index.backfill-interval-ms`, `refresh-replay.cleanup-interval-ms`, `disappearing.purge-interval-ms` = 1800000) | keeps scheduled work infrequent on the small Render box (and legacy standalone Neon idle-friendly) | `application-render.yml:53-84` |
+| Upload concurrency | `nexachat.uploads.max-concurrent: 2` | each in-flight upload buffers up to 25 MB on a ~256 MB max heap | `application-render.yml:97-98` |
 
 **Metaspace OOM note (2026-12-15).** Render application logs recorded
 `Terminating due to java.lang.OutOfMemoryError: Metaspace` and
@@ -419,12 +419,13 @@ is now 50 % / 192 MB. Watch the Render memory metric; if resident memory still
 approaches 512 MB, reduce feature concurrency or move to a compute plan with
 more RAM.
 
-The STOMP inbound executor is chosen in code, not by this profile: core 4 /
-max 8 / queue 500, because frames block on Postgres round-trips and the
-framework default would be `2 × ActiveProcessorCount` — two threads
-(`WebSocketConfig.java:88-94`). Any concurrency figure for this box has to
-account for 20 Tomcat threads, 4–8 STOMP threads, the Hikari 5, and one
-`stomp-heartbeat-` scheduler thread.
+The STOMP inbound executor defaults in code to core 4 / max 8 / queue 500
+because frames block on Postgres round-trips
+(`WebSocketConfig.java:62-64,113-115`); the `render` profile overrides both
+channels to inbound 2 / 4 / 256 and outbound 2 / 4 / 256
+(`application-render.yml:100-109`). Any concurrency figure for this box has to
+account for 20 Tomcat threads, 2-4 STOMP inbound threads, 2-4 outbound threads,
+the Hikari 5, and one `stomp-heartbeat-` scheduler thread.
 
 ### Measurement schema
 

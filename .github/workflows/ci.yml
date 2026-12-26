@@ -16,6 +16,7 @@ permissions:
 jobs:
   server-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
@@ -67,6 +68,7 @@ jobs:
 
   android-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       # Full commit SHA pins are paired with the upstream release tags.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -105,6 +107,7 @@ jobs:
 
   repo-hygiene:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       # Full commit SHA pins are paired with the upstream release tags.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -185,7 +188,7 @@ jobs:
         run: python -m unittest tools/checks/test_check_release_r8_mapping.py
       - name: Test offline tool unit tests
         run: |
-          python -m unittest tools/checks/test_check_android_a11y.py tools/checks/test_commit_identity.py tools/checks/test_before_migrate_callback.py tools/checks/test_check_dependency_cves.py tools/checks/test_dockerfile_build_metadata.py
+          python -m unittest tools/checks/test_check_android_a11y.py tools/checks/test_commit_identity.py tools/checks/test_before_migrate_callback.py tools/checks/test_check_dependency_cves.py tools/checks/test_dockerfile_build_metadata.py tools/checks/test_observability_rules.py tools/checks/test_workflow_hygiene.py
           python -m unittest tools.release.test_verify_release_assets tools.release.test_notify_app_update_webhook
           python -B tools/demo/test_seed_demo_chat.py
           python -B tools/demo/test_seed_demo_social.py
@@ -296,6 +299,7 @@ jobs:
   admin-web:
     # Keep Playwright's browser dependencies on the Ubuntu 24.04 package set.
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       # Full commit SHA pins are paired with the upstream release tags.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -307,13 +311,14 @@ jobs:
       - name: Install dependencies
         working-directory: admin-web
         run: npm ci
-      - name: Lint, typecheck, unit tests, build
+      - name: Lint, typecheck, unit tests
+        # The deployed /admin bundle is produced by the shared build script in
+        # the next step; a separate production build would rebuild it twice.
         working-directory: admin-web
         run: |
           npm run lint
           npm run typecheck
           npm test
-          npm run build
       - name: Verify committed /admin bundle is in sync
         # site/admin/ is the deployed console — rebuilt and committed because
         # Vercel's site build can't reach ../admin-web. Regenerate via the
@@ -337,6 +342,7 @@ jobs:
 
   secret-scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       # Full commit SHA pins are paired with the upstream release tags.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -378,18 +384,22 @@ jobs:
 
   desktop-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       # Full commit SHA pins are paired with the upstream release tags.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
       - name: Run Electron desktop security unit tests
         working-directory: desktop
         run: npm test
 
   dependency-audit:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       # Full commit SHA pins are paired with the upstream release tags.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -416,31 +426,52 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'JasonTM17/Nexachat_AppJ'
     needs: [server-test, android-test, repo-hygiene, site-js-test, firebase-rules, admin-web, secret-scan, desktop-test, dependency-audit]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Build and push to ghcr.io
+      - name: Compute image metadata
+        id: meta
         env:
-          GH_ACTOR: ${{ github.actor }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
         run: |
-          IMAGE="ghcr.io/$(echo "$REPO" | tr '[:upper:]' '[:lower:]')/nexachat-server"
+          IMAGE="ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')/nexachat-server"
           VERSION="$(sed -nE 's/^## \[([0-9]+\.[0-9]+\.[0-9]+)\].*/\1/p' CHANGELOG.md | head -n1)"
           VERSION="${VERSION:-0.0.1-SNAPSHOT}"
           BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GH_ACTOR" --password-stdin
-          docker build -f server/Dockerfile \
-            --build-arg "NEXACHAT_BUILD_SHA=$SHA" \
-            --build-arg "NEXACHAT_BUILD_VERSION=$VERSION" \
-            --build-arg "NEXACHAT_BUILD_BUILT_AT=$BUILT_AT" \
-            --label "org.opencontainers.image.source=https://github.com/$REPO" \
-            --label "org.opencontainers.image.revision=$SHA" \
-            --label "org.opencontainers.image.version=$VERSION" \
-            --label "org.opencontainers.image.created=$BUILT_AT" \
-            -t "$IMAGE:latest" -t "$IMAGE:sha-${SHA::7}" server
-          docker push "$IMAGE:latest"
-          docker push "$IMAGE:sha-${SHA::7}"
+          {
+            echo "image=$IMAGE"
+            echo "version=$VERSION"
+            echo "built_at=$BUILT_AT"
+            echo "short_sha=${SHA::7}"
+          } >> "$GITHUB_OUTPUT"
+      - name: Log in to ghcr.io
+        env:
+          GH_ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GH_ACTOR" --password-stdin
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build and push to ghcr.io
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: server
+          file: server/Dockerfile
+          push: true
+          provenance: false
+          tags: |
+            ${{ steps.meta.outputs.image }}:latest
+            ${{ steps.meta.outputs.image }}:sha-${{ steps.meta.outputs.short_sha }}
+          build-args: |
+            NEXACHAT_BUILD_SHA=${{ github.sha }}
+            NEXACHAT_BUILD_VERSION=${{ steps.meta.outputs.version }}
+            NEXACHAT_BUILD_BUILT_AT=${{ steps.meta.outputs.built_at }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+            org.opencontainers.image.created=${{ steps.meta.outputs.built_at }}
+          cache-from: type=gha,scope=nexachat-server-image
+          cache-to: type=gha,mode=max,scope=nexachat-server-image

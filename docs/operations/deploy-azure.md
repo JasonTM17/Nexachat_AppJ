@@ -177,7 +177,16 @@ issues):
 docker inspect nexachat-app --format \
   '{{ index .Config.Labels "org.opencontainers.image.revision" }} {{.State.Status}} {{.State.Health.Status}} {{.RestartCount}}'
 docker logs --tail 200 nexachat-app
+docker inspect nexachat-app --format '{{json .HostConfig.LogConfig}}'
 ```
+
+The last command must show `"Type":"json-file"` with bounded `max-size` and
+`max-file` options. The repository `docker-compose.yml` sets
+`max-size: "10m"` / `max-file: "5"` on both services, but the VM's
+`docker-compose.override.yml` is untracked: if the inspect output has no log
+limits, add the same `logging` block to that override and recreate only the
+app container. Unbounded json-file logs can fill the VM disk and trip the 1 GB
+`diskSpace` readiness threshold.
 
 Record the deployed SHA, previous SHA, health results, smoke result and config
 hash equality in the operator change record.

@@ -51,11 +51,11 @@ The primary release is an immutable-image rollout on `nexachat-vm`; follow
    not deploy the backup service.
 2. **Build**: Render builds the container using `server/Dockerfile` (multi-stage Maven build with Eclipse Temurin 21 JRE noble runtime).
 3. **Startup & Migrations**:
-   - JVM flags configure cgroup memory allocation: the `render.yaml` `JAVA_OPTS` block (`render.yaml:46-56`) is the source of truth for the Render backup service (`-XX:MaxRAMPercentage=50.0`, `-XX:+UseSerialGC`, `-Xss512k`, `-XX:MaxMetaspaceSize=192m`, `-XX:TieredStopAtLevel=1`, `-XX:+ExitOnOutOfMemoryError`, and AppCDS archive `-XX:SharedArchiveFile=/app/application.jsa`), overriding the container image default at `server/Dockerfile:99`. Readiness is locally measured at 120–185 s with the archive and 167–328 s without, at 0.1 CPU / 512 MB (readiness on Render not yet measured).
+   - JVM flags configure cgroup memory allocation: the `render.yaml` `JAVA_OPTS` block (`render.yaml:58-68`) is the source of truth for the Render backup service (`-XX:MaxRAMPercentage=50.0`, `-XX:+UseSerialGC`, `-Xss512k`, `-XX:MaxMetaspaceSize=192m`, `-XX:TieredStopAtLevel=1`, `-XX:+ExitOnOutOfMemoryError`, and AppCDS archive `-XX:SharedArchiveFile=/app/application.jsa`), overriding the container image default at `server/Dockerfile:113`. Readiness is locally measured at 120–185 s with the archive and 167–328 s without, at 0.1 CPU / 512 MB (readiness on Render not yet measured).
    - `ProductionDataSourceConfiguration` validates that required credentials (`spring.datasource.url`, `spring.datasource.username`, `spring.datasource.password`, and `STORAGE_ROOT` when provider is `local`) are present and non-empty (`server/src/main/java/com/nexachat/config/ProductionDataSourceConfiguration.java:18-30`).
    - `ProductionJwtSecretGuard` validates that `JWT_SECRET` is not the development default and has at least 8 distinct characters (`server/src/main/java/com/nexachat/config/ProductionJwtSecretGuard.java:48`).
-   - Flyway executes forward migrations present in the deployed commit (`V1`-`V104`; gaps for reserved versions such as `V21` and `V23` are expected) with validation enabled (`validate-on-migrate: true`, `server/src/main/resources/application-prod.yml:47`).
-4. **Liveness Probe**: Render checks container liveness via `curl -fsS http://localhost:8080/actuator/health/liveness` (`server/Dockerfile:101-102`).
+   - Flyway executes forward migrations present in the deployed commit (`V1`-`V104`; gaps for reserved versions such as `V21` and `V23` are expected) with validation enabled (`validate-on-migrate: true`, `server/src/main/resources/application-prod.yml:62`).
+4. **Health Probe**: Render probes `/actuator/health/readiness` (`render.yaml:37`), which covers `db`, `flyway`, `diskSpace` and `refreshReplay` (Flyway validates at most once per 30 s cache TTL). The Dockerfile `HEALTHCHECK` (`server/Dockerfile:115-116`) and Compose health check probe `/actuator/health/liveness` (`ping` only) and are used by Azure/compose, not Render.
 5. **Post-Deploy Smoke Check**: Run `tools/ops/prod-smoke.sh` immediately after deployment completes.
 
 ### Rollback Strategy
@@ -100,15 +100,15 @@ The primary release is an immutable-image rollout on `nexachat-vm`; follow
   - Instead of displaying a hard error, the app displays a localized waiting indicator ("Server is starting, please wait…" / "Máy chủ đang khởi động, vui lòng chờ…").
   - The client executes bounded exponential backoff retries while displaying the waiting state; the retry window is being re-tuned to accommodate cold starts.
 - **Connection Pool Safety**:
-  - In default production configuration (`server/src/main/resources/application-prod.yml:58-65`), HikariCP is configured with `minimum-idle: 2` (line 61), `maximum-pool-size: 10` (line 60), `connection-timeout: 30000` (line 62), `validation-timeout: 5000` (line 63), and `max-lifetime: 1800000` (line 64).
-  - On Render, the `render` profile (`server/src/main/resources/application-render.yml:22-34`) overrides these defaults with:
-    - `maximum-pool-size: 5` (`application-render.yml:26`)
-    - `minimum-idle: 0` (`application-render.yml:29`)
-    - `idle-timeout: 60000` (`application-render.yml:30`)
-    - `connection-timeout: 20000` (`application-render.yml:31`)
-    - `validation-timeout: 3000` (`application-render.yml:32`)
-    - `max-lifetime: 1200000` (`application-render.yml:33`)
-    - `leak-detection-threshold: 60000` (`application-render.yml:34`)
+  - In default production configuration (`server/src/main/resources/application-prod.yml:84-90`), HikariCP is configured with `minimum-idle: 2`, `maximum-pool-size: 10`, `connection-timeout: 30000`, `validation-timeout: 5000`, and `max-lifetime: 1800000`.
+  - On Render, the `render` profile (`server/src/main/resources/application-render.yml:20-36`) overrides these defaults with:
+    - `maximum-pool-size: 5` (`application-render.yml:27`)
+    - `minimum-idle: 0` (`application-render.yml:31`)
+    - `idle-timeout: 60000` (`application-render.yml:32`)
+    - `connection-timeout: 20000` (`application-render.yml:33`)
+    - `validation-timeout: 3000` (`application-render.yml:34`)
+    - `max-lifetime: 1200000` (`application-render.yml:35`)
+    - `leak-detection-threshold: 60000` (`application-render.yml:36`)
   - Setting `minimum-idle: 0` and `idle-timeout: 60000` releases idle database connections after 1 minute on the Render backup, which keeps the 0.1 CPU / 512 MB instance lean and avoids holding sessions from an asleep Render container. Capping `maximum-pool-size: 5` bounds connection bursts against the shared PostgreSQL server during Render cold wake-up. These overrides do not apply to the primary VM unless its env opts into the `render` profile; the VM runs `prod,json-logs`-style settings with default Hikari sizing unless configured otherwise (not verifiable from the repository).
 
 ---
@@ -117,11 +117,11 @@ The primary release is an immutable-image rollout on `nexachat-vm`; follow
 
 | Log Stream | Location / Access | Format & Content |
 |---|---|---|
-| **Primary API Application Logs (Azure VM)** | SSH as `azureuser` to `nexachat-vm`, then `docker logs nexachat-app` (or `docker compose logs` in `/opt/nexachat`) | JSON with redaction (`RedactingJsonLayout`, sensitive values scrubbed by `Redactor`) only when the VM profile includes `json-logs`; otherwise the default console pattern has no redaction filter. Not shipped to a central store by the repository; container replacement loses unsaved logs. |
+| **Primary API Application Logs (Azure VM)** | SSH as `azureuser` to `nexachat-vm`, then `docker logs nexachat-app` (or `docker compose logs` in `/opt/nexachat`) | JSON with redaction (`RedactingJsonLayout`, sensitive values scrubbed by `Redactor`) only when the VM profile includes `json-logs`; otherwise the default console pattern has no redaction filter. Not shipped to a central store by the repository; container replacement loses unsaved logs. Container logs should be bounded by Compose `logging` (`max-size: 10m`, `max-file: 5`); verify with `docker inspect nexachat-app --format '{{json .HostConfig.LogConfig}}'` ([deploy-azure.md](deploy-azure.md) §3). |
 | **Primary Ingress / TLS** | Caddy on the VM (host logs; not versioned in the repository) | Access/TLS termination for `api.nexachat.io.vn`. |
 | **Backup API Application Logs (Render)** | Render Dashboard -> Web Service -> **Logs** tab | Single-line JSON emitted by `RedactingJsonLayout` (`SPRING_PROFILES_ACTIVE=prod,render,json-logs`). Includes timestamp, thread, log level, correlation `traceId`, logger class, and message. Sensitive credentials, JWTs, and message bodies are scrubbed by `Redactor.java`. |
 | **Backup Ingress / HTTP Access** | Render Dashboard -> Web Service -> **Metrics** & **Events** tabs | HTTP method, path, response code, request latency, bandwidth egress, and container lifecycle events (spin-down, wake, deploy). |
-| **PostgreSQL Logs (Azure)** | Azure portal -> Azure Database for PostgreSQL Flexible Server -> **Monitoring** / **Logs** (metrics, server logs, query store if enabled) | Active connections, CPU/memory/storage, slow query logs (>500 ms), failed connections and backup/PITR status. |
+| **PostgreSQL Logs (Azure)** | Azure portal -> Azure Database for PostgreSQL Flexible Server -> **Monitoring** / **Logs** (metrics, server logs, `pg_stat_statements` if enabled) | Active connections, CPU/memory/storage, slow query logs (>500 ms), failed connections and backup/PITR status. |
 | **Vercel Site Logs** | Vercel Dashboard -> Project -> **Deployments** -> Function/Edge logs | Static asset requests, cache hit/miss rates, and edge middleware logs. |
 | **Android Client Logs** | Physical device or emulator: `adb logcat -s NexaChat:*` | Release builds disable `HttpLoggingInterceptor` and debug logging; tokens and chat messages are never logged (`docs/operations/operations.md:1116`). |
 
@@ -290,7 +290,9 @@ is optional/standalone only (see
 - **What to Watch**:
   - Server CPU, memory, storage and connection metrics in Azure Monitor;
     unexpected connection growth from the primary and the Render backup.
-  - Slow query logs/Query Store if enabled (`>500 ms`).
+  - Slow query logs (`>500 ms`) and `pg_stat_statements` if enabled (enable it
+    through the Flexible Server `shared_preload_libraries` parameter;
+    PostgreSQL has no SQL Server-style Query Store).
   - Automated backup / point-in-time restore retention configured on the
     Flexible Server; record the retention window and verify restore drills
     ([backup-recovery.md](backup-recovery.md)).

@@ -4,6 +4,11 @@
 # thresholds to the deployment's traffic and scrape interval. Apply with:
 #   promtool check rules prometheus-alerts.yml
 # and load through your Prometheus rule_files entry.
+#
+# The nexachat-runtime and nexachat-http groups use Spring Boot Actuator
+# (Micrometer) meters. They stay inert until MANAGEMENT_EXPOSURE includes
+# metrics,prometheus and an operator-run scraper is deployed; see
+# docs/operations/free-tier-observability.md.
 groups:
   - name: nexachat-errors
     rules:
@@ -122,3 +127,113 @@ groups:
         annotations:
           summary: WebSocket sessions are being rejected
           description: "One or more STOMP session admission attempts were rejected by total or per-user limits over the last 5 minutes."
+
+  - name: nexachat-runtime
+    rules:
+      - alert: NexaChatHeapPressure
+        expr: |
+          sum by (instance) (jvm_memory_used_bytes{area="heap"})
+            / sum by (instance) (jvm_memory_max_bytes{area="heap"} > 0) > 0.9
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: JVM heap usage is above 90% of the configured maximum
+          description: "Heap used bytes have stayed above 90% of the positive heap maximum for 10 minutes."
+
+      - alert: NexaChatMetaspacePressure
+        expr: |
+          sum by (instance) (jvm_memory_used_bytes{area="nonheap",id=~".*Metaspace.*"})
+            / sum by (instance) (jvm_memory_max_bytes{area="nonheap",id=~".*Metaspace.*"} > 0) > 0.85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: JVM metaspace usage is above 85% of the configured maximum
+          description: "Metaspace usage has stayed above 85% of -XX:MaxMetaspaceSize for 10 minutes; the 2026-12-15 Render outage was a metaspace OOM."
+
+      - alert: NexaChatGcPauseHigh
+        expr: |
+          sum by (instance) (rate(jvm_gc_pause_seconds_sum[5m]))
+            / clamp_min(sum by (instance) (rate(jvm_gc_pause_seconds_count[5m])), 0.001) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Average JVM GC pause is above 500 ms
+          description: "Mean GC pause duration has exceeded 500 ms per collection for 10 minutes."
+
+      - alert: NexaChatHikariPoolSaturation
+        expr: |
+          max by (instance, pool) (hikaricp_connections_active)
+            / clamp_min(max by (instance, pool) (hikaricp_connections_max), 1) > 0.9
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: HikariCP pool is above 90% active
+          description: "Active pooled connections have stayed above 90% of the pool maximum for 10 minutes."
+
+      - alert: NexaChatHikariPendingConnections
+        expr: |
+          max by (instance, pool) (hikaricp_connections_pending) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Requests are waiting for a HikariCP connection
+          description: "At least one thread has been waiting for a pooled connection for 5 minutes."
+
+      - alert: NexaChatHikariConnectionTimeouts
+        expr: |
+          sum by (instance, pool) (increase(hikaricp_connections_timeout_total[10m])) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: HikariCP connection acquisition timed out
+          description: "One or more requests failed to obtain a pooled connection in the last 10 minutes."
+
+      - alert: NexaChatDiskSpaceFractionLow
+        expr: |
+          min by (instance, path) (disk_free_bytes)
+            / clamp_min(min by (instance, path) (disk_total_bytes), 1) < 0.1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Disk free space is below 10%
+          description: "Free bytes on a monitored filesystem have stayed below 10% of total for 10 minutes."
+
+      - alert: NexaChatDiskSpaceLow
+        expr: |
+          min by (instance, path) (disk_free_bytes) < 1073741824
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: Disk free space is below the 1 GiB readiness threshold
+          description: "Free bytes are under the default MANAGEMENT_DISK_THRESHOLD (1GB); actuator readiness reports diskSpace DOWN."
+
+  - name: nexachat-http
+    rules:
+      - alert: NexaChatReadinessDown
+        expr: |
+          increase(http_server_requests_seconds_count{uri="/actuator/health/readiness",status=~"5.."}[10m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Readiness endpoint returned HTTP 5xx
+          description: "At least one /actuator/health/readiness request failed in the last 10 minutes; db, flyway, diskSpace or refreshReplay is DOWN."
+
+      - alert: NexaChatHttpLatencyHigh
+        expr: |
+          sum by (instance) (rate(http_server_requests_seconds_sum{uri!~"/actuator/.*|/api/v1/bot-api/getUpdates|/ws.*"}[5m]))
+            / clamp_min(sum by (instance) (rate(http_server_requests_seconds_count{uri!~"/actuator/.*|/api/v1/bot-api/getUpdates|/ws.*"}[5m])), 0.001) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Average HTTP request latency is above 1 second
+          description: "Mean HTTP latency (excluding actuator, bot long-poll and WebSocket handshakes) has exceeded 1s for 10 minutes."

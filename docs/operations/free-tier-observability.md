@@ -114,7 +114,11 @@ the `_sum` and `_count` series if a dashboard prefers it.
 
 The example alerts in
 [tools/observability/prometheus-alerts.yml](../../tools/observability/prometheus-alerts.yml)
-use the same series. Validate changed rules with the current Prometheus release:
+use the same series plus Spring Boot Actuator meters for JVM heap, metaspace
+and GC pause, HikariCP pool saturation/pending connections/acquisition
+timeouts, disk free space, readiness 5xx and average HTTP latency (excluding
+actuator, bot long-poll and WebSocket handshakes). Validate changed rules with
+the current Prometheus release:
 
 ```sh
 docker run --rm --entrypoint promtool \

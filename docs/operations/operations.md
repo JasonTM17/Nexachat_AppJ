@@ -238,8 +238,10 @@ Compose starts the app with `SPRING_PROFILES_ACTIVE=prod,json-logs`. In
   account name, account key and container (the endpoint is optional),
 - validates Flyway checksums (`validate-on-migrate: true`) and turns
   `spring.jpa.open-in-view` off,
-- caps Hikari at 10 connections per instance (two instances stay below the
-  default Postgres `max_connections=100`) and enables gzip response compression,
+- caps Hikari at 10 connections per instance (size the pool against the
+  Flexible Server SKU's `max_connections`, leaving headroom for Flyway/direct
+  connections and the 5-connection Render backup) and enables gzip response
+  compression,
 - keeps only `/actuator/health` exposed; the Compose and image health checks
   probe its `liveness` group, while `readiness` covers `db`, `flyway`,
   `diskSpace` and `refreshReplay`.
@@ -270,6 +272,13 @@ without Swarm, those limits are not always enforced the same way as on a cluster
 this repository has **not** re-measured effective limits with `docker stats`.
 Treat the YAML values as a starting budget and tune for your host before
 production.
+
+The Compose template also bounds container logs with the `json-file` driver
+(`max-size: "10m"`, `max-file: "5"`) on both `app` and `db`. The live Azure VM
+runs an untracked compose override, so verify the running container with
+`docker inspect nexachat-app --format '{{json .HostConfig.LogConfig}}'`
+([deploy-azure.md](deploy-azure.md) §3) and apply the same block there if the
+limits are missing.
 
 ### File storage
 
@@ -1229,7 +1238,12 @@ scrape_configs:
 
 ### Alerts
 
-Example alerts (also in `tools/observability/prometheus-alerts.yml`):
+Example alerts (also in `tools/observability/prometheus-alerts.yml`) cover HTTP
+5xx rate and average latency, delta sync, push, LLM and repository latency,
+storage, WebSocket capacity, readiness 5xx, plus Spring Boot Actuator JVM
+(heap, metaspace, GC pause), HikariCP (pool saturation, pending connections,
+acquisition timeouts) and disk-free rules. They stay inert until a loopback
+scraper is deployed:
 
 ```promql
 # 5xx rate above 1% over 5 minutes

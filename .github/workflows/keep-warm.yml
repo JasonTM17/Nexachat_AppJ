@@ -1,14 +1,15 @@
 # Scheduled readiness canary for the primary production API on Azure.
 # The former Supabase pg_cron keep-warm job targeted the legacy Render Free
 # backup instance and is retired: Azure is always warm and Render is backup
-# only, so this workflow now issues the scheduled public readiness probe
-# (Cloudflare/domain, DB, Flyway, disk space) and pages through an ops-alert
-# issue without blocking other work.
+# only, so this workflow issues the scheduled public readiness probe
+# (Cloudflare/domain, DB, Flyway, disk space) every 10 minutes and files an
+# ops-alert issue (not a page) without blocking other work.
 name: prod-keep-warm
 
 on:
   schedule:
-    # Render Free idles out after ~15 min without traffic.
+    # Readiness canary cadence for the primary Azure API; this does not keep
+    # the Render backup warm.
     - cron: "*/10 * * * *"
   workflow_dispatch:
 

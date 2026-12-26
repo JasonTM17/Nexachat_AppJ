@@ -19,7 +19,8 @@ jobs:
     name: Build Electron (${{ matrix.os }})
     # Automatic runs are tag pushes. Manual runs are accepted only from main
     # or a release tag; the write-enabled stage-release job below stays
-    # tag-only, so a dispatch from a feature branch cannot package or publish.
+    # desktop-v tag-only, so a dispatch from a feature branch cannot package
+    # or publish.
     if: >-
       github.event_name == 'push' ||
       (github.event_name == 'workflow_dispatch' &&
@@ -57,6 +58,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
       - name: Install desktop dependencies
         working-directory: desktop
         run: npm ci --no-audit --no-fund
@@ -105,9 +108,13 @@ jobs:
           if-no-files-found: error
 
   stage-release:
-    name: Stage Desktop Installers on Release
+    name: Stage Desktop Installers on Desktop Release
     needs: build
-    if: startsWith(github.ref, 'refs/tags/')
+    # Unified vX.Y.Z releases are assembled and published atomically from the
+    # build artifacts by publish-release.yml; staging installers here too would
+    # upload the same ~731 MB a second time (with --clobber). Only standalone
+    # desktop-v* tags are staged directly here.
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -154,13 +161,8 @@ jobs:
               exit 1
             fi
             gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
-          elif [[ "$RELEASE_TAG" == desktop-v* ]]; then
+          else
             gh release create "$RELEASE_TAG" "${files[@]}" \
               --title "NexaChat Desktop $RELEASE_TAG" \
               --generate-notes
-          else
-            gh release create "$RELEASE_TAG" "${files[@]}" \
-              --draft \
-              --title "NexaChat $RELEASE_TAG" \
-              --notes "Draft release staging Electron desktop installers for $RELEASE_TAG. Attach signed Android APK/AAB before publishing."
           fi
