@@ -786,7 +786,7 @@ describe('SocialPage', () => {
 
     // Trigger release broadcast
     await user.click(screen.getByRole('button', { name: 'Broadcast current release' }));
-    const dialog = screen.getByRole('alertdialog', { name: 'Email all verified users about this release?' });
+    const dialog = screen.getByRole('alertdialog', { name: 'Email opted-in users about this release?' });
     await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
     await waitFor(() =>
       expect(apiMock).toHaveBeenCalledWith(
@@ -849,7 +849,7 @@ describe('SocialPage', () => {
 
     await screen.findByRole('heading', { name: 'Release email notifications' });
     await user.click(screen.getByRole('button', { name: 'Broadcast current release' }));
-    const dialog = screen.getByRole('alertdialog', { name: 'Email all verified users about this release?' });
+    const dialog = screen.getByRole('alertdialog', { name: 'Email opted-in users about this release?' });
     const confirm = within(dialog).getByRole('button', { name: 'Confirm' });
     expect(confirm).toBeDisabled();
     const checkbox = within(dialog).getByRole('checkbox');

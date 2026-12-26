@@ -27,18 +27,25 @@ public final class StreakSettingsViewModelTest {
     @Rule public final InstantTaskExecutorRule instant = new InstantTaskExecutorRule();
     private final SettingsRepository settings = mock(SettingsRepository.class);
     private final BehaviorProcessor<Boolean> reminders = BehaviorProcessor.createDefault(false);
+    private final BehaviorProcessor<Boolean> emailNotifications = BehaviorProcessor.createDefault(false);
     private StreakSettingsViewModel model;
 
     @Before public void setup() {
         RxJavaPlugins.setIoSchedulerHandler(ignored -> Schedulers.trampoline());
         when(settings.getStreakReminders()).thenReturn(reminders);
         when(settings.getSocialNotifications()).thenReturn(Flowable.just(false));
+        when(settings.getEmailNotifications()).thenReturn(emailNotifications);
         model = new StreakSettingsViewModel(settings);
     }
 
     @After public void cleanup() {
-        model.onCleared();
-        RxJavaPlugins.reset();
+        try {
+            if (model != null) {
+                model.onCleared();
+            }
+        } finally {
+            RxJavaPlugins.reset();
+        }
     }
 
     @Test public void openingAndRetryingNeverOptIn() {
@@ -70,5 +77,21 @@ public final class StreakSettingsViewModelTest {
         model.onUpdateFailureShown();
         assertNull(model.getUpdateFailed().getValue());
         verify(settings).setStreakReminders(true);
+    }
+
+    @Test public void savingEmailNotificationsDelegatesAndReportsRejectionOnce() {
+        assertEquals(Boolean.FALSE, model.getEmailNotifications().getValue());
+        SingleSubject<Result<Unit>> save = SingleSubject.create();
+        when(settings.setEmailNotifications(true)).thenReturn(save);
+        model.setEmailNotifications(true);
+        emailNotifications.onNext(true);
+        assertEquals(Boolean.TRUE, model.getEmailNotifications().getValue());
+        emailNotifications.onNext(false);
+        save.onSuccess(Result.failure(new ApiError.Unknown()));
+        assertEquals(Boolean.FALSE, model.getEmailNotifications().getValue());
+        assertEquals(Boolean.TRUE, model.getUpdateFailed().getValue());
+        model.onUpdateFailureShown();
+        assertNull(model.getUpdateFailed().getValue());
+        verify(settings).setEmailNotifications(true);
     }
 }
