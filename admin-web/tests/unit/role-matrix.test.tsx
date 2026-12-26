@@ -3,7 +3,9 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import Layout from '../../src/components/Layout';
-import { I18nProvider, ROLE_KEYS, STRINGS, labelFromMap } from '../../src/i18n';
+import { I18nProvider, ROLE_KEYS, labelFromMap } from '../../src/i18n';
+import { en as EN_STRINGS } from '../../src/locales/en';
+import VI_STRINGS from '../../src/locales/vi';
 import { SessionProvider } from '../../src/auth';
 import { ApiException } from '../../src/api';
 import { ADMIN_NAV, ROUTE_BLURBS, ROUTE_TITLES } from '../../src/lib/navigation';
@@ -128,17 +130,17 @@ describe('role helpers mirror the backend matrix', () => {
   it('registers labels and the Security route for every staff role', () => {
     expect(ROLE_KEYS.AUDITOR).toBe('role.AUDITOR');
     expect(ROLE_KEYS.SUPPORT).toBe('role.SUPPORT');
-    expect(STRINGS.en['role.AUDITOR']).toBe('AUDITOR');
-    expect(STRINGS.en['role.SUPPORT']).toBe('SUPPORT');
-    expect(STRINGS.vi['role.AUDITOR']).toBeTruthy();
-    expect(STRINGS.vi['role.SUPPORT']).toBeTruthy();
+    expect(EN_STRINGS['role.AUDITOR']).toBe('AUDITOR');
+    expect(EN_STRINGS['role.SUPPORT']).toBe('SUPPORT');
+    expect(VI_STRINGS['role.AUDITOR']).toBeTruthy();
+    expect(VI_STRINGS['role.SUPPORT']).toBeTruthy();
     const security = ADMIN_NAV.find((item) => item.to === '/security');
     expect(security).toBeTruthy();
     expect(security?.adminOnly).toBeFalsy();
     expect(ROUTE_TITLES['/security']).toBe('nav.security');
     expect(ROUTE_BLURBS['/security']).toBe('page.security');
-    expect(STRINGS.en['nav.security']).toBe('Security');
-    expect(STRINGS.vi['nav.security']).toBeTruthy();
+    expect(EN_STRINGS['nav.security']).toBe('Security');
+    expect(VI_STRINGS['nav.security']).toBeTruthy();
   });
 });
 
@@ -164,7 +166,7 @@ describe('Layout role-aware navigation', () => {
         </I18nProvider>,
       );
       await screen.findByText('overview-page', {}, { timeout: 4000 });
-      expect(await screen.findByText(labelFromMap(ROLE_KEYS, role, (key) => STRINGS.en[key]), {}, { timeout: 4000 })).toBeInTheDocument();
+      expect(await screen.findByText(labelFromMap(ROLE_KEYS, role, (key) => EN_STRINGS[key]), {}, { timeout: 4000 })).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Security' })).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Audit' })).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Ops' })).toBeInTheDocument();

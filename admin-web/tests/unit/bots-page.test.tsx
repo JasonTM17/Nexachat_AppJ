@@ -3,7 +3,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import BotsPage from '../../src/pages/BotsPage';
-import { I18nProvider, STRINGS } from '../../src/i18n';
+import { I18nProvider } from '../../src/i18n';
+import { en as EN_STRINGS } from '../../src/locales/en';
+import VI_STRINGS from '../../src/locales/vi';
 import { SessionProvider } from '../../src/auth';
 import { ADMIN_NAV, ROUTE_BLURBS, ROUTE_TITLES } from '../../src/lib/navigation';
 import { ApiException, stepUpPurposeFor, type AdminBotDetail, type AdminBotPage } from '../../src/api';
@@ -202,10 +204,10 @@ describe('BotsPage', () => {
     expect(nav).toMatchObject({ key: 'nav.bots', icon: 'bots', adminOnly: true });
     expect(ROUTE_TITLES['/bots']).toBe('nav.bots');
     expect(ROUTE_BLURBS['/bots']).toBe('page.bots');
-    expect(STRINGS.en['nav.bots']).toBe('Bots');
-    expect(STRINGS.vi['nav.bots']).toBe('Bot');
-    expect(STRINGS.en['stepUp.purpose.BOT_GOVERNANCE']).toBeTruthy();
-    expect(STRINGS.vi['stepUp.purpose.BOT_GOVERNANCE']).toBeTruthy();
+    expect(EN_STRINGS['nav.bots']).toBe('Bots');
+    expect(VI_STRINGS['nav.bots']).toBe('Bot');
+    expect(EN_STRINGS['stepUp.purpose.BOT_GOVERNANCE']).toBeTruthy();
+    expect(VI_STRINGS['stepUp.purpose.BOT_GOVERNANCE']).toBeTruthy();
     expect(stepUpPurposeFor('POST', `/api/v1/admin/bots/${BOT_ID}/disable`)).toBe('BOT_GOVERNANCE');
     expect(stepUpPurposeFor('POST', `/api/v1/admin/bots/${BOT_ID}/enable`)).toBe('BOT_GOVERNANCE');
     expect(stepUpPurposeFor('POST', `/api/v1/admin/bots/${BOT_ID}/revoke-credentials`))

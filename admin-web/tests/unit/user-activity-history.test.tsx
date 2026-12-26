@@ -562,7 +562,7 @@ describe('UserActivityHistory', () => {
     );
     renderHistory({ userId: 'u-1' });
 
-    await user.selectOptions(screen.getByLabelText('Mục đích tra cứu hoạt động'), 'FRAUD');
+    await user.selectOptions(await screen.findByLabelText('Mục đích tra cứu hoạt động'), 'FRAUD');
     await user.click(screen.getByRole('button', { name: 'Bắt đầu' }));
     expect(
       await screen.findByText('Mã hóa đầu cuối — không hiển thị nội dung'),

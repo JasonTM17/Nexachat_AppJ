@@ -1949,6 +1949,11 @@ a.kpi-link:hover { border-color: var(--primary); background: var(--row-hover); }
   max-inline-size: 100%;
 }
 
+.language-error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
 .language-picker {
   display: inline-flex;
   min-inline-size: 0;

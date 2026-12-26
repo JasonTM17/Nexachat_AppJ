@@ -8,7 +8,7 @@ const LANGUAGES = [
 ] as const;
 
 export function AdminPreferences() {
-  const { t, lang, setLang } = useI18n();
+  const { t, lang, setLang, errorLang } = useI18n();
   const group = useId();
 
   return (
@@ -30,6 +30,11 @@ export function AdminPreferences() {
         ))}
       </fieldset>
       <ThemeToggle />
+      {errorLang ? (
+        <p className="form-error language-error" role="alert">
+          {t('lang.loadFailed')}
+        </p>
+      ) : null}
     </div>
   );
 }

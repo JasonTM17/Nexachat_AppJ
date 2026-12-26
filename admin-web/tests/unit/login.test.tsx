@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import LoginPage from '../../src/pages/LoginPage';
@@ -65,7 +65,7 @@ describe('LoginPage', () => {
     renderLogin();
     await user.click(screen.getByRole('radio', { name: 'Tiếng Việt' }));
     expect(
-      screen.getByRole('heading', { level: 1, name: 'Chào mừng trở lại' }),
+      await screen.findByRole('heading', { level: 1, name: 'Chào mừng trở lại' }),
     ).toBeInTheDocument();
     expect(
       screen.getByText('Đăng nhập bằng tài khoản quản trị để tiếp tục.'),
@@ -90,9 +90,9 @@ describe('LoginPage', () => {
     );
 
     await user.click(screen.getByRole('radio', { name: 'Tiếng Việt' }));
-    expect(screen.getByRole('alert')).toHaveTextContent(
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(
       'Tài khoản này không có quyền vào NexaChat Admin. Hãy dùng tài khoản nhân viên được cấp quyền.',
-    );
+    ));
     expect(screen.getByRole('textbox')).toHaveValue('+841234');
     expect(screen.getByLabelText('Mật khẩu')).toHaveValue('secret');
   });
