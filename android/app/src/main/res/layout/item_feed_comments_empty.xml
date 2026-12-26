@@ -15,7 +15,7 @@
         android:contentDescription="@null"
         android:importantForAccessibility="no"
         android:src="@drawable/ic_forum_outline"
-        app:tint="?attr/colorPrimary" />
+        app:tint="?attr/colorOnSurfaceVariant" />
 
     <TextView
         android:id="@+id/commentsEmptyMessage"

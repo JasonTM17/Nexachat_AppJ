@@ -33,11 +33,11 @@
     <color name="call_icon_on_control">#FFFFFCFF</color>
     <color name="call_action_decline_text">#FFFFB4AB</color>
     <color name="call_action_accept_text">#FF8CD6B7</color>
-    <color name="call_control_background">#FF514655</color>
-    <color name="call_control_selected_background">#FFF1D0E8</color>
+    <color name="call_control_background">#FF2E323B</color>
+    <color name="call_control_selected_background">#FFE9B8DC</color>
     <color name="call_control_selected_icon">#FF331B2F</color>
-    <color name="call_control_disabled_background">#FF342D38</color>
-    <color name="call_control_disabled_icon">#FFBDB0BF</color>
+    <color name="call_control_disabled_background">#FF23262D</color>
+    <color name="call_control_disabled_icon">#FFA9AEB9</color>
     <color name="call_dock_background">#E6171A20</color>
     <color name="call_dock_stroke">#4DFFFFFF</color>
     <color name="call_preview_stroke">#66FFFFFF</color>

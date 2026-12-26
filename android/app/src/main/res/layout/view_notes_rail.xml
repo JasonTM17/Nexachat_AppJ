@@ -17,8 +17,10 @@
         android:layout_marginBottom="@dimen/space_xs"
         tools:targetApi="p"
         android:accessibilityHeading="true"
+        android:letterSpacing="0.08"
         android:text="@string/notes_title"
-        android:textAppearance="?attr/textAppearanceLabelLarge"
+        android:textAllCaps="true"
+        android:textAppearance="?attr/textAppearanceLabelMedium"
         android:textColor="?attr/colorOnSurfaceVariant" />
 
     <com.google.android.material.button.MaterialButton
@@ -29,8 +31,10 @@
         android:layout_marginHorizontal="@dimen/space_sm"
         android:minHeight="@dimen/min_touch_target"
         android:text="@string/notes_write"
+        android:textColor="?attr/colorOnSurfaceVariant"
         android:visibility="gone"
-        app:icon="@drawable/ic_add" />
+        app:icon="@drawable/ic_add"
+        app:iconTint="?attr/colorOnSurfaceVariant" />
 
     <HorizontalScrollView
         android:id="@+id/notesScroll"

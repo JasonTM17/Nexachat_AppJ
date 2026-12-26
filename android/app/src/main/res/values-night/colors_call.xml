@@ -28,7 +28,7 @@
     <color name="call_icon_on_control">#FFFFFCFF</color>
     <color name="call_action_decline_text">#FFFFB4AB</color>
     <color name="call_action_accept_text">#FF8CD6B7</color>
-    <color name="call_control_background">#FF514655</color>
+    <color name="call_control_background">#FF2E323B</color>
     <color name="call_pulse_ring_stroke">#66E9B8DC</color>
     <color name="call_pulse_ring_fill">#1FE9B8DC</color>
     <color name="call_dialog_action">#FFF4B2E2</color>

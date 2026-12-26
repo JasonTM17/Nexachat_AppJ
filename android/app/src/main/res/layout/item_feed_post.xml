@@ -69,6 +69,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:ellipsize="end"
+                            android:fontFeatureSettings="tnum"
                             android:maxLines="1"
                             android:textAppearance="?attr/textAppearanceBodySmall"
                             android:textColor="?attr/colorOnSurfaceVariant" />
@@ -285,7 +286,6 @@
             android:layout_width="match_parent"
             android:layout_height="1dp"
             android:layout_marginTop="@dimen/space_sm"
-            android:alpha="0.45"
             android:background="?attr/colorOutlineVariant" />
 
         <androidx.constraintlayout.widget.ConstraintLayout
@@ -303,9 +303,11 @@
                 android:paddingStart="@dimen/space_xs"
                 android:paddingEnd="@dimen/space_xs"
                 android:text="@string/reaction_like"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 app:icon="@drawable/ic_thumb_up_outline"
                 app:iconPadding="@dimen/space_xs"
-                app:iconSize="18dp" />
+                app:iconSize="18dp"
+                app:iconTint="?attr/colorOnSurfaceVariant" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/postComments"
@@ -315,9 +317,11 @@
                 android:minHeight="@dimen/min_touch_target"
                 android:paddingStart="@dimen/space_xs"
                 android:paddingEnd="@dimen/space_xs"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 app:icon="@drawable/ic_chat_bubble_outline"
                 app:iconPadding="@dimen/space_xs"
-                app:iconSize="18dp" />
+                app:iconSize="18dp"
+                app:iconTint="?attr/colorOnSurfaceVariant" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/postShare"
@@ -329,9 +333,11 @@
                 android:paddingEnd="@dimen/space_xs"
                 android:text="@string/action_send"
                 android:contentDescription="@string/feed_share_to_chat"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 app:icon="@drawable/ic_send"
                 app:iconPadding="@dimen/space_xs"
-                app:iconSize="18dp" />
+                app:iconSize="18dp"
+                app:iconTint="?attr/colorOnSurfaceVariant" />
 
             <androidx.constraintlayout.helper.widget.Flow
                 android:layout_width="0dp"
