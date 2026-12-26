@@ -1197,18 +1197,20 @@ def _t1_f5_05_user_settings(ctx: ReleaseQaContext) -> None:
         expect_status(r, 200, "GET /users/me/settings")
         keys = set((r.json() or {}).keys())
         expected = {"showPresence", "showSeen", "aiSummaryConsent", "translateTargetLang",
-                    "streakReminders", "socialNotifications"}
+                    "streakReminders", "socialNotifications", "emailNotifications"}
         check(keys == expected, f"settings keys mismatch: got {keys}, expected {expected}")
 
         p = ctx.spring.patch(
             "/api/v1/users/me/settings",
             token=tok,
             body={"showPresence": False, "showSeen": False, "aiSummaryConsent": True,
-                  "translateTargetLang": "en", "streakReminders": True, "socialNotifications": False},
+                  "translateTargetLang": "en", "streakReminders": True, "socialNotifications": False,
+                  "emailNotifications": False},
         )
         expect_status(p, 200, "PATCH /users/me/settings")
         pj = p.json() or {}
-        check(set(pj) == expected and pj["socialNotifications"] is False, "settings response mismatch")
+        check(set(pj) == expected and pj["socialNotifications"] is False and pj["emailNotifications"] is False,
+              "settings response mismatch")
         check(pj["showPresence"] is False and pj["showSeen"] is False and pj["aiSummaryConsent"] is True, f"patch mismatch: {pj}")
         check(pj["translateTargetLang"] == "en" and pj["streakReminders"] is True, f"patch lang/streak mismatch: {pj}")
     finally:

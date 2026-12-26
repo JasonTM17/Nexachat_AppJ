@@ -201,6 +201,7 @@ Android client can consume the API but no dedicated screen is merged into
 | V103 | `V103__archive_query_indexes.sql` | Adds additive archive-query indexes aligned with media, file and link scans: `idx_msg_conv_archive_seq`, `idx_att_msg_id` and partial `idx_msg_conv_archive_links_seq`. |
 | V104 | `V104__runtime_hotpath_indexes.sql` | Adds additive partial indexes for live call reconciliation and bot webhook head capture: `idx_call_records_live_state`, `idx_bot_updates_live_head` and `idx_bot_dispatch_config_webhook_active`. |
 | V105 | `V105__drop_redundant_indexes.sql` | Drops nine redundant btree indexes covered by wider, unique or constraint-backed indexes: `idx_att_msg`, `idx_members_user`, `message_alerts_created_idx`, `idx_group_invite_links_token_hash`, `idx_public_post_images_image`, `idx_public_comments_author`, `idx_rag_ask_cache_conversation`, `idx_user_identities_user` and `idx_bots_username_id` (keeps `idx_user_device_tokens_token`). |
+| V106 | `V106__user_email_notifications_opt_in.sql` | Adds `users.email_notifications_enabled BOOLEAN NOT NULL DEFAULT FALSE` so app release, admin announcement, and welcome emails are strictly opt-in (user-initiated security/OTP emails always send). |
 
 ## Bots and slash commands
 
@@ -1208,9 +1209,9 @@ newest-first pagination are scoped and ordered for the existing
 on large conversations; PostgreSQL's cost planner may still prefer a table
 scan on small datasets.
 
-`GET /users/me/settings` returns `{showPresence: boolean, showSeen: boolean, aiSummaryConsent: boolean, translateTargetLang: string|null, streakReminders: boolean, socialNotifications: boolean}`.
+`GET /users/me/settings` returns `{showPresence: boolean, showSeen: boolean, aiSummaryConsent: boolean, translateTargetLang: string|null, streakReminders: boolean, socialNotifications: boolean, emailNotifications: boolean}`.
 `showSeen` and `showPresence` default to `true`, `aiSummaryConsent` defaults to
-`false`, and both `streakReminders` and `socialNotifications` default to `false`. `PATCH /users/me/settings`
+`false`, and `streakReminders`, `socialNotifications`, and `emailNotifications` all default to `false`. `PATCH /users/me/settings`
 accepts any of the fields independently; an omitted field remains unchanged,
 and an empty object is rejected. `streakReminders` opts the account in or out
 of the daily `STREAK_REMINDER` push (see [Streaks](#streaks---apiv1streaks-and-apiv1conversationsidstreak)).

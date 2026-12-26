@@ -210,6 +210,41 @@ public class UserSettingsFlowIT {
     }
 
     @Test
+    public void emailNotificationsDefaultOffAndGateBroadcastRecipientQueries() throws Exception {
+        String email = "optin-" + UUID.randomUUID() + "@example.test";
+        user.changeEmail(email);
+        user.verifyEmail(Instant.now());
+        userRepository.saveAndFlush(user);
+
+        mockMvc.perform(get(SETTINGS_URI).header("Authorization", bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.emailNotifications").value(false));
+        assertThat(userRepository.findActiveVerifiedEmailRecipients())
+                .noneMatch(r -> r.userId().equals(user.getId()));
+        long baselineCount = userRepository.countActiveVerifiedEmailRecipients();
+
+        mockMvc.perform(patch(SETTINGS_URI)
+                        .header("Authorization", bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"emailNotifications\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.emailNotifications").value(true));
+        assertThat(userRepository.findActiveVerifiedEmailRecipients())
+                .anyMatch(r -> r.userId().equals(user.getId()));
+        assertThat(userRepository.countActiveVerifiedEmailRecipients()).isEqualTo(baselineCount + 1);
+
+        mockMvc.perform(patch(SETTINGS_URI)
+                        .header("Authorization", bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"emailNotifications\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.emailNotifications").value(false));
+        assertThat(userRepository.findActiveVerifiedEmailRecipients())
+                .noneMatch(r -> r.userId().equals(user.getId()));
+        assertThat(userRepository.countActiveVerifiedEmailRecipients()).isEqualTo(baselineCount);
+    }
+
+    @Test
     public void settingsRequireAuthenticationForGetAndPatch() throws Exception {
         mockMvc.perform(get(SETTINGS_URI))
                 .andExpect(status().isUnauthorized());

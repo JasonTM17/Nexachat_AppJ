@@ -47,7 +47,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     Optional<User> findActiveByVerifiedEmailAndAccountKind(@Param("email") String email,
                                                            @Param("kind") User.AccountKind kind);
 
-    /** Active, non-suspended accounts with verified email addresses for broadcast notices. */
+    /** Active, non-suspended, opted-in accounts with verified email addresses for broadcast notices. */
     @Query("""
             SELECT new com.nexachat.mail.model.EmailRecipient(u.id, u.email, u.displayName)
             FROM User u
@@ -55,11 +55,12 @@ public interface UserRepository extends JpaRepository<User, UUID> {
               AND u.suspendedAt IS NULL
               AND u.email IS NOT NULL
               AND u.emailVerifiedAt IS NOT NULL
+              AND u.emailNotificationsEnabled = true
             ORDER BY u.id
             """)
     List<com.nexachat.mail.model.EmailRecipient> findActiveVerifiedEmailRecipients();
 
-    /** Count of active, non-suspended accounts eligible for broadcast emails. */
+    /** Count of active, non-suspended, opted-in accounts eligible for broadcast emails. */
     @Query("""
             SELECT COUNT(u)
             FROM User u
@@ -67,6 +68,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
               AND u.suspendedAt IS NULL
               AND u.email IS NOT NULL
               AND u.emailVerifiedAt IS NOT NULL
+              AND u.emailNotificationsEnabled = true
             """)
     long countActiveVerifiedEmailRecipients();
 

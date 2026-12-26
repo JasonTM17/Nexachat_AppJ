@@ -39,11 +39,18 @@ public class UserSettingsServiceTest {
         assertThat(service.get(userId).showPresence()).isTrue();
         assertThat(service.get(userId).showSeen()).isTrue();
         assertThat(service.get(userId).aiSummaryConsent()).isFalse();
+        assertThat(service.get(userId).emailNotifications()).isFalse();
         assertThat(service.setShowPresence(userId, false).showPresence()).isFalse();
         assertThat(service.get(userId).aiSummaryConsent()).isFalse();
         assertThat(service.updateSettings(userId, null, false, null).showSeen()).isFalse();
-        verify(repository, org.mockito.Mockito.times(4)).findById(userId);
-        verify(repository, org.mockito.Mockito.times(2)).findByIdForUpdate(userId);
+        assertThat(service.updateSettings(userId, null, null, null, null, null, null, true)
+                .emailNotifications()).isTrue();
+        assertThat(service.get(userId).showPresence()).isFalse();
+        assertThat(service.get(userId).showSeen()).isFalse();
+        assertThat(service.updateSettings(userId, null, null, null, null, null, null, false)
+                .emailNotifications()).isFalse();
+        verify(repository, org.mockito.Mockito.times(7)).findById(userId);
+        verify(repository, org.mockito.Mockito.times(4)).findByIdForUpdate(userId);
     }
 
     @Test

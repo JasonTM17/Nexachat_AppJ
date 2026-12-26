@@ -93,6 +93,14 @@ public class User {
     @Column(name = "social_notifications_enabled", nullable = false)
     private boolean socialNotificationsEnabled;
 
+    /**
+     * Opt-in switch for non-essential email notifications (V106): app release
+     * broadcasts, admin announcements, and welcome emails. Defaults to {@code false};
+     * user-initiated security/OTP emails are unaffected.
+     */
+    @Column(name = "email_notifications_enabled", nullable = false)
+    private boolean emailNotificationsEnabled;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -300,6 +308,14 @@ public class User {
 
     public void changeSocialNotificationsEnabled(boolean enabled) {
         this.socialNotificationsEnabled = enabled;
+    }
+
+    public boolean isEmailNotificationsEnabled() {
+        return emailNotificationsEnabled;
+    }
+
+    public void changeEmailNotificationsEnabled(boolean enabled) {
+        this.emailNotificationsEnabled = enabled;
     }
 
     public void changeDisplayName(String displayName) {

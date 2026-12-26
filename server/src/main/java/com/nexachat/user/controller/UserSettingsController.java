@@ -35,7 +35,7 @@ public class UserSettingsController {
         return settingsService.updateSettings(requireUserId(principal),
                 request.showPresence(), request.showSeen(), request.aiSummaryConsent(),
                 request.translateTargetLang(), request.streakReminders(),
-                request.socialNotifications());
+                request.socialNotifications(), request.emailNotifications());
     }
 
     private static UUID requireUserId(JwtPrincipal principal) {
