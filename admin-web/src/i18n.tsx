@@ -30,6 +30,10 @@ export const STRINGS = {
     'nav.logout': 'Sign out',
     'nav.signingOut': 'Signing out…',
     'nav.primary': 'Primary navigation',
+    'nav.group.workspace': 'Workspace',
+    'nav.group.moderation': 'Moderation',
+    'nav.group.trust': 'Trust & safety',
+    'nav.group.operations': 'Operations',
 
     'login.title': 'Admin sign in',
     'login.eyebrow': 'Staff console',
@@ -1553,6 +1557,10 @@ export const STRINGS = {
     'nav.logout': 'Đăng xuất',
     'nav.signingOut': 'Đang đăng xuất…',
     'nav.primary': 'Điều hướng chính',
+    'nav.group.workspace': 'Không gian làm việc',
+    'nav.group.moderation': 'Kiểm duyệt',
+    'nav.group.trust': 'Tin cậy & an toàn',
+    'nav.group.operations': 'Vận hành',
 
     'login.title': 'Đăng nhập quản trị',
     'login.eyebrow': 'Khu vực nhân viên',

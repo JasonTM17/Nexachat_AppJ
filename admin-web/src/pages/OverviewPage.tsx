@@ -377,11 +377,7 @@ export default function OverviewPage() {
         })}
       </div>
       {isAdmin && e2eeStats && (
-        <Link
-          to="/e2ee"
-          className="card kpi kpi-link"
-          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 12, flexWrap: 'wrap' }}
-        >
+        <Link to="/e2ee" className="card kpi kpi-link e2ee-banner">
           <div>
             <div className="label">{t('overview.e2ee.title')}<span aria-hidden="true">{'\u00A0→'}</span></div>
             <div className="sub">
@@ -398,10 +394,10 @@ export default function OverviewPage() {
       )}
       {data.series.length > 0 && (
         <div className="chart-row">
-          <div className="card">
+          <div className="card chart-card">
             <Spark label={t('chart.registrations')} points={regSeries} />
           </div>
-          <div className="card">
+          <div className="card chart-card">
             <Spark label={t('chart.messages')} points={msgSeries} />
           </div>
         </div>
