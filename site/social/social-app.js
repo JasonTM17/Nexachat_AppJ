@@ -1718,6 +1718,9 @@ function commitLanguage(next) {
     env.history?.replaceState?.(null, '', `${location.pathname}${location.search || ''}${hash}`);
   }
   applyLanguage();
+  if (typeof client?.syncPreferredLanguage === 'function') {
+    void client.syncPreferredLanguage(lang);
+  }
 }
 
 function setLanguage(next) {

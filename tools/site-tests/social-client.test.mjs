@@ -693,7 +693,11 @@ test('requestFile replays once after a 401 refresh and throws SocialSessionError
 });
 
 test('communication settings isolate valid booleans and confirm changes in the original session', async () => {
-  const values = { showPresence: true, showSeen: true, streakReminders: false, socialNotifications: false, emailNotifications: false };
+  const values = {
+    showPresence: true, showSeen: true, streakReminders: false, socialNotifications: false,
+    emailNotifications: false, quietHoursEnabled: false, quietHoursStartMinute: 1380,
+    quietHoursEndMinute: 420, quietHoursTimezone: 'UTC', pushMutedUntil: null,
+  };
   const writes = [];
   const client = createSocialClient(async (url, init) => {
     if (url.endsWith('/session/login')) return jsonResponse(200, authPayload('acct', 'refresh'));
@@ -705,7 +709,7 @@ test('communication settings isolate valid booleans and confirm changes in the o
   await client.login('alice', 'fixture');
   const prefs = await client.getCommunicationSettings();
   assert.deepEqual(prefs.values, values);
-  for (const invalid of [{}, null, { aiSummaryConsent: false }, { showSeen: 0 }, { showSeen: true, extra: true }]) {
+  for (const invalid of [{}, null, { aiSummaryConsent: false }, { showSeen: 0 }, { showSeen: true, extra: true }, { quietHoursStartMinute: 1440 }]) {
     await assert.rejects(prefs.save(invalid), TypeError);
   }
   await assert.rejects(prefs.save({ showSeen: false }), /confirm/i);

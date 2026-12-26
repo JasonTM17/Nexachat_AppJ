@@ -12,6 +12,16 @@ const copy = {
     streak: 'Nhắc giữ chuỗi', reminders: 'Nhắc bạn nhắn tin trước khi chuỗi trò chuyện kết thúc.',
     email: 'Thông báo qua email',
     emailHint: 'Nhận cập nhật ứng dụng và tin quan trọng qua email. Mã bảo mật vẫn luôn được gửi.',
+    quietHours: 'Giờ im lặng',
+    quietHoursHint: 'Tạm dừng thông báo tin nhắn và hoạt động theo khung giờ. Cuộc gọi vẫn đổ chuông.',
+    quietHoursStartLabel: 'Bắt đầu',
+    quietHoursEndLabel: 'Kết thúc',
+    pushMuteLabel: 'Tắt nhanh thông báo',
+    muteOff: 'Không tắt',
+    mute1h: 'Trong 1 giờ',
+    mute8h: 'Trong 8 giờ',
+    mute24h: 'Trong 24 giờ',
+    muteActivePrefix: 'Đang tạm tắt đến ',
     browser: 'Thông báo trên trình duyệt', browserEnable: 'Bật thông báo',
     browserDefault: 'Chưa bật trên trình duyệt này.',
     browserGranted: 'Đã bật trên trình duyệt này.',
@@ -30,6 +40,16 @@ const copy = {
     streak: 'Streak reminders', reminders: 'Get a reminder to send a message before a chat streak ends.',
     email: 'Email notifications',
     emailHint: 'Receive app updates and announcements by email. Security codes are always sent.',
+    quietHours: 'Quiet hours',
+    quietHoursHint: 'Silence message and activity pushes during your schedule. Calls still ring.',
+    quietHoursStartLabel: 'Start',
+    quietHoursEndLabel: 'End',
+    pushMuteLabel: 'Quick mute',
+    muteOff: 'Off',
+    mute1h: 'For 1 hour',
+    mute8h: 'For 8 hours',
+    mute24h: 'For 24 hours',
+    muteActivePrefix: 'Muted until ',
     browser: 'Browser notifications', browserEnable: 'Enable notifications',
     browserDefault: 'Not enabled on this browser.',
     browserGranted: 'Enabled on this browser.',
@@ -41,6 +61,38 @@ const copy = {
     failed: 'Could not load settings.', uncertain: 'Changes unconfirmed. Reload to check your settings.',
   },
 };
+
+function minuteToTime(minute) {
+  const clamped = Number.isInteger(minute) ? Math.max(0, Math.min(1439, minute)) : 0;
+  const hh = String(Math.floor(clamped / 60)).padStart(2, '0');
+  const mm = String(clamped % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+function timeToMinute(raw, fallback) {
+  if (typeof raw !== 'string') return fallback;
+  const match = /^(\d{1,2}):(\d{2})$/.exec(raw.trim());
+  if (!match) return fallback;
+  const hh = Number(match[1]);
+  const mm = Number(match[2]);
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return fallback;
+  return hh * 60 + mm;
+}
+
+function localTimezone() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+}
+
+function muteHours(choice) {
+  if (choice === '1h') return 1;
+  if (choice === '8h') return 8;
+  if (choice === '24h') return 24;
+  return 0;
+}
 
 export function initPreferences({ $, client, expireSession, win = globalThis.window }) {
   const get = key => $('prefs-' + key);
@@ -59,6 +111,12 @@ export function initPreferences({ $, client, expireSession, win = globalThis.win
   const browserLabel = maybeGet('browser');
   const browserState = maybeGet('browser-state');
   const browserEnable = maybeGet('browser-enable');
+  const quietSwitch = maybeGet('quietHoursEnabled');
+  const quietRange = maybeGet('quietHoursRange');
+  const quietStart = maybeGet('quietHoursStart');
+  const quietEnd = maybeGet('quietHoursEnd');
+  const pushMuteSelect = maybeGet('pushMute');
+  const pushMuteState = maybeGet('pushMuteState');
   const fields = ['showPresence', 'showSeen', 'socialNotifications', 'streakReminders', 'emailNotifications'];
   let text = copy.vi;
   let statusKey = '';
@@ -103,6 +161,19 @@ export function initPreferences({ $, client, expireSession, win = globalThis.win
     browserEnable.textContent = browserBusy ? text.browserRequesting : text.browserEnable;
   }
 
+  function updateMuteHint() {
+    if (!pushMuteState) return;
+    const mutedUntil = values?.pushMutedUntil;
+    if (typeof mutedUntil === 'string' && Date.parse(mutedUntil) > Date.now()) {
+      const date = new Date(mutedUntil);
+      const hh = String(date.getHours()).padStart(2, '0');
+      const mm = String(date.getMinutes()).padStart(2, '0');
+      pushMuteState.textContent = `${text.muteActivePrefix}${hh}:${mm}`;
+    } else {
+      pushMuteState.textContent = '';
+    }
+  }
+
   async function requestBrowserPermission() {
     const Impl = browserApi();
     if (browserBusy || !Impl || typeof Impl.requestPermission !== 'function') return;
@@ -124,14 +195,60 @@ export function initPreferences({ $, client, expireSession, win = globalThis.win
     get('label').textContent = text.title;
     for (const key of ['title', 'scope', 'privacy', 'presence', 'online', 'seen', 'receipts',
       'push', 'social', 'activity', 'streak', 'reminders', 'email', 'emailHint']) get(key).textContent = text[key];
+    for (const key of ['quietHours', 'quietHoursHint', 'quietHoursStartLabel', 'quietHoursEndLabel',
+      'pushMuteLabel', 'muteOff', 'mute1h', 'mute8h', 'mute24h']) {
+      const el = maybeGet(key);
+      if (el && text[key]) el.textContent = text[key];
+    }
+    updateMuteHint();
     if (browserLabel) browserLabel.textContent = text.browser;
     updateBrowser();
     if (dialog.open) update(statusKey);
   }
 
   function changes() {
-    return Object.fromEntries(fields.filter(key => get(key).checked !== values[key])
+    const patch = Object.fromEntries(fields.filter(key => get(key).checked !== values[key])
       .map(key => [key, get(key).checked]));
+    if (quietSwitch && typeof values.quietHoursEnabled === 'boolean') {
+      const nextEnabled = Boolean(quietSwitch.checked);
+      const nextStart = quietStart ? timeToMinute(quietStart.value, values.quietHoursStartMinute ?? 1380) : (values.quietHoursStartMinute ?? 1380);
+      const nextEnd = quietEnd ? timeToMinute(quietEnd.value, values.quietHoursEndMinute ?? 420) : (values.quietHoursEndMinute ?? 420);
+      if (nextEnabled !== values.quietHoursEnabled) {
+        patch.quietHoursEnabled = nextEnabled;
+        patch.quietHoursTimezone = localTimezone();
+      }
+      if (nextStart !== (values.quietHoursStartMinute ?? 1380)) {
+        patch.quietHoursStartMinute = nextStart;
+        patch.quietHoursTimezone = localTimezone();
+      }
+      if (nextEnd !== (values.quietHoursEndMinute ?? 420)) {
+        patch.quietHoursEndMinute = nextEnd;
+        patch.quietHoursTimezone = localTimezone();
+      }
+    }
+    if (pushMuteSelect) {
+      const choice = pushMuteSelect.value || 'off';
+      const activeMute = typeof values.pushMutedUntil === 'string' && Date.parse(values.pushMutedUntil) > Date.now();
+      if (choice === 'off' && activeMute) {
+        patch.clearPushMute = true;
+      } else if (muteHours(choice) > 0) {
+        patch.pushMutedUntil = new Date(Date.now() + muteHours(choice) * 3600 * 1000).toISOString();
+      }
+    }
+    return patch;
+  }
+
+  function syncControlsFromValues() {
+    for (const key of fields) get(key).checked = Boolean(values?.[key]);
+    if (quietSwitch) {
+      const enabled = Boolean(values?.quietHoursEnabled);
+      quietSwitch.checked = enabled;
+      if (quietRange) quietRange.hidden = !enabled;
+    }
+    if (quietStart) quietStart.value = minuteToTime(values?.quietHoursStartMinute ?? 1380);
+    if (quietEnd) quietEnd.value = minuteToTime(values?.quietHoursEndMinute ?? 420);
+    if (pushMuteSelect) pushMuteSelect.value = 'off';
+    updateMuteHint();
   }
 
   function update(status = '') {
@@ -140,6 +257,11 @@ export function initPreferences({ $, client, expireSession, win = globalThis.win
     get('status').textContent = statusKey ? text[statusKey] : '';
     get('options').hidden = !snapshot;
     for (const key of fields) get(key).disabled = !snapshot || saving;
+    if (quietSwitch) quietSwitch.disabled = !snapshot || saving;
+    if (quietStart) quietStart.disabled = !snapshot || saving;
+    if (quietEnd) quietEnd.disabled = !snapshot || saving;
+    if (pushMuteSelect) pushMuteSelect.disabled = !snapshot || saving;
+    if (quietRange && quietSwitch) quietRange.hidden = !quietSwitch.checked;
     save.disabled = Boolean(controller || (snapshot && !dirty));
     save.textContent = snapshot || controller ? text.save : text.retry;
     close.disabled = saving;
@@ -151,6 +273,12 @@ export function initPreferences({ $, client, expireSession, win = globalThis.win
     controller = snapshot = values = null;
     saving = false;
     for (const key of fields) get(key).checked = false;
+    if (quietSwitch) quietSwitch.checked = false;
+    if (quietRange) quietRange.hidden = true;
+    if (quietStart) quietStart.value = '23:00';
+    if (quietEnd) quietEnd.value = '07:00';
+    if (pushMuteSelect) pushMuteSelect.value = 'off';
+    if (pushMuteState) pushMuteState.textContent = '';
     update();
   }
 
@@ -175,7 +303,7 @@ export function initPreferences({ $, client, expireSession, win = globalThis.win
       if (signal.aborted || !dialog.open) return;
       if (!patch) snapshot = result;
       values = patch ? result : result.values;
-      for (const key of fields) get(key).checked = values[key];
+      syncControlsFromValues();
       controller = null;
       saving = false;
       update(patch ? 'saved' : '');
@@ -202,6 +330,10 @@ export function initPreferences({ $, client, expireSession, win = globalThis.win
   });
   browserEnable?.addEventListener('click', () => { void requestBrowserPermission(); });
   for (const key of fields) get(key).addEventListener('change', () => update());
+  quietSwitch?.addEventListener('change', () => update());
+  quietStart?.addEventListener('change', () => update());
+  quietEnd?.addEventListener('change', () => update());
+  pushMuteSelect?.addEventListener('change', () => update());
   save.addEventListener('click', request);
   close.addEventListener('click', () => dialog.close());
   dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });

@@ -16,7 +16,9 @@ def exercise(browser, width, lang, theme, output):
         localStorage.setItem('social.theme.v2','{theme}');""")
     page = ctx.new_page()
     settings = dict(showPresence=True, showSeen=True, socialNotifications=False,
-                    streakReminders=False, emailNotifications=False, aiSummaryConsent=False)
+                    streakReminders=False, emailNotifications=False, quietHoursEnabled=False,
+                    quietHoursStartMinute=1380, quietHoursEndMinute=420, quietHoursTimezone="UTC",
+                    pushMutedUntil=None, aiSummaryConsent=False)
     calls, verbs = [], []
     fail = ["GET", "PATCH"]
     opt_out = {"value": False}
@@ -78,8 +80,9 @@ def exercise(browser, width, lang, theme, output):
     seen = element("prefs-showSeen")
     expect(seen).to_be_checked()
     expect(save).to_be_disabled()
-    expect(page.get_by_role("switch")).to_have_count(5)
+    expect(page.get_by_role("switch")).to_have_count(6)
     expect(element("prefs-emailNotifications")).not_to_be_checked()
+    expect(element("prefs-quietHoursEnabled")).not_to_be_checked()
     assert seen.evaluate("el => el.offsetWidth > el.offsetHeight && el.parentElement.offsetHeight >= 44")
     capture("prefs-dialog")
     seen.press("Space")

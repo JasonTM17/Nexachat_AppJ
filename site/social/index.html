@@ -1121,6 +1121,23 @@
           <input type="checkbox" role="switch" id="prefs-streakReminders" aria-labelledby="prefs-streak" aria-describedby="prefs-reminders"></label>
         <label><span><strong id="prefs-email"></strong><small id="prefs-emailHint"></small></span>
           <input type="checkbox" role="switch" id="prefs-emailNotifications" aria-labelledby="prefs-email" aria-describedby="prefs-emailHint"></label>
+        <label><span><strong id="prefs-quietHours"></strong><small id="prefs-quietHoursHint"></small></span>
+          <input type="checkbox" role="switch" id="prefs-quietHoursEnabled" aria-labelledby="prefs-quietHours" aria-describedby="prefs-quietHoursHint"></label>
+        <div id="prefs-quietHoursRange" class="prefs-browser-row" hidden>
+          <label><small id="prefs-quietHoursStartLabel"></small>
+            <input type="time" id="prefs-quietHoursStart" value="23:00" aria-labelledby="prefs-quietHoursStartLabel"></label>
+          <label><small id="prefs-quietHoursEndLabel"></small>
+            <input type="time" id="prefs-quietHoursEnd" value="07:00" aria-labelledby="prefs-quietHoursEndLabel"></label>
+        </div>
+        <div class="prefs-browser-row">
+          <span><strong id="prefs-pushMuteLabel"></strong><small id="prefs-pushMuteState"></small></span>
+          <select id="prefs-pushMute" aria-labelledby="prefs-pushMuteLabel" aria-describedby="prefs-pushMuteState">
+            <option value="off" id="prefs-muteOff"></option>
+            <option value="1h" id="prefs-mute1h"></option>
+            <option value="8h" id="prefs-mute8h"></option>
+            <option value="24h" id="prefs-mute24h"></option>
+          </select>
+        </div>
       </fieldset>
     </div>
     <fieldset id="prefs-browser-group">

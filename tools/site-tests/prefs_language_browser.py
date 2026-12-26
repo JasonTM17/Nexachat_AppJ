@@ -54,6 +54,11 @@ class PrefsLanguageFixture(HomeFixture):
             "socialNotifications": False,
             "streakReminders": False,
             "emailNotifications": False,
+            "quietHoursEnabled": False,
+            "quietHoursStartMinute": 1380,
+            "quietHoursEndMinute": 420,
+            "quietHoursTimezone": "UTC",
+            "pushMutedUntil": None,
             "aiSummaryConsent": False,
         }
         self.calls = []
