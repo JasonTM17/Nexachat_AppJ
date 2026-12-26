@@ -1956,7 +1956,10 @@ a.kpi-link:hover { border-color: var(--primary); background: var(--row-hover); }
 
 .language-picker {
   display: inline-flex;
+  flex-wrap: wrap;
   min-inline-size: 0;
+  max-inline-size: 100%;
+  box-sizing: border-box;
   margin: 0;
   padding: 2px;
   border: 1px solid var(--panel-border);
