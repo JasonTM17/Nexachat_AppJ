@@ -175,7 +175,7 @@ function errorCode(error) {
 // The only source of peers' note content is the current session's last
 // authorized snapshot and its expiry on the browser's monotonic clock.
 export function initSocialNotes({ document, window, client, makeAvatar, makeId, sessionExpired,
-  socialDisabled, reportNote, url, confirmAction }) {
+  socialDisabled, reportNote, url, confirmAction, onHydrated = null, autoRefreshPaused = null }) {
   const byId = (id) => document.getElementById(id);
   const panel = byId('notes-panel');
   const list = byId('notes-list');
@@ -199,6 +199,7 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
   let enabled = false;
   let foreground = !document.hidden;
   let state = 'loading';
+  let hydratedNotified = false;
   let notice = null;
   let own = null;
   let notes = [];
@@ -564,6 +565,28 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
     return false;
   }
 
+  function scheduleAutoRefresh() {
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => {
+      refreshTimer = null;
+      notice = null;
+      // While STOMP is live the foreground notification tick owns the slower
+      // notes reconciliation; keep the timer armed as a cheap check so a
+      // dropped realtime connection restores the 30 s cadence by itself.
+      if (typeof autoRefreshPaused === 'function' && autoRefreshPaused()) {
+        scheduleAutoRefresh();
+        return;
+      }
+      void refresh();
+    }, refreshInterval);
+  }
+
+  function notifyHydrated() {
+    if (hydratedNotified) return;
+    hydratedNotified = true;
+    onHydrated?.(state);
+  }
+
   async function refresh() {
     if (!enabled || !foreground) return;
     pendingRead?.abort();
@@ -578,10 +601,7 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
       ({ own, notes } = readNotesSnapshot(response, started, now()));
       state = 'ready';
       scheduleExpiry();
-      refreshTimer = setTimeout(() => {
-        notice = null;
-        void refresh();
-      }, refreshInterval);
+      scheduleAutoRefresh();
     } catch (error) {
       if (pendingRead !== request || handleAuthError(error)) return;
       notice = null;
@@ -596,6 +616,7 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
       if (pendingRead === request) {
         pendingRead = null;
         render();
+        notifyHydrated();
       }
     }
   }
@@ -842,6 +863,7 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
     notes = [];
     notice = null;
     state = 'loading';
+    hydratedNotified = false;
     render();
   }
 

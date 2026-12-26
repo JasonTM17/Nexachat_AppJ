@@ -198,6 +198,27 @@ test('signed-in hint pre-paint guard and static workspace skeleton carry no priv
   assert.match(HOME_CSS, /html\[data-signed-in-hint\] \.social-layout\s*\{\s*padding-block-start:\s*clamp\(8px,\s*1\.3vw,\s*22px\);/);
   assert.match(HOME_CSS, /@media \(max-width:\s*55\.99rem\)\s*\{[\s\S]*?\.workspace\[data-active-view="feed"\]\[data-feed-loading="true"\] \.context-panel \{ display: none; \}/);
 
+  // The skeleton mirrors the feed workspace grid (site width, three columns on
+  // wide desktops, right rail) and reserves the signed-in header chrome so the
+  // restore swap happens at identical geometry.
+  assert.match(HOME_CSS, /html\[data-signed-in-hint\] \.workspace \{ display: none !important; \}/);
+  assert.match(HOME_CSS, /html\[data-signed-in-hint\] \.header-nav-tabs\[hidden\] \{ display: inline-flex !important; \}/);
+  assert.match(HOME_CSS, /@media \(max-width:\s*860px\)\s*\{\s*html\[data-signed-in-hint\] \.header-nav-tabs\[hidden\] \{ display: grid !important; \}/);
+  assert.match(HOME_CSS, /html\[data-signed-in-hint\] \.header-session\[hidden\] \{\s*display: inline-flex !important;\s*visibility: hidden;\s*\}/);
+  assert.match(HOME_CSS, /\.header-actions::before \{ content: none; \}/);
+  assert.match(HOME_CSS, /html\[data-signed-in-hint\] \.header-actions::before,\s*body:has\(\.header-session:not\(\[hidden\]\)\) \.header-actions::before \{\s*content: "";\s*flex: 0 0 auto;\s*inline-size: 48px;\s*block-size: 48px;\s*\}/);
+  assert.match(HOME_CSS, /body:has\(\.header-session:not\(\[hidden\]\)\) \.header-actions:has\(\.activity-disclosure:not\(\[hidden\]\)\)::before \{ content: none; \}/);
+  assert.match(HOME_CSS, /@media \(min-width:\s*56rem\)\s*\{\s*\.workspace-skeleton \{\s*grid-template-areas: "banner banner" "controls notes" "composer notes" "stream notes";\s*grid-template-columns: minmax\(0, 43rem\) minmax\(17rem, 20rem\);/);
+  assert.match(HOME_CSS, /@media \(min-width:\s*72rem\)\s*\{\s*\.workspace-skeleton \{\s*grid-template-areas: "banner banner banner" "nav controls notes" "nav composer notes" "nav stream notes";\s*grid-template-columns: minmax\(13\.5rem, 1fr\) minmax\(31rem, 2\.35fr\) minmax\(18rem, 1\.17fr\);/);
+  assert.match(SOCIAL_CSS, /@media \(min-width:\s*1081px\)\s*\{\s*\.header-session \{ inline-size: 17rem; \}\s*\}/);
+  assert.match(SOCIAL_CSS, /@media \(min-width:\s*861px\) and \(max-width:\s*1080px\)\s*\{\s*\.header-session \{ inline-size: 12rem; \}\s*\}/);
+  assert.match(HOME_CSS, /\.skeleton-nav \{ display: none; \}/);
+  assert.match(HOME_CSS, /\.skeleton-rail \{ display: none; grid-area: notes;/);
+  for (const marker of ['skeleton-nav', 'skeleton-rail', 'skeleton-notes', 'skeleton-friends']) {
+    assert.ok(skeleton.includes(marker), `skeleton markup includes ${marker}`);
+  }
+  assert.doesNotMatch(skeleton, /data-home|home-online|notes-panel|feed-controls/, 'skeleton stays inert and never reuses live regions');
+
   const previewTag = HTML.match(/<img class="welcome-preview-web" id="welcome-social-preview"[^>]*>/)?.[0] ?? '';
   assert.ok(previewTag.includes(`src="${PREFIX}assets/social-preview-vi-light.webp"`), 'preview src must use the versioned tree');
   assert.ok(previewTag.includes(
@@ -250,16 +271,21 @@ test('social-app.js persists only "1", clears it on sign-out/failure paths, and 
   const clearState = APP_JS.match(/function clearSocialState\(\) \{[\s\S]*?\n\}/)?.[0] ?? '';
   assert.match(clearState, /forgetSignedInHint\(\)/);
   const setSignedIn = APP_JS.match(/function setSignedIn\(user, options = \{\}\) \{[\s\S]*?\n\}/)?.[0] ?? '';
-  assert.match(setSignedIn, /startupHintPending = false;/);
+  assert.match(setSignedIn, /setStartupHintPending\(false\);/);
   assert.match(setSignedIn, /if \(account\) rememberSignedInHint\(\);/);
   assert.match(setSignedIn, /else forgetSignedInHint\(\);/);
   const restore = APP_JS.match(/async function restoreOnStartup\(\) \{[\s\S]*?\n\}/)?.[0] ?? '';
   assert.match(restore, /if \(startupHintPending\) return;/);
   const bootstrap = APP_JS.match(/async function bootstrapConfig\(\{ attemptRestore = false \} = \{\}\) \{[\s\S]*?\n\}/)?.[0] ?? '';
   assert.ok((bootstrap.match(/forgetSignedInHint\(\);/g) || []).length >= 2, 'restore failure and disabled/unavailable config clear the hint');
+  assert.ok((bootstrap.match(/setStartupHintPending\(false\);/g) || []).length >= 2, 'restore failure and disabled config drop the hint attribute');
   const init = APP_JS.match(/export function initSocialApp\(overrides = \{\}\) \{[\s\S]*?\n\}/)?.[0] ?? '';
-  assert.match(init, /startupHintPending = readSignedInHint\(\);/);
-  assert.match(init, /removeAttribute\?\.\('data-signed-in-hint'\)/);
+  assert.match(init, /setStartupHintPending\(readSignedInHint\(\)\);/);
+  assert.doesNotMatch(init, /removeAttribute\?\.\('data-signed-in-hint'\)/,
+    'the hint attribute must stay on <html> until setSignedIn or a restore failure settles the shell');
+  const hintSync = APP_JS.match(/function setStartupHintPending\(value\) \{[\s\S]*?\n\}/)?.[0] ?? '';
+  assert.match(hintSync, /documentElement\?\.setAttribute\?\.\('data-signed-in-hint', ''\)/);
+  assert.match(hintSync, /documentElement\?\.removeAttribute\?\.\('data-signed-in-hint'\)/);
 
   const preview = APP_JS.match(/function updateWelcomePreviewImage\(\) \{[\s\S]*?\n\}/)?.[0] ?? '';
   assert.match(preview, /if \(startupHintPending && !account\) \{\s*return;/);

@@ -480,7 +480,7 @@ function createStorage() {
   };
 }
 
-function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, announcement: null }, darkSystem = false, reducedData = false, reducedMotion = false, intersectionObserver = false, navigator: navigatorOverride = null, hash = '', search = '', storage = createStorage(), handler, opener = null, desktop = null, prepareImage, preInit, deferIdle = false, deferTimers = false } = {}) {
+function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, announcement: null }, darkSystem = false, reducedData = false, reducedMotion = false, intersectionObserver = false, navigator: navigatorOverride = null, hash = '', search = '', storage = createStorage(), handler, opener = null, desktop = null, prepareImage, preInit, deferIdle = false, deferTimers = false, clock = false, stompFactory = null } = {}) {
   const doc = buildDocumentFromHtml(HTML);
   const requests = [];
   const copied = [];
@@ -506,6 +506,15 @@ function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, a
   };
 
   const windowEvents = new EventTarget();
+  const fakeClock = {
+    intervals: new Map(),
+    timeouts: new Map(),
+    fireIntervals(ms) {
+      for (const entry of [...fakeClock.intervals.values()]) {
+        if (entry.ms === ms) entry.fn();
+      }
+    },
+  };
   const windowStub = {
     location: { origin: 'https://nexachat.io.vn', pathname: '/social/', hash, search },
     matchMedia: (q) => ({
@@ -520,6 +529,20 @@ function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, a
     close: () => {},
     ...(desktop ? { nexachatDesktop: desktop } : {}),
   };
+  if (clock) {
+    windowStub.setInterval = (fn, ms) => {
+      const id = ++timerSeq;
+      fakeClock.intervals.set(id, { fn, ms });
+      return id;
+    };
+    windowStub.clearInterval = (id) => { fakeClock.intervals.delete(id); };
+    windowStub.setTimeout = (fn, ms) => {
+      const id = ++timerSeq;
+      fakeClock.timeouts.set(id, { fn, ms });
+      return id;
+    };
+    windowStub.clearTimeout = (id) => { fakeClock.timeouts.delete(id); };
+  }
   const intersectionObservers = [];
   if (intersectionObserver) {
     class FakeIntersectionObserver {
@@ -607,6 +630,7 @@ function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, a
     FormData: globalThis.FormData,
     prefetchScheduler,
     ...(prepareImage ? { prepareImage } : {}),
+    ...(stompFactory ? { stompFactory } : {}),
   });
 
   const drainTimers = () => {
@@ -631,7 +655,7 @@ function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, a
       if (timers.size === 0 && !idleCallbacks.some((callback) => typeof callback === 'function')) break;
     } while (guard < 20);
   };
-  return { doc, storage, requests, copied, revokedUrls, windowStub, historyStub, ready, navigatorStub, idleCallbacks, timers, runIdle, intersectionObservers };
+  return { doc, storage, requests, copied, revokedUrls, windowStub, historyStub, ready, navigatorStub, idleCallbacks, timers, runIdle, intersectionObservers, clock: fakeClock };
 }
 
 test('Social has a porcelain canvas and layered graphite surfaces, shared plum brand accent and a hidden rule', () => {
@@ -5320,7 +5344,11 @@ test('signed-in hint paints the workspace skeleton before restore and never the 
   assert.equal(el('feed-panel').hidden, true);
   assert.equal(el('session-user').textContent, '');
   assert.equal(el('workspace-skeleton').textContent.trim(), '', 'skeleton carries no user or private data');
-  assert.equal(h.doc.documentElement.hasAttribute('data-signed-in-hint'), false, 'JS takes over visibility from the pre-paint guard');
+  assert.equal(h.doc.documentElement.hasAttribute('data-signed-in-hint'), true,
+    'the hint attribute stays on <html> until restore settles the shell');
+  assert.equal(el('header-nav-tabs').getAttribute('inert'), '', 'pre-restore header tabs stay inert');
+  assert.equal(el('header-nav-tabs').getAttribute('aria-hidden'), 'true');
+  assert.equal(el('session-panel').getAttribute('inert'), '', 'pre-restore session slot stays inert');
 
   pending.resolve(jsonRes(200, {
     user: { id: '11111111-1111-4111-8111-111111111111', displayName: 'Minh Anh', avatarUrl: null },
@@ -5328,10 +5356,13 @@ test('signed-in hint paints the workspace skeleton before restore and never the 
   }));
   await h.ready;
   await flush();
+  assert.equal(h.doc.documentElement.hasAttribute('data-signed-in-hint'), false, 'restore removes the hint attribute');
   assert.equal(el('welcome').hidden, true);
   assert.equal(el('workspace').hidden, false);
   assert.equal(el('workspace-skeleton').hidden, true);
   assert.equal(el('session-panel').hidden, false);
+  assert.equal(el('session-panel').getAttribute('inert'), null);
+  assert.equal(el('header-nav-tabs').getAttribute('inert'), null);
   assert.equal(el('session-user').textContent, 'Minh Anh');
   assert.deepEqual(storage.entries(), [['social.signedInHint', '1']], 'restore keeps the hint boolean-only');
 });
@@ -5349,6 +5380,7 @@ for (const [label, makeResponse] of [
     await flush();
     const el = (id) => h.doc.getElementById(id);
     assert.equal(storage.getItem('social.signedInHint'), null);
+    assert.equal(h.doc.documentElement.hasAttribute('data-signed-in-hint'), false, `${label}: hint attribute clears on restore failure`);
     assert.equal(el('welcome').hidden, false);
     assert.equal(el('signed-out-panel').hidden, false);
     assert.equal(el('social-loading').hidden, true);
@@ -5831,10 +5863,14 @@ test('idle prefetch waits for the feed settle delay and an idle callback before 
   await flush();
   assert.equal(h.timers.size, 0);
   assert.ok(requests.some((r) => r.url === '/api/social/v1/notes'), 'notes warm in the idle window');
-  assert.ok(requests.some((r) => r.url === '/api/social/v1/chat/conversations'), 'chat warms in the idle window');
-  assert.equal(lazyStylesOf(h.doc).length, 8, 'a capable connection warms every lazy stylesheet once');
-  assert.equal(new Set(lazyStylesOf(h.doc)).size, 8);
+  assert.ok(!requests.some((r) => r.url === '/api/social/v1/chat/conversations'),
+    'the idle wave never fetches the Chat inbox');
+  assert.ok(!requests.some((r) => r.url === '/api/social/v1/chat/contacts'),
+    'the idle wave never fetches Chat contacts');
+  assert.deepEqual(lazyStylesOf(h.doc), ['/social/styles/shorts.css'],
+    'the idle wave warms only the lightweight feature CSS (Chat stays on intent/click)');
   assert.equal(h.doc.getElementById('notes-panel').hidden, false);
+  assert.equal(h.doc.getElementById('messenger-workspace').hidden, true);
   await confirmSignOut(h);
 });
 
@@ -5891,10 +5927,18 @@ test('constrained 3g or low-memory devices prefetch the lightweight set and leav
 
     h.doc.getElementById('nav-tab-chat').dispatchEvent({ type: 'pointerenter' });
     await flush();
-    assert.ok(requests.some((r) => r.url === '/api/social/v1/chat/conversations'), `${label}: intent warms Chat`);
+    assert.ok(!requests.some((r) => r.url === '/api/social/v1/chat/conversations'),
+      `${label}: intent prefetch loads the Chat module without fetching the inbox before Chat opens`);
+    assert.ok(!requests.some((r) => r.url === '/api/social/v1/chat/contacts'),
+      `${label}: intent prefetch loads Chat without fetching contacts before Chat opens`);
     const styles = lazyStylesOf(h.doc);
     assert.equal(styles.length, 8, `${label}: Shorts CSS + 7 Chat stylesheets load without duplicates`);
     assert.equal(styles.filter((href) => href === '/social/styles/shorts.css').length, 1);
+    h.doc.getElementById('nav-tab-chat').click();
+    await flush();
+    assert.ok(requests.some((r) => r.url === '/api/social/v1/chat/conversations'),
+      `${label}: opening Chat hydrates the inbox`);
+    assert.equal(lazyStylesOf(h.doc).length, 8, `${label}: opening Chat reuses the warmed stylesheets`);
     await confirmSignOut(h);
   }
 });
@@ -5918,7 +5962,8 @@ test('hidden documents cancel pending idle prefetch, skip stale callbacks and re
   hA.runIdle();
   await flush();
   assert.ok(requestsA.some((r) => r.url === '/api/social/v1/notes'), 'prefetch completes after returning visible');
-  assert.equal(lazyStylesOf(hA.doc).length, 8);
+  assert.deepEqual(lazyStylesOf(hA.doc), ['/social/styles/shorts.css'], 'hidden-document flow warms only lightweight CSS');
+  assert.ok(!requestsA.some((r) => r.url === '/api/social/v1/chat/conversations'));
   await confirmSignOut(hA);
 
   // Scenario B: hidden after the settle timer queued the idle callback.
@@ -5977,18 +6022,29 @@ test('intent prefetch warms hovered, focused or touched features, binds listener
   assert.equal(listenerCount('session-user-pill', 'pointerenter'), 1);
   assert.equal(listenerCount('notes-compose', 'focus'), 1);
 
-  // Hover warms Chat even though idle prefetch is disabled by save-data.
+  // Hover warms the Chat module even though idle prefetch is disabled by
+  // save-data, but must not fetch the inbox or contacts before Chat opens.
   h.doc.getElementById('nav-tab-chat').dispatchEvent({ type: 'pointerenter' });
   await flush();
-  const chatRequests = requests.filter((r) => r.url === '/api/social/v1/chat/conversations').length;
-  assert.ok(chatRequests >= 1, 'hover intent loads Chat');
+  assert.equal(requests.filter((r) => r.url === '/api/social/v1/chat/conversations').length, 0,
+    'hover intent loads Chat without inbox requests');
+  assert.equal(requests.filter((r) => r.url === '/api/social/v1/chat/contacts').length, 0,
+    'hover intent loads Chat without contacts requests');
   h.doc.getElementById('nav-tab-chat').dispatchEvent({ type: 'pointerenter' });
   h.doc.getElementById('nav-tab-chat').dispatchEvent({ type: 'focus' });
   h.doc.getElementById('nav-tab-chat').dispatchEvent({ type: 'touchstart' });
   await flush();
+  assert.equal(lazyStylesOf(h.doc).filter((href) => href === '/social/styles/thread.css').length, 1,
+    'repeated intent events reuse the single-flight Chat import and CSS');
+  h.doc.getElementById('nav-tab-chat').click();
+  await flush();
+  const chatRequests = requests.filter((r) => r.url === '/api/social/v1/chat/conversations').length;
+  assert.ok(chatRequests >= 1, 'opening Chat hydrates the inbox');
+  assert.ok(requests.some((r) => r.url === '/api/social/v1/chat/contacts'), 'opening Chat loads contacts');
+  h.doc.getElementById('nav-tab-chat').dispatchEvent({ type: 'pointerenter' });
+  await flush();
   assert.equal(requests.filter((r) => r.url === '/api/social/v1/chat/conversations').length, chatRequests,
-    'repeated intent events reuse the single-flight Chat import');
-  assert.equal(lazyStylesOf(h.doc).filter((href) => href === '/social/styles/thread.css').length, 1);
+    'later intent events do not duplicate inbox requests');
 
   // Focus warms Shorts; touchstart warms Notes.
   h.doc.getElementById('nav-tab-shorts').dispatchEvent({ type: 'focus' });
@@ -6043,12 +6099,109 @@ test('mobile Friends intent prefetch warms Chat and detaches on logout', async (
   }
   h.doc.getElementById('nav-tab-friends').dispatchEvent({ type: 'touchstart' });
   await flush();
-  assert.ok(requests.some((r) => r.url === '/api/social/v1/chat/conversations'), 'Friends touch intent warms Chat');
-  assert.equal(lazyStylesOf(h.doc).filter((href) => href === '/social/styles/thread.css').length, 1);
+  assert.ok(!requests.some((r) => r.url === '/api/social/v1/chat/conversations'),
+    'Friends touch intent warms the Chat module without fetching the inbox before Chat opens');
+  assert.ok(!requests.some((r) => r.url === '/api/social/v1/chat/contacts'),
+    'Friends touch intent does not fetch contacts before Chat opens');
+  assert.equal(lazyStylesOf(h.doc).filter((href) => href === '/social/styles/thread.css').length, 1,
+    'Friends touch intent loads the Chat stylesheets');
   await confirmSignOut(h);
   for (const type of ['pointerenter', 'focus', 'touchstart']) {
     assert.equal(listenerCount('nav-tab-friends', type), 0, `Friends ${type} listener removed on logout`);
   }
+});
+
+test('STOMP-aware foreground polling relaxes inbox/activity reconciliation and coalesces friends/notes', async () => {
+  const requests = [];
+  const baseHandler = lazyPrefetchHandler(requests);
+  const stompClients = [];
+  let live = false;
+  const stompFactory = (hooks) => {
+    const client = {
+      hooks,
+      connect: () => true,
+      disconnect: () => { live = false; },
+      isConnected: () => live,
+      subscribeConversation() {},
+      unsubscribeConversation() {},
+      sendTyping() {},
+      sendRead() {},
+      sendDelivered() {},
+      sendCallSignal: () => true,
+    };
+    stompClients.push(client);
+    return client;
+  };
+  const h = makeHarness({
+    clock: true,
+    deferIdle: true,
+    stompFactory,
+    handler: async (url, init) => {
+      if (url === '/api/social/v1/chat/contacts') return jsonRes(200, []);
+      return baseHandler(url, init);
+    },
+  });
+  const count = (path) => requests.filter((r) => r.url === path).length;
+  await signInHarness(h);
+  h.runIdle();
+  await flush();
+  assert.ok(!requests.some((r) => r.url === '/api/social/v1/chat/conversations'),
+    'idle prefetch leaves the Chat inbox lazy');
+  assert.ok(h.clock.intervals.size >= 1, 'sign-in arms the 30 s foreground tick');
+
+  // Open Chat once (hydrates inbox + contacts + STOMP), then return to Feed.
+  h.doc.getElementById('nav-tab-chat').click();
+  await flush();
+  assert.ok(stompClients.length >= 1, 'opening Chat creates the STOMP client');
+  assert.ok(count('/api/social/v1/chat/conversations') >= 1);
+  live = true;
+  stompClients.at(-1).hooks.onConnected?.();
+  await flush();
+  h.doc.getElementById('nav-tab-feed').click();
+  await flush();
+
+  // STOMP live: 8 foreground ticks = 4 minutes.
+  requests.length = 0;
+  for (let i = 0; i < 8; i += 1) {
+    h.clock.fireIntervals(30000);
+    await flush();
+  }
+  assert.equal(count('/api/social/v1/chat/conversations'), 1,
+    'inbox reconciles once per 4 min while STOMP is live');
+  assert.equal(count('/api/social/v1/activity/unread-count'), 1,
+    'activity unread reconciles once per 4 min while STOMP is live');
+  assert.equal(count('/api/social/v1/chat/friends/active'), 4,
+    'friends refresh on alternating 60 s ticks');
+  assert.equal(count('/api/social/v1/notes'), 4,
+    'notes refresh on the other alternating 60 s ticks');
+
+  // Hidden tabs skip the tick entirely.
+  requests.length = 0;
+  h.doc.hidden = true;
+  h.clock.fireIntervals(30000);
+  await flush();
+  assert.equal(requests.length, 0, 'hidden documents do not poll');
+  h.doc.hidden = false;
+
+  // STOMP disconnected: the original 30 s REST fallback returns.
+  live = false;
+  requests.length = 0;
+  h.clock.fireIntervals(30000);
+  await flush();
+  assert.equal(count('/api/social/v1/chat/conversations'), 1, 'disconnected STOMP restores 30 s inbox fallback');
+  assert.equal(count('/api/social/v1/activity/unread-count'), 1, 'disconnected STOMP restores 30 s activity fallback');
+  assert.equal(count('/api/social/v1/chat/friends/active'), 1, 'friends still refresh every tick when STOMP is down');
+
+  // Returning to a visible tab (focus resume) refreshes every surface even while live.
+  live = true;
+  requests.length = 0;
+  h.doc.dispatchEvent({ type: 'visibilitychange' });
+  await flush();
+  assert.ok(count('/api/social/v1/chat/conversations') >= 1, 'focus refreshes the inbox');
+  assert.ok(count('/api/social/v1/activity/unread-count') >= 1, 'focus refreshes activity');
+  assert.ok(count('/api/social/v1/chat/friends/active') >= 1, 'focus refreshes friends');
+  assert.ok(count('/api/social/v1/notes') >= 1, 'focus refreshes notes');
+  await confirmSignOut(h);
 });
 
 function videoPostHarness(options = {}) {

@@ -360,6 +360,24 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
   min-width: 0;
 }
 
+/* Reserve a stable session slot so the header actions and navigation never
+   move when the member name/avatar paints (pre-restore placeholder → member). */
+@media (min-width: 861px) {
+  .header-session { flex-wrap: nowrap; }
+  .header-session .header-user-pill { flex: 1 1 auto; min-width: 0; max-width: none; }
+  .header-session .header-signout { flex: 0 0 auto; }
+}
+@media (min-width: 1081px) {
+  .header-session { inline-size: 17rem; }
+}
+@media (min-width: 861px) and (max-width: 1080px) {
+  .header-session { inline-size: 12rem; }
+}
+@media (min-width: 481px) and (max-width: 860px) {
+  .header-session { inline-size: 7.25rem; }
+  .header-session .header-user-pill { inline-size: 100%; max-width: none; }
+}
+
 .header-user-pill {
   display: inline-flex;
   align-items: center;

@@ -22,6 +22,8 @@ def exercise(context, width):
     page.set_default_timeout(12000)
     page.goto(ORIGIN + "/social/#lang-vi")
     login(page, "owner")
+    # The friends rail is revealed together with the settled notes panel.
+    expect(page.locator("#home-online")).to_be_visible()
     rows = page.locator("#home-people .home-person")
     expect(rows).to_have_count(len(fixture.online))
     target = rows.nth(14)

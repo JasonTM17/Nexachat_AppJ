@@ -575,7 +575,7 @@ export function initSocialChat({
     state, doc, win, els, friends, groupPicker, ask, wallpaper, editor, thread, locationShare,
     connection, messagesByConv, clearActivePresence, reportActivePresence, isNarrowViewport,
     setActiveMobileView, renderThreadHeader, renderInbox, renderMessages, openConversation,
-    refreshInbox, runDeltaSync, acknowledgeRead, notifyUnreadCount, onViewChange,
+    refreshInbox, runDeltaSync, acknowledgeRead, notifyUnreadCount, onViewChange, contacts,
   });
   const { setForeground } = views;
 
@@ -609,6 +609,8 @@ export function initSocialChat({
     setForeground,
     setActiveView,
     getActiveView: () => state.activeView,
+    isRealtimeConnected: connection.connected,
+    isInboxHydrated: () => state.inboxLoaded,
     getUnreadCount: () => computeTotalUnread(),
     getActiveAvatarPaths,
     openConversation,

@@ -21,7 +21,8 @@ export function createChatSession({
       clear();
       return;
     }
-    if (state.account && state.account.id !== user.id) clear();
+    const switchedAccount = Boolean(state.account && state.account.id !== user.id);
+    if (switchedAccount) clear();
     if (!state.account) state.sessionEpoch += 1;
     state.account = user;
     // clear() detaches the pagehide listener; make sure a fresh sign-in
@@ -31,8 +32,11 @@ export function createChatSession({
     state.inboxLoaded = false;
     state.inboxLoadFailed = false;
     direct.invalidateContacts();
-    contacts?.ensure?.();
-    if (state.enabled) {
+    // Chat is lazy-loaded on intent (hover/focus/touch) before the user opens
+    // the Messenger view. Hydrate the inbox, contacts and STOMP only once that
+    // view is actually requested so an idle feed stays free of chat requests.
+    if (state.enabled && state.activeView === 'chat' && !switchedAccount) {
+      contacts?.ensure?.();
       void refreshInbox();
       ensureStompConnected();
     }
@@ -64,15 +68,12 @@ export function createChatSession({
       els.workspaceSection.hidden = !(state.account && state.activeView === 'chat');
     }
     groupCallBanner?.sync();
-    if (state.account) {
-      contacts?.ensure?.();
-    }
-    if (state.account && !state.inboxLoaded) {
+    if (!state.account || state.activeView !== 'chat') return;
+    contacts?.ensure?.();
+    if (!state.inboxLoaded) {
       void refreshInbox();
     }
-    if (state.account) {
-      ensureStompConnected();
-    }
+    ensureStompConnected();
   }
 
   function clear() {

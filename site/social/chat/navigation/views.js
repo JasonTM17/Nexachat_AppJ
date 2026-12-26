@@ -5,6 +5,7 @@ export function createViewController({
   connection, messagesByConv, clearActivePresence, reportActivePresence, isNarrowViewport,
   setActiveMobileView, renderThreadHeader, renderInbox, renderMessages, openConversation,
   refreshInbox, runDeltaSync, acknowledgeRead, notifyUnreadCount, onViewChange, groupCallBanner,
+  contacts,
 }) {
   const { ensureStompConnected, stopSyncPoll, scheduleSyncPoll } = connection;
   const { toggleAttachMenu } = editor;
@@ -35,6 +36,7 @@ export function createViewController({
     if (!state.enabled || !state.account) return;
 
     if (state.activeView === 'chat') {
+      contacts?.ensure?.();
       if (state.inboxLoaded) renderInbox();
       ensureStompConnected();
       if (!initialConversationId && previousView === 'chat' && state.mobileView === 'thread') {
@@ -116,6 +118,7 @@ export function createViewController({
       return;
     }
     if (state.activeView === 'chat') {
+      contacts?.ensure?.();
       if (state.inboxLoaded) renderInbox();
       ensureStompConnected();
       if (state.mobileView === 'thread' && state.activeConversationId && doc.hidden !== true) {
@@ -133,7 +136,9 @@ export function createViewController({
         }
       }
       void runDeltaSync();
-    } else {
+    } else if (state.inboxLoaded) {
+      // Focus reconciliation only refreshes an inbox the member has opened;
+      // intent-prefetching the chat module must not fetch before Chat opens.
       void refreshInbox();
     }
   }

@@ -1943,6 +1943,7 @@ test('delta sync sends every known conversation in server-sized batches with one
   } } });
   env.chat.setEnabled(true);
   env.chat.setSignedIn({ id: 'u-me' });
+  env.chat.setActiveView('chat');
   await flush();
   await env.chat.runDeltaSync();
   assert.deepEqual(requests.map((req) => req.watermarks.length), [50, 50, 50, 50, 5]);
@@ -1971,6 +1972,7 @@ test('delta sync does not advance the cursor if a later batch fails', async () =
   } } });
   env.chat.setEnabled(true);
   env.chat.setSignedIn({ id: 'u-me' });
+  env.chat.setActiveView('chat');
   await flush();
   await env.chat.runDeltaSync();
   failSecond = false;
@@ -1994,6 +1996,7 @@ test('delta sync stops subsequent batches when the account is cleared', async ()
   } } });
   env.chat.setEnabled(true);
   env.chat.setSignedIn({ id: 'u-me' });
+  env.chat.setActiveView('chat');
   await flush();
   const sync = env.chat.runDeltaSync();
   env.chat.clear();
@@ -6922,6 +6925,7 @@ test('web activity wiring: social-chat forwards connection activity envelopes to
   const env = makeMockChatEnv({ overrides: { onActivityEvent: (envelope) => received.push(envelope) } });
   env.chat.setEnabled(true);
   env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
   const hooks = env.getStompHooks();
   assert.ok(hooks && typeof hooks.onActivityEvent === 'function');
   const envelope = bannerEnvelope({
@@ -7235,11 +7239,14 @@ test('web chat avatar sync: inbox refresh updates inbox row and open thread head
 
 test('web avatar sync tick: visible signed-in ticks refresh chat inbox and banner stylesheet is linked', () => {
   const appSource = readFileSync(new URL('../../site/social/social-app.js', import.meta.url), 'utf8');
-  const tick = appSource.match(/function checkNotifications\(\) \{[\s\S]*?\n\}/)?.[0] || '';
+  const tick = appSource.match(/function checkNotifications\(force = false\) \{[\s\S]*?\n\}/)?.[0] || '';
   assert.ok(tick, 'checkNotifications must exist');
   assert.match(tick, /if \(env\.document\.hidden\) return;/);
-  assert.match(tick, /if \(account && surfaceState === 'enabled'\) void socialChat\?\.refreshInbox\?\.\(\);/);
+  assert.match(tick, /const realtimeLive = socialChat\?\.isRealtimeConnected\?\.\(\) === true;/);
+  assert.match(tick, /const reconcile = force \|\| !realtimeLive \|\| notificationTick % REALTIME_RECONCILE_TICKS === 0;/);
+  assert.match(tick, /socialChat\?\.refreshInbox\?\.\(\)/);
   assert.match(tick, /activity\?\.poll\?\.\(\);/);
+  assert.match(tick, /if \(!realtimeLive\) \{\s*\/\/ STOMP is not live: keep the original 30 s friends\/notes cadence\.\s*void home\?\.refresh\(\);\s*return;\s*\}/);
   for (const key of ['activityBannerViewRequest', 'activityBannerViewFriends', 'activityFriendRequest', 'activityFriendAccepted']) {
     const definitions = [...appSource.matchAll(new RegExp(`(?:^|[^A-Za-z0-9_])${key}:`, 'g'))];
     assert.ok(definitions.length >= 2, `${key} must exist in both vi and en`);
