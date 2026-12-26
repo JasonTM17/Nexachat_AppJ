@@ -15,6 +15,7 @@ import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.RefreshThrottle;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.network.dto.UserDto;
+import com.nexachat.core.network.stomp.RealtimeSession;
 import com.nexachat.data.support.Contact;
 import com.nexachat.data.repository.ContactsRepository;
 import com.nexachat.data.repository.ConversationRepository;
@@ -54,6 +55,10 @@ public final class ContactsViewModel extends ViewModel {
     private final ContactsRepository contactsRepository;
     @Nullable private final ConversationRepository conversationRepository;
     @Nullable private final FriendsRepository friendsRepository;
+    /** Null under the test constructors; no STOMP state is observed then. */
+    @Nullable private final RealtimeSession realtimeSession;
+    /** Shared STOMP connection state; seeded synchronously so the screen primes its cadence. */
+    private final MutableLiveData<Boolean> realtimeConnected;
     private final RefreshThrottle refreshThrottle;
     private final CompositeDisposable disposables = new CompositeDisposable();
     private final MutableLiveData<UiState> mutableUiState;
@@ -69,21 +74,32 @@ public final class ContactsViewModel extends ViewModel {
     private List<Contact> currentContacts = Collections.emptyList();
     private List<ConversationSummary> currentInboxConversations = Collections.emptyList();
 
-    @Inject
+    /** Compatibility constructor without STOMP; test seams default to no realtime stream. */
     public ContactsViewModel(
             SavedStateHandle savedStateHandle,
             ContactsRepository contactsRepository,
             ConversationRepository conversationRepository,
             FriendsRepository friendsRepository) {
         this(savedStateHandle, contactsRepository, conversationRepository,
-                friendsRepository, System::currentTimeMillis);
+                friendsRepository, System::currentTimeMillis, null);
+    }
+
+    @Inject
+    public ContactsViewModel(
+            SavedStateHandle savedStateHandle,
+            ContactsRepository contactsRepository,
+            ConversationRepository conversationRepository,
+            FriendsRepository friendsRepository,
+            RealtimeSession realtimeSession) {
+        this(savedStateHandle, contactsRepository, conversationRepository,
+                friendsRepository, System::currentTimeMillis, realtimeSession);
     }
 
     /** Test seam without conversation repository. */
     public ContactsViewModel(
             SavedStateHandle savedStateHandle,
             ContactsRepository contactsRepository) {
-        this(savedStateHandle, contactsRepository, null, null, System::currentTimeMillis);
+        this(savedStateHandle, contactsRepository, null, null, System::currentTimeMillis, null);
     }
 
     /** Test seam with friend requests and no conversation repository. */
@@ -92,7 +108,7 @@ public final class ContactsViewModel extends ViewModel {
             ContactsRepository contactsRepository,
             FriendsRepository friendsRepository) {
         this(savedStateHandle, contactsRepository, null,
-                friendsRepository, System::currentTimeMillis);
+                friendsRepository, System::currentTimeMillis, null);
     }
 
     /** Test seam with the conversation repository for unified search tests. */
@@ -101,7 +117,7 @@ public final class ContactsViewModel extends ViewModel {
             ContactsRepository contactsRepository,
             @Nullable ConversationRepository conversationRepository) {
         this(savedStateHandle, contactsRepository, conversationRepository,
-                null, System::currentTimeMillis);
+                null, System::currentTimeMillis, null);
     }
 
     /** Test seam with an injectable clock for resume-refresh throttling. */
@@ -109,7 +125,17 @@ public final class ContactsViewModel extends ViewModel {
             SavedStateHandle savedStateHandle,
             ContactsRepository contactsRepository,
             java.util.function.LongSupplier clock) {
-        this(savedStateHandle, contactsRepository, null, null, clock);
+        this(savedStateHandle, contactsRepository, null, null, clock, null);
+    }
+
+    /** Test seam with an injectable STOMP session for polling-gate tests. */
+    @androidx.annotation.VisibleForTesting
+    public ContactsViewModel(
+            SavedStateHandle savedStateHandle,
+            ContactsRepository contactsRepository,
+            RealtimeSession realtimeSession) {
+        this(savedStateHandle, contactsRepository, null, null,
+                System::currentTimeMillis, realtimeSession);
     }
 
     private ContactsViewModel(
@@ -117,18 +143,28 @@ public final class ContactsViewModel extends ViewModel {
             ContactsRepository contactsRepository,
             @Nullable ConversationRepository conversationRepository,
             @Nullable FriendsRepository friendsRepository,
-            @NonNull java.util.function.LongSupplier clock) {
+            @NonNull java.util.function.LongSupplier clock,
+            @Nullable RealtimeSession realtimeSession) {
         this.savedStateHandle =
                 Objects.requireNonNull(savedStateHandle, "savedStateHandle");
         this.contactsRepository =
                 Objects.requireNonNull(contactsRepository, "contactsRepository");
         this.conversationRepository = conversationRepository;
         this.friendsRepository = friendsRepository;
+        this.realtimeSession = realtimeSession;
+        this.realtimeConnected = new MutableLiveData<>(
+                realtimeSession != null && realtimeSession.isCurrentlyOpen());
         this.refreshThrottle = new RefreshThrottle(clock);
         String restoredQuery = savedStateHandle.get(KEY_SEARCH_QUERY);
         UiState initialState = new UiState().withQuery(restoredQuery == null ? "" : restoredQuery);
         mutableUiState = new MutableLiveData<>(initialState);
         currentState = initialState;
+        if (realtimeSession != null) {
+            disposables.add(realtimeSession.getIsOpen()
+                    .subscribeOn(Schedulers.io())
+                    .subscribe(open -> realtimeConnected.postValue(Boolean.TRUE.equals(open)),
+                            ignored -> { }));
+        }
         disposables.add(contactsRepository.getContactsFlow()
                 .subscribeOn(Schedulers.io())
                 .subscribe(
@@ -162,6 +198,16 @@ public final class ContactsViewModel extends ViewModel {
 
     public LiveData<UiState> getUiState() {
         return mutableUiState;
+    }
+
+    /** Shared STOMP connection state; the screen slows periodic REST polling while open. */
+    public LiveData<Boolean> getRealtimeConnected() {
+        return realtimeConnected;
+    }
+
+    /** Synchronous STOMP state so the screen can prime fallback-polling cadence before observing. */
+    public boolean isRealtimeOpen() {
+        return realtimeSession != null && realtimeSession.isCurrentlyOpen();
     }
 
     /** Only explicitly selected chats receive a message query. Never fan it out to all rooms. */

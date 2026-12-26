@@ -21,6 +21,7 @@ import android.content.Context;
 import android.net.Uri;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.SavedStateHandle;
@@ -97,6 +98,8 @@ public final class ChatViewModel extends ViewModel {
     public static final int SEARCH_PAGE_SIZE = ChatSearchController.SEARCH_PAGE_SIZE;
     public static final String ERROR_MESSAGE_GONE = "MESSAGE_NOT_FOUND";
     public static final String ERROR_RECALL_WINDOW_EXPIRED = "RECALL_WINDOW_EXPIRED";
+    /** Reuse a directed block-edge verdict for this long so render + resume probe at most once. */
+    public static final long PEER_BLOCK_CACHE_TTL_MS = 30_000L;
     private static final String KEY_GLOSSARY_OPEN = "chat_glossary_editor_open";
     private static final String KEY_GLOSSARY_LOADED = "chat_glossary_editor_loaded";
     private static final String KEY_GLOSSARY_DRAFT = "chat_glossary_editor_draft";
@@ -119,6 +122,12 @@ public final class ChatViewModel extends ViewModel {
             new MutableLiveData<>(Set.of());
     /** Per-peer block probe for direct chats; stays false for groups and misses. */
     private final MutableLiveData<Boolean> peerBlocked = new MutableLiveData<>(false);
+    @Nullable private String peerBlockUserId;
+    @Nullable private Boolean peerBlockValue;
+    private long peerBlockFetchedAtMs;
+    @Nullable private String peerBlockInFlightUserId;
+    private long peerBlockGeneration;
+    private java.util.function.LongSupplier peerBlockClock = System::currentTimeMillis;
     private final ChatUiStore ui;
     private final ChatHistoryController history;
     private final ChatJumpController jumps;
@@ -372,6 +381,11 @@ public final class ChatViewModel extends ViewModel {
         return realtimeConnected;
     }
 
+    /** Synchronous STOMP state so the chat can gate fallback polling before LiveData delivers. */
+    public boolean isRealtimeOpen() {
+        return session.isCurrentlyOpen();
+    }
+
     /** Caller-starred message ids for this conversation (empty without a repository). */
     public LiveData<Set<String>> getStarredIds() {
         return starredIds;
@@ -397,19 +411,79 @@ public final class ChatViewModel extends ViewModel {
                 .subscribe(() -> { }, error -> ui.surfaceStreamFailure(error)));
     }
 
-    /** Re-probes the directed block edge for the current direct peer. */
+    /**
+     * Re-probes the directed block edge for the current direct peer. A verdict fetched within
+     * {@link #PEER_BLOCK_CACHE_TTL_MS} is reused so render + resume never probe the same peer
+     * twice back-to-back; a different peer, a stale entry, or a block/unblock re-probes.
+     */
     public void refreshPeerBlocked() {
+        refreshPeerBlocked(false);
+    }
+
+    private void refreshPeerBlocked(boolean force) {
         UiState state = ui.current();
         String otherUserId = state == null ? null : state.getOtherUserId();
         if (safetyRepository == null || state == null || state.isGroup()
                 || otherUserId == null || otherUserId.isBlank()) {
+            resetPeerBlockCache();
             peerBlocked.setValue(false);
             return;
         }
+        if (!otherUserId.equals(peerBlockUserId)) {
+            resetPeerBlockCache();
+            peerBlockUserId = otherUserId;
+        }
+        long now = peerBlockClock.getAsLong();
+        if (!force && peerBlockValue != null
+                && now >= peerBlockFetchedAtMs
+                && now - peerBlockFetchedAtMs < PEER_BLOCK_CACHE_TTL_MS) {
+            peerBlocked.setValue(peerBlockValue);
+            return;
+        }
+        if (!force && otherUserId.equals(peerBlockInFlightUserId)) {
+            return;
+        }
+        if (force) {
+            // A committed block/unblock supersedes any probe started before it landed.
+            peerBlockInFlightUserId = null;
+            peerBlockValue = null;
+            peerBlockFetchedAtMs = 0L;
+            peerBlockGeneration++;
+        }
+        long generation = peerBlockGeneration;
+        peerBlockInFlightUserId = otherUserId;
         disposables.add(safetyRepository.blockStatus(otherUserId)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(peerBlocked::setValue, ignored -> { }));
+                .subscribe(blocked -> {
+                    if (generation != peerBlockGeneration
+                            || !otherUserId.equals(peerBlockUserId)) {
+                        return;
+                    }
+                    peerBlockInFlightUserId = null;
+                    Boolean value = Boolean.TRUE.equals(blocked);
+                    peerBlockValue = value;
+                    peerBlockFetchedAtMs = peerBlockClock.getAsLong();
+                    peerBlocked.setValue(value);
+                }, ignored -> {
+                    if (generation == peerBlockGeneration) {
+                        peerBlockInFlightUserId = null;
+                    }
+                }));
+    }
+
+    private void resetPeerBlockCache() {
+        peerBlockGeneration++;
+        peerBlockUserId = null;
+        peerBlockInFlightUserId = null;
+        peerBlockValue = null;
+        peerBlockFetchedAtMs = 0L;
+    }
+
+    /** Deterministic clock seam for block-probe TTL tests. */
+    @VisibleForTesting
+    void setPeerBlockClockForTest(@NonNull java.util.function.LongSupplier clock) {
+        peerBlockClock = Objects.requireNonNull(clock, "clock");
     }
 
     /** Removes the caller's block edge on the direct peer, then re-probes. */
@@ -422,7 +496,8 @@ public final class ChatViewModel extends ViewModel {
         disposables.add(safetyRepository.unblockUser(otherUserId)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(this::refreshPeerBlocked, error -> ui.surfaceStreamFailure(error)));
+                .subscribe(() -> refreshPeerBlocked(true),
+                        error -> ui.surfaceStreamFailure(error)));
     }
 
     /** Blocks the direct peer; the callback runs only after the server confirms. */
@@ -436,7 +511,7 @@ public final class ChatViewModel extends ViewModel {
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(() -> {
-                    refreshPeerBlocked();
+                    refreshPeerBlocked(true);
                     if (onBlocked != null) {
                         onBlocked.run();
                     }

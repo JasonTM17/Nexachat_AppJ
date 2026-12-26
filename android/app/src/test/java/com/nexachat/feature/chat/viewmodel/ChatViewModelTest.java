@@ -480,6 +480,14 @@ public final class ChatViewModelTest {
         assertEquals(Boolean.TRUE, viewModel.getRealtimeConnected().getValue());
     }
 
+    @Test
+    public void isRealtimeOpenReadsTheSynchronousStompStateForResumeGating() {
+        when(session.isCurrentlyOpen()).thenReturn(true);
+        assertTrue(viewModel.isRealtimeOpen());
+        when(session.isCurrentlyOpen()).thenReturn(false);
+        assertFalse(viewModel.isRealtimeOpen());
+    }
+
     private static ChatMessage message(
             String id, Long seq, boolean mine, DeliveryStatus status, String clientMessageId) {
         return new ChatMessage(
@@ -1899,6 +1907,183 @@ public final class ChatViewModelTest {
 
         blockResult.onComplete();
         assertEquals("confirmation once the block committed", 1, confirmed.get());
+    }
+
+    // --- A4: chat-open redundant HTTP (translate prefs cache + block probe dedupe) ----
+
+    @Test
+    public void warmTranslatePrefsCacheHitSkipsRestAndStillAutoTranslates() {
+        TranslationRepository repository = Mockito.mock(TranslationRepository.class);
+        when(repository.cachedTranslatePrefs(CONVERSATION_ID)).thenReturn(
+                new TranslationRepository.CachedTranslatePrefs(true, "vi", true));
+        when(repository.sweepExpired(anyLong())).thenReturn(Completable.complete());
+        when(repository.cachedTranslations(any(), anyString())).thenReturn(Single.just(List.of()));
+        when(repository.translateBatch(eq(CONVERSATION_ID), any(), eq("vi")))
+                .thenReturn(Single.just(new Result.Success<>(
+                        new com.nexachat.core.network.dto.TranslateBatchResponse(List.of()))));
+        ChatViewModel vm = newTranslationViewModel(repository);
+        messagesFlow.onNext(List.of(message("m-1", 1L, false)));
+
+        vm.loadTranslatePrefs();
+
+        verify(repository, never()).getPrefs(anyString());
+        ChatViewModel.TranslatePrefsState prefs = vm.getTranslatePrefsState().getValue();
+        assertTrue(prefs.getAutoTranslate());
+        assertEquals("vi", prefs.getTargetLang());
+        assertFalse(prefs.isLoading());
+        // Auto-translate still runs immediately from the cached preference.
+        verify(repository).translateBatch(eq(CONVERSATION_ID), any(), eq("vi"));
+    }
+
+    @Test
+    public void staleTranslatePrefsCacheHitAppliesImmediatelyAndRefreshesInBackground() {
+        TranslationRepository repository = Mockito.mock(TranslationRepository.class);
+        when(repository.cachedTranslatePrefs(CONVERSATION_ID)).thenReturn(
+                new TranslationRepository.CachedTranslatePrefs(false, "en", false));
+        SingleSubject<Result<com.nexachat.core.network.dto.TranslatePrefsDto>> refresh =
+                SingleSubject.create();
+        when(repository.getPrefs(CONVERSATION_ID)).thenReturn(refresh);
+        when(repository.sweepExpired(anyLong())).thenReturn(Completable.complete());
+        when(repository.cachedTranslations(any(), anyString())).thenReturn(Single.just(List.of()));
+        ChatViewModel vm = newTranslationViewModel(repository);
+
+        vm.loadTranslatePrefs();
+
+        ChatViewModel.TranslatePrefsState cached = vm.getTranslatePrefsState().getValue();
+        assertFalse(cached.getAutoTranslate());
+        assertEquals("en", cached.getTargetLang());
+        assertFalse("cached values stay usable while the refresh is in flight", cached.isLoading());
+        verify(repository, times(1)).getPrefs(CONVERSATION_ID);
+        // A second open while the refresh is in flight must not start a duplicate REST call.
+        vm.loadTranslatePrefs();
+        verify(repository, times(1)).getPrefs(CONVERSATION_ID);
+
+        com.nexachat.core.network.dto.TranslatePrefsDto fresh =
+                Mockito.mock(com.nexachat.core.network.dto.TranslatePrefsDto.class);
+        when(fresh.isAutoTranslate()).thenReturn(true);
+        when(fresh.getTargetLang()).thenReturn("vi");
+        refresh.onSuccess(new Result.Success<>(fresh));
+
+        ChatViewModel.TranslatePrefsState updated = vm.getTranslatePrefsState().getValue();
+        assertTrue(updated.getAutoTranslate());
+        assertEquals("vi", updated.getTargetLang());
+        verify(repository).rememberTranslatePrefs(CONVERSATION_ID, true, "vi");
+    }
+
+    @Test
+    public void missingTranslatePrefsFetchesOnceAndRemembersTheResult() {
+        TranslationRepository repository = Mockito.mock(TranslationRepository.class);
+        com.nexachat.core.network.dto.TranslatePrefsDto dto =
+                Mockito.mock(com.nexachat.core.network.dto.TranslatePrefsDto.class);
+        when(dto.isAutoTranslate()).thenReturn(true);
+        when(dto.getTargetLang()).thenReturn("en");
+        when(repository.getPrefs(CONVERSATION_ID)).thenReturn(Single.just(new Result.Success<>(dto)));
+        when(repository.sweepExpired(anyLong())).thenReturn(Completable.complete());
+        when(repository.cachedTranslations(any(), anyString())).thenReturn(Single.just(List.of()));
+        ChatViewModel vm = newTranslationViewModel(repository);
+
+        vm.loadTranslatePrefs();
+
+        verify(repository, times(1)).getPrefs(CONVERSATION_ID);
+        verify(repository).rememberTranslatePrefs(CONVERSATION_ID, true, "en");
+        ChatViewModel.TranslatePrefsState prefs = vm.getTranslatePrefsState().getValue();
+        assertTrue(prefs.getAutoTranslate());
+        assertEquals("en", prefs.getTargetLang());
+        assertFalse(prefs.isLoading());
+    }
+
+    @Test
+    public void peerBlockProbeIsDeduplicatedWithinTheCacheTtl() {
+        java.util.concurrent.atomic.AtomicLong clock =
+                new java.util.concurrent.atomic.AtomicLong(5_000_000L);
+        SafetyRepository safety = Mockito.mock(SafetyRepository.class);
+        when(safety.starredIds(anyString())).thenReturn(Flowable.<Set<String>>empty());
+        when(safety.blockStatus("u-peer")).thenReturn(Single.just(true));
+        ChatViewModel vm = newChatWithSafety(safety);
+        vm.setPeerBlockClockForTest(clock::get);
+        conversationFlow.onNext(Optional.of(summary("DIRECT", null, "u-peer", null)));
+
+        // render() + onResume back-to-back share one probe.
+        vm.refreshPeerBlocked();
+        vm.refreshPeerBlocked();
+        verify(safety, times(1)).blockStatus("u-peer");
+        assertEquals(Boolean.TRUE, vm.getPeerBlocked().getValue());
+
+        clock.addAndGet(ChatViewModel.PEER_BLOCK_CACHE_TTL_MS - 1L);
+        vm.refreshPeerBlocked();
+        verify(safety, times(1)).blockStatus("u-peer");
+
+        clock.addAndGet(1L);
+        vm.refreshPeerBlocked();
+        verify(safety, times(2)).blockStatus("u-peer");
+    }
+
+    @Test
+    public void blockAndUnblockForceAFreshPeerBlockProbe() {
+        SafetyRepository safety = Mockito.mock(SafetyRepository.class);
+        when(safety.starredIds(anyString())).thenReturn(Flowable.<Set<String>>empty());
+        when(safety.blockStatus("u-peer"))
+                .thenReturn(Single.just(false), Single.just(true), Single.just(false));
+        when(safety.blockUser("u-peer")).thenReturn(Completable.complete());
+        when(safety.unblockUser("u-peer")).thenReturn(Completable.complete());
+        ChatViewModel vm = newChatWithSafety(safety);
+        conversationFlow.onNext(Optional.of(summary("DIRECT", null, "u-peer", null)));
+
+        vm.refreshPeerBlocked();
+        verify(safety, times(1)).blockStatus("u-peer");
+        assertEquals(Boolean.FALSE, vm.getPeerBlocked().getValue());
+
+        vm.blockPeer(null);
+        verify(safety, times(2)).blockStatus("u-peer");
+        assertEquals(Boolean.TRUE, vm.getPeerBlocked().getValue());
+
+        vm.unblockPeer();
+        verify(safety, times(3)).blockStatus("u-peer");
+        assertEquals(Boolean.FALSE, vm.getPeerBlocked().getValue());
+    }
+
+    @Test
+    public void switchingDirectPeerNeverReusesAnotherPeersBlockVerdict() {
+        SafetyRepository safety = Mockito.mock(SafetyRepository.class);
+        when(safety.starredIds(anyString())).thenReturn(Flowable.<Set<String>>empty());
+        when(safety.blockStatus("u-peer")).thenReturn(Single.just(true));
+        when(safety.blockStatus("u-other")).thenReturn(Single.just(false));
+        ChatViewModel vm = newChatWithSafety(safety);
+        conversationFlow.onNext(Optional.of(summary("DIRECT", null, "u-peer", null)));
+        vm.refreshPeerBlocked();
+        assertEquals(Boolean.TRUE, vm.getPeerBlocked().getValue());
+
+        conversationFlow.onNext(Optional.of(summary("DIRECT", null, "u-other", null)));
+        vm.refreshPeerBlocked();
+        verify(safety, times(1)).blockStatus("u-other");
+        assertEquals(Boolean.FALSE, vm.getPeerBlocked().getValue());
+
+        conversationFlow.onNext(Optional.of(summary("DIRECT", null, "u-peer", null)));
+        vm.refreshPeerBlocked();
+        verify(safety, times(2)).blockStatus("u-peer");
+        assertEquals(Boolean.TRUE, vm.getPeerBlocked().getValue());
+    }
+
+    @Test
+    public void groupChatsNeverProbeTheBlockEdge() {
+        SafetyRepository safety = Mockito.mock(SafetyRepository.class);
+        when(safety.starredIds(anyString())).thenReturn(Flowable.<Set<String>>empty());
+        ChatViewModel vm = newChatWithSafety(safety);
+        conversationFlow.onNext(Optional.of(summary("GROUP", "MEMBER", null, null)));
+
+        vm.refreshPeerBlocked();
+
+        verify(safety, never()).blockStatus(anyString());
+        assertEquals(Boolean.FALSE, vm.getPeerBlocked().getValue());
+    }
+
+    private ChatViewModel newChatWithSafety(SafetyRepository safety) {
+        ChatViewModel vm = new ChatViewModel(
+                new SavedStateHandle(Map.of("conversationId", CONVERSATION_ID)),
+                messageRepository, conversationRepository, attachmentRepository,
+                session, tokenStore, null, null, null, safety, null, null);
+        viewModelStore.put("chat-" + (++viewModelCount), vm);
+        return vm;
     }
 
     @Test

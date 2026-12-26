@@ -562,6 +562,108 @@ public final class FeedVideoControllerTest {
         assertEquals(1, fakePlayer.prepareCount);
     }
 
+    @Test
+    public void resumeAfterLifecyclePauseContinuesOnTheSamePreparedPlayerWithoutRebuffering() {
+        AtomicInteger builds = new AtomicInteger();
+        controller = new FeedVideoController(context, listener -> {
+            playerListener = listener;
+            builds.incrementAndGet();
+            return fakePlayer;
+        });
+        FeedVideoController.MediaAccessListener gate = mock(FeedVideoController.MediaAccessListener.class);
+        controller.setMediaAccessListener(gate);
+        controller.setMuted(false);
+        String url = "https://api.example.test/short-1.mp4";
+        SlotViews slot = new SlotViews();
+        controller.prime("post-1", url);
+        controller.activate("holder-1", "post-1", url, slot.container, slot.playerView,
+                slot.playPause, slot.mute, slot.buffering, slot.errorOverlay, slot.retry);
+        fakePlayer.firstFrame.accept(fakePlayer.mediaId);
+        fakePlayer.playing = true;
+        fakePlayer.currentPositionMs = 4_200L;
+        clearInvocations(slot.playerView, slot.playPause, slot.buffering, slot.errorOverlay);
+
+        controller.pause();
+        assertEquals("background pause must stop playback", false, fakePlayer.playWhenReady);
+        assertEquals(1, fakePlayer.pauseCount);
+        assertEquals("the active clip and its buffer stay pooled", "post-1", controller.getActivePostId());
+        assertTrue(controller.isPreparedFor("post-1", url));
+        assertEquals(0, fakePlayer.releaseCount);
+
+        assertTrue(controller.resume());
+
+        assertEquals("resume must keep the same ExoPlayer instance", 1, builds.get());
+        assertEquals("resume must not re-prepare the media", 1, fakePlayer.prepareCount);
+        assertEquals("resume must not re-issue setMediaUrl", 1, fakePlayer.setMediaUrlCount);
+        assertEquals("resume must not release/recreate", 0, fakePlayer.releaseCount);
+        assertTrue("resume must request playback on the prepared player", fakePlayer.playWhenReady);
+        assertEquals("resume keeps the user's mute preference", false, fakePlayer.muted);
+        assertEquals("a clip paused past the opening moment restarts from the beginning",
+                0L, fakePlayer.seekToPositionMs);
+        assertEquals("resume does not pause again", 1, fakePlayer.pauseCount);
+    }
+
+    @Test
+    public void resumeUnderRestartThresholdKeepsPausedPosition() {
+        controller.setMuted(true);
+        String url = "https://api.example.test/short-1.mp4";
+        SlotViews slot = new SlotViews();
+        controller.prime("post-1", url);
+        controller.activate("holder-1", "post-1", url, slot.container, slot.playerView,
+                slot.playPause, slot.mute, slot.buffering, slot.errorOverlay, slot.retry);
+        fakePlayer.currentPositionMs = 200L;
+
+        controller.pause();
+        assertTrue(controller.resume());
+
+        assertEquals("short pauses continue from the paused position",
+                200L, fakePlayer.currentPositionMs);
+        assertEquals("no seek is issued under the restart threshold", 0L, fakePlayer.seekToPositionMs);
+        assertTrue(fakePlayer.playWhenReady);
+        assertEquals(1, fakePlayer.prepareCount);
+        assertEquals(1, fakePlayer.setMediaUrlCount);
+    }
+
+    @Test
+    public void resumeReturnsFalseWhenThereIsNoLivePausedClip() {
+        String url = "https://api.example.test/short-1.mp4";
+        assertFalse("a controller without a player cannot resume", controller.resume());
+
+        SlotViews slot = new SlotViews();
+        controller.prime("post-1", url);
+        controller.activate("holder-1", "post-1", url, slot.container, slot.playerView,
+                slot.playPause, slot.mute, slot.buffering, slot.errorOverlay, slot.retry);
+        controller.pause();
+
+        PlaybackException denied = mock(PlaybackException.class);
+        when(denied.getCause()).thenReturn(new OkHttpMediaDataSource.MediaAccessDenied());
+        playerListener.onPlayerError(denied);
+        assertFalse("an errored clip must not autoplay on resume", controller.resume());
+        assertFalse(fakePlayer.playWhenReady);
+
+        controller.release();
+        assertFalse(controller.resume());
+    }
+
+    @Test
+    public void resumeFallsBackToFalseWhenTheActiveSlotWasDetached() {
+        controller.setMuted(true);
+        String url = "https://api.example.test/short-1.mp4";
+        SlotViews slot = new SlotViews();
+        controller.prime("post-1", url);
+        controller.activate("holder-1", "post-1", url, slot.container, slot.playerView,
+                slot.playPause, slot.mute, slot.buffering, slot.errorOverlay, slot.retry);
+        controller.pause();
+
+        controller.detachViews();
+
+        assertFalse("detached holder needs the pool's activate() re-attach path",
+                controller.resume());
+        assertTrue("the prepared player and buffer are still retained",
+                controller.isPreparedFor("post-1", url));
+        assertEquals(0, fakePlayer.releaseCount);
+    }
+
     private void bindSlot(SlotViews views, Object holderKey, String postId) {
         controller.bind(
                 holderKey,

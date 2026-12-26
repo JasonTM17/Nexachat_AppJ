@@ -23,6 +23,7 @@ import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.DefaultLifecycleObserver;
 import androidx.lifecycle.LifecycleOwner;
+import androidx.lifecycle.LiveData;
 import androidx.navigation.fragment.NavHostFragment;
 import androidx.savedstate.SavedStateRegistry;
 import com.bumptech.glide.Glide;
@@ -32,6 +33,7 @@ import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
 import com.nexachat.core.ui.support.PreviewText;
 import com.nexachat.core.common.AppConfig;
+import com.nexachat.core.common.RealtimePollingCadence;
 import com.nexachat.core.network.client.ApiResult;
 import com.nexachat.core.network.client.SessionBoundRequest;
 import com.nexachat.core.ui.components.A11yContainerRules;
@@ -47,6 +49,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
@@ -58,6 +61,7 @@ import com.nexachat.feature.notes.model.NoteReplyDraft;
 import com.nexachat.feature.notes.repository.NotesRepository;
 /** One view-scoped Notes rail shared by Inbox and Social. */
 public final class NotesRail implements DefaultLifecycleObserver {
+    /** Fallback cadence while STOMP is closed (notes have no push event on the server). */
     private static final long REFRESH_MILLIS = 30_000;
     private static final int NOTE_LIMIT = 80;
 
@@ -68,7 +72,25 @@ public final class NotesRail implements DefaultLifecycleObserver {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final SerialDisposable fetch = new SerialDisposable();
     private final CompositeDisposable actions = new CompositeDisposable();
-    private final Runnable periodicRefresh = this::refresh;
+    private final RealtimePollingCadence notesCadence = new RealtimePollingCadence();
+    @Nullable private final BooleanSupplier realtimeOpenNow;
+    private final Runnable periodicRefresh = new Runnable() {
+        @Override
+        public void run() {
+            if (!started || epoch < 0) {
+                return;
+            }
+            RealtimePollingCadence.TickStep tick = notesCadence.onTimerTick(
+                    SystemClock.elapsedRealtime(), REFRESH_MILLIS,
+                    RealtimePollingCadence.NOTES_RECONCILE_INTERVAL_MS);
+            if (tick.refreshNow()) {
+                refresh();
+            } else {
+                handler.removeCallbacks(periodicRefresh);
+                handler.postDelayed(periodicRefresh, tick.nextDelayMs());
+            }
+        }
+    };
     private final Runnable expire = this::render;
     private boolean started;
     private long epoch = -1;
@@ -98,10 +120,26 @@ public final class NotesRail implements DefaultLifecycleObserver {
     private boolean preserveReplySnapshotOnDismiss;
 
     public NotesRail(Fragment host, ViewGroup container, NotesRepository repository, int hostDestination) {
+        this(host, container, repository, hostDestination, null, null);
+    }
+
+    /**
+     * @param realtimeConnected host STOMP connection state; slow notes polling to the
+     *                          connected reconcile cadence while the socket is open
+     * @param realtimeOpenNow   synchronous STOMP state used to prime the cadence on start
+     */
+    public NotesRail(Fragment host, ViewGroup container, NotesRepository repository, int hostDestination,
+                     @Nullable LiveData<Boolean> realtimeConnected,
+                     @Nullable BooleanSupplier realtimeOpenNow) {
         this.host = host;
         this.repository = repository;
         this.hostDestination = hostDestination;
+        this.realtimeOpenNow = realtimeOpenNow;
         view = ViewNotesRailBinding.inflate(host.getLayoutInflater(), container, true);
+        if (realtimeConnected != null) {
+            realtimeConnected.observe(host.getViewLifecycleOwner(), connected ->
+                    onRealtimeConnectionChanged(Boolean.TRUE.equals(connected)));
+        }
         host.getChildFragmentManager().setFragmentResultListener(
                 ReportSheetFragment.RESULT_NOTE_REPORTED,
                 host.getViewLifecycleOwner(),
@@ -139,6 +177,11 @@ public final class NotesRail implements DefaultLifecycleObserver {
     @Override
     public void onStart(@NonNull LifecycleOwner owner) {
         started = true;
+        notesCadence.reset();
+        notesCadence.onConnectionState(
+                realtimeOpenNow != null && realtimeOpenNow.getAsBoolean(),
+                REFRESH_MILLIS, RealtimePollingCadence.NOTES_RECONCILE_INTERVAL_MS,
+                SystemClock.elapsedRealtime());
         actions.add(repository.session().observeOn(AndroidSchedulers.mainThread()).subscribe(snapshot -> {
             if (started && snapshot.admitsRefresh()) {
                 epoch = snapshot.getEpoch();
@@ -152,10 +195,41 @@ public final class NotesRail implements DefaultLifecycleObserver {
         started = false;
         captureDraftForLifecycle();
         epoch = -1;
+        notesCadence.reset();
         handler.removeCallbacksAndMessages(null);
         fetch.set(null);
         actions.clear();
         hideNotes();
+    }
+
+    /**
+     * Notes have no STOMP push event, so they keep polling: every 30 s while the socket is
+     * closed/reconnecting and at the slower connected reconcile cadence while it is open.
+     * Reconnect refreshes once immediately to pick up notes created during the outage.
+     */
+    private void onRealtimeConnectionChanged(boolean connected) {
+        if (!started) {
+            return;
+        }
+        RealtimePollingCadence.ConnectionStep step = notesCadence.onConnectionState(
+                connected, REFRESH_MILLIS, RealtimePollingCadence.NOTES_RECONCILE_INTERVAL_MS,
+                SystemClock.elapsedRealtime());
+        if (!step.changed()) {
+            return;
+        }
+        handler.removeCallbacks(periodicRefresh);
+        if (step.refreshNow()) {
+            // refresh() no-ops until the session epoch resolves; the session observer then
+            // performs the first fetch and re-arms the timer with the current cadence.
+            refresh();
+        } else if (epoch >= 0) {
+            handler.postDelayed(periodicRefresh, step.intervalMs());
+        }
+    }
+
+    private long currentRefreshIntervalMs() {
+        return notesCadence.currentIntervalMs(
+                REFRESH_MILLIS, RealtimePollingCadence.NOTES_RECONCILE_INTERVAL_MS);
     }
 
     @Override
@@ -196,12 +270,12 @@ public final class NotesRail implements DefaultLifecycleObserver {
                             showLoadError();
                         }
                     }
-                    handler.postDelayed(periodicRefresh, REFRESH_MILLIS);
+                    handler.postDelayed(periodicRefresh, currentRefreshIntervalMs());
                 }, failure -> {
                     if (feed == null) {
                         showLoadError();
                     }
-                    handler.postDelayed(periodicRefresh, REFRESH_MILLIS);
+                    handler.postDelayed(periodicRefresh, currentRefreshIntervalMs());
                 }));
     }
 

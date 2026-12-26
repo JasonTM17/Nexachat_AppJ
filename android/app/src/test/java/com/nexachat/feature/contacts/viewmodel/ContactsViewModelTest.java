@@ -767,6 +767,36 @@ public final class ContactsViewModelTest {
         assertFalse(state.isDetailBusy());
     }
 
+    @Test
+    public void realtimeConnectionStateIsExposedForTheContactsPollingGate() {
+        com.nexachat.core.network.stomp.RealtimeSession session =
+                mock(com.nexachat.core.network.stomp.RealtimeSession.class);
+        BehaviorProcessor<Boolean> open = BehaviorProcessor.createDefault(true);
+        java.util.concurrent.atomic.AtomicBoolean openNow =
+                new java.util.concurrent.atomic.AtomicBoolean(true);
+        when(session.isCurrentlyOpen()).thenAnswer(invocation -> openNow.get());
+        when(session.getIsOpen()).thenReturn(open);
+        org.mockito.Mockito.clearInvocations(repository);
+
+        ContactsViewModel contacts =
+                new ContactsViewModel(new SavedStateHandle(), repository, session);
+
+        assertEquals(Boolean.TRUE, contacts.getRealtimeConnected().getValue());
+        assertTrue(contacts.isRealtimeOpen());
+        // The screen still loads its data once; only the periodic REST cadence is slowed.
+        verify(repository, times(1)).contacts();
+
+        openNow.set(false);
+        open.onNext(false);
+        assertEquals(Boolean.FALSE, contacts.getRealtimeConnected().getValue());
+        assertFalse(contacts.isRealtimeOpen());
+
+        openNow.set(true);
+        open.onNext(true);
+        assertEquals(Boolean.TRUE, contacts.getRealtimeConnected().getValue());
+        assertTrue(contacts.isRealtimeOpen());
+    }
+
     private List<ContactsViewModel.Event> observeEvents() {
         List<ContactsViewModel.Event> events = new ArrayList<>();
         Observer<ContactsViewModel.Event> observer = events::add;

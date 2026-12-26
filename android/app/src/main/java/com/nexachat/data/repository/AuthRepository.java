@@ -338,15 +338,35 @@ public final class AuthRepository {
                     if (outcome instanceof TokenRefreshOutcome.FreshToken
                             || outcome instanceof TokenRefreshOutcome.TransientFailure) {
                         if (accountDataCleaner != null) accountDataCleaner.scheduleOutbox();
-                        return deviceTokenRegistrationManager.onSessionAvailable()
-                                .onErrorComplete()
-                                .andThen(e2eeSession == null ? Completable.complete()
-                                        : e2eeSession.onSessionAvailable().onErrorComplete())
-                                .andThen(Single.just(result));
+                        schedulePostRefreshRegistrations();
                     }
                     return Single.just(result);
                 }))
                 .subscribeOn(Schedulers.io());
+    }
+
+    /**
+     * Kicks device-token sync and E2EE device registration after a successful or transient
+     * refresh without blocking the splash path. Registration still runs on every cold start
+     * (and lazily before every encrypted send through {@code E2eeSession.encryptFor}, which
+     * fails closed when the device is not registered yet), but a slow or failing
+     * {@code PUT /e2ee/devices/{id}} no longer delays opening Inbox. {@code E2eeSession}
+     * captures its session epoch when {@link com.nexachat.core.crypto.E2eeSession#onSessionAvailable()}
+     * is invoked and fences the work against logout/account switches; errors are swallowed so
+     * a best-effort side effect can never fail session restoration.
+     */
+    private void schedulePostRefreshRegistrations() {
+        try {
+            Completable sideEffects = deviceTokenRegistrationManager.onSessionAvailable()
+                    .onErrorComplete()
+                    .andThen(e2eeSession == null ? Completable.complete()
+                            : e2eeSession.onSessionAvailable().onErrorComplete());
+            io.reactivex.rxjava3.disposables.Disposable sideEffectSubscription = sideEffects
+                    .subscribeOn(Schedulers.io())
+                    .subscribe(() -> { }, ignored -> { });
+        } catch (RuntimeException ignored) {
+            // Best-effort post-refresh work must not fail refresh().
+        }
     }
 
     private Completable bindLegacyOutboxToStoredSession() {

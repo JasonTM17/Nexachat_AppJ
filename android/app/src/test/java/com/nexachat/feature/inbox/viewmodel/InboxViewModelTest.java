@@ -881,4 +881,71 @@ public final class InboxViewModelTest {
         verify(clearedRepo, times(1)).refreshInboxPage(false);
         verify(clearedRepo, never()).refreshInboxPage(true);
     }
+
+    // --- STOMP-aware polling gate (A1/A4) ------------------------------------
+
+    @Test
+    public void stompConnectedStartupSkipsChatOpenInboxRestUntilResumeRefresh() {
+        com.nexachat.core.network.stomp.RealtimeSession session =
+                mock(com.nexachat.core.network.stomp.RealtimeSession.class);
+        when(session.isCurrentlyOpen()).thenReturn(true);
+        when(session.getIsOpen()).thenReturn(Flowable.just(true));
+        clearInvocations(repository);
+
+        InboxViewModel open = new InboxViewModel(repository, new SavedStateHandle(), session);
+
+        // Opening a chat must not fire conversations?limit=30 while STOMP is open.
+        verify(repository, never()).refreshInboxPage(false);
+        assertTrue(open.isRealtimeOpen());
+        assertEquals(Boolean.TRUE, open.getRealtimeConnected().getValue());
+
+        // The standalone Inbox still refreshes once on its first resume because the
+        // constructor left the resume throttle unmarked.
+        open.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        verify(repository, times(1)).refreshInboxPage(false);
+
+        open.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        verify(repository, times(1)).refreshInboxPage(false);
+    }
+
+    @Test
+    public void stompDisconnectedStartupKeepsTheFallbackRefresh() {
+        com.nexachat.core.network.stomp.RealtimeSession session =
+                mock(com.nexachat.core.network.stomp.RealtimeSession.class);
+        when(session.isCurrentlyOpen()).thenReturn(false);
+        when(session.getIsOpen()).thenReturn(Flowable.just(false));
+        clearInvocations(repository);
+
+        InboxViewModel closed = new InboxViewModel(repository, new SavedStateHandle(), session);
+
+        verify(repository, times(1)).refreshInboxPage(false);
+        assertFalse(closed.isRealtimeOpen());
+        assertEquals(Boolean.FALSE, closed.getRealtimeConnected().getValue());
+        // The startup refresh marked the throttle so an immediate resume does not duplicate it.
+        closed.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        verify(repository, times(1)).refreshInboxPage(false);
+    }
+
+    @Test
+    public void realtimeConnectionStateUpdatesLiveDataForThePollingCadence() {
+        com.nexachat.core.network.stomp.RealtimeSession session =
+                mock(com.nexachat.core.network.stomp.RealtimeSession.class);
+        BehaviorProcessor<Boolean> open = BehaviorProcessor.createDefault(false);
+        java.util.concurrent.atomic.AtomicBoolean openNow =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        when(session.isCurrentlyOpen()).thenAnswer(invocation -> openNow.get());
+        when(session.getIsOpen()).thenReturn(open);
+        InboxViewModel vm = new InboxViewModel(repository, new SavedStateHandle(), session);
+        assertEquals(Boolean.FALSE, vm.getRealtimeConnected().getValue());
+
+        openNow.set(true);
+        open.onNext(true);
+        assertEquals(Boolean.TRUE, vm.getRealtimeConnected().getValue());
+        assertTrue(vm.isRealtimeOpen());
+
+        openNow.set(false);
+        open.onNext(false);
+        assertEquals(Boolean.FALSE, vm.getRealtimeConnected().getValue());
+        assertFalse(vm.isRealtimeOpen());
+    }
 }

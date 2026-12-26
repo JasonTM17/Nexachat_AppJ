@@ -81,6 +81,7 @@ import com.nexachat.feature.feed.model.ShortVideoFormat;
 import com.nexachat.feature.feed.model.ShortVideoLayoutPolicy;
 import com.nexachat.feature.feed.model.ShortVideoLinks;
 import com.nexachat.feature.feed.model.ShortVideoPlayerPool;
+import com.nexachat.feature.feed.model.ShortVideoResumePolicy;
 import com.nexachat.feature.feed.model.ShortsPlayerPoolPolicy;
 import com.nexachat.feature.feed.repository.FeedMediaCache;
 import com.nexachat.feature.feed.repository.FeedRepository;
@@ -182,6 +183,10 @@ public final class ShortVideoFragment extends Fragment {
     private boolean signedIn;
     private boolean immersiveMode;
     @Nullable private String confirmedLastId;
+    /** Monotonic time of the last onPause; -1 when no resume-in-place candidate exists. */
+    private long pausedAtElapsedMs = -1L;
+    /** Feed epoch captured at onPause so a mode/view reset forces the validated reload. */
+    private int pausedFeedEpoch = -1;
 
     public ShortVideoFragment() {
         super(R.layout.fragment_short_video);
@@ -987,7 +992,56 @@ public final class ShortVideoFragment extends Fragment {
 
     @Override public void onResume() {
         super.onResume();
-        load();
+        if (!canResumePlaybackInPlace()) {
+            pausedAtElapsedMs = -1L;
+            load();
+            return;
+        }
+        final int epoch = feedEpoch.current();
+        pausedAtElapsedMs = -1L;
+        // Local token read only (no HTTP): a session cleared while backgrounded must route to the
+        // sign-in state instead of resuming a stale clip.
+        requests.add(tokenStore.readTokens().map(tokens -> true).defaultIfEmpty(false)
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(hasSession -> {
+                    if (binding == null || !isResumed() || !feedEpoch.isCurrent(epoch)) return;
+                    if (hasSession && resumePlaybackInPlace()) return;
+                    load();
+                }, error -> {
+                    if (binding != null && isResumed()) load();
+                }));
+    }
+
+    /**
+     * True when returning from background can continue the revealed clip on its pooled player:
+     * visible clip, prepared active player, same feed/view epoch and a background stay within
+     * {@link ShortVideoResumePolicy#RESUME_TTL_MS}. Otherwise onResume falls back to the
+     * validated {@link #load()} path.
+     */
+    private boolean canResumePlaybackInPlace() {
+        if (!signedIn || binding == null || pool == null || visible == null) return false;
+        FeedRepository.Post post = visible;
+        if (!post.id().equals(selected)) return false;
+        String url = post.video() == null ? null : AppConfig.absoluteMediaUrl(post.video().url());
+        if (url == null) return false;
+        long backgroundedMs = pausedAtElapsedMs < 0L
+                ? -1L : android.os.SystemClock.elapsedRealtime() - pausedAtElapsedMs;
+        return ShortVideoResumePolicy.canResumeInPlace(
+                true,
+                pool.isActivePrepared(post.id(), url),
+                pausedFeedEpoch == feedEpoch.current(),
+                binding != null,
+                backgroundedMs);
+    }
+
+    /** Resumes the paused active clip in place: no REST revalidation and no player rebuild. */
+    private boolean resumePlaybackInPlace() {
+        if (pool == null || binding == null || visible == null || !pool.resumeActive()) return false;
+        revealClip(visible);
+        scrubberHandler.removeCallbacks(scrubberTick);
+        scrubberHandler.post(scrubberTick);
+        renderPaging();
+        return true;
     }
 
     /** Exposes the clip the viewer is currently on (including swiped clips) for session restore. */
@@ -1049,12 +1103,16 @@ public final class ShortVideoFragment extends Fragment {
         confirmingLastClip = false;
         loading = false;
         loadingShareChats = false;
-        signedIn = false;
         if (shareSheet != null) {
             shareSheet.dismissAllowingStateLoss();
             shareSheet = null;
         }
-        clearClip(R.string.short_video_loading);
+        // Keep the revealed clip, pooled players and rendered chrome: returning from background
+        // resumes the prepared player in place instead of resetting the pool and revalidating the
+        // clip over HTTP. Playback still stops here so audio never continues in background.
+        pausedAtElapsedMs = android.os.SystemClock.elapsedRealtime();
+        pausedFeedEpoch = feedEpoch.current();
+        if (pool != null) pool.pauseBackground();
         super.onPause();
     }
 
@@ -1086,6 +1144,8 @@ public final class ShortVideoFragment extends Fragment {
         visible = null;
         renderedChrome = null;
         waitingForMedia = null;
+        pausedAtElapsedMs = -1L;
+        pausedFeedEpoch = -1;
         overlayRailColumn = null;
         immersiveMode = false;
         binding = null;
