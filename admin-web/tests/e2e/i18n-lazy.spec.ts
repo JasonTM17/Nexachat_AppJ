@@ -75,7 +75,7 @@ test.describe('lazy Vietnamese locale', () => {
 
     await page.getByRole('radio', { name: 'Tiếng Việt' }).click();
     await expect(page.getByRole('alert')).toHaveText(
-      'Could not load Vietnamese. Still showing English.',
+      'Could not load the selected language. Still showing English.',
     );
     await expect(page.getByRole('radio', { name: 'English' })).toBeChecked();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');

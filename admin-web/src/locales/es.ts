@@ -616,7 +616,7 @@ const es: Record<StringKey, string> = {
   'theme.dark': 'Oscuro',
   'theme.toggle': 'Cambiar tema',
   'lang.label': 'Idioma',
-  'lang.loadFailed': 'No se pudo cargar vietnamita. Se sigue mostrando inglés.',
+  'lang.loadFailed': 'No se pudo cargar el idioma seleccionado. Se sigue mostrando inglés.',
   'activity.title': 'Historial del usuario',
   'activity.notice': 'Publicaciones, comentarios, mensajes, solicitudes de amistad, denuncias y señales de seguridad. Nunca se muestra el cuerpo de los mensajes. El acceso queda registrado.',
   'activity.userId': 'ID de usuario',

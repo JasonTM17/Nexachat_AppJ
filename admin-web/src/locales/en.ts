@@ -612,7 +612,7 @@ export const en = {
   'theme.dark': 'Dark',
   'theme.toggle': 'Toggle theme',
   'lang.label': 'Language',
-  'lang.loadFailed': 'Could not load Vietnamese. Still showing English.',
+  'lang.loadFailed': 'Could not load the selected language. Still showing English.',
   'activity.title': 'User history',
   'activity.notice': 'Posts, comments, messages, friend requests, reports and safety signals. Message bodies are never shown. Access is logged.',
   'activity.userId': 'User ID',

@@ -616,7 +616,7 @@ const vi: Record<StringKey, string> = {
   'theme.dark': 'Tối',
   'theme.toggle': 'Đổi giao diện',
   'lang.label': 'Ngôn ngữ',
-  'lang.loadFailed': 'Không thể tải tiếng Việt. Vẫn đang hiển thị tiếng Anh.',
+  'lang.loadFailed': 'Không thể tải ngôn ngữ đã chọn. Vẫn đang hiển thị tiếng Anh.',
   'activity.title': 'Lịch sử người dùng',
   'activity.notice': 'Bài viết, bình luận, tin nhắn, lời mời kết bạn, báo cáo và cảnh báo an toàn. Không hiển thị nội dung tin nhắn. Mỗi lượt xem đều được ghi nhật ký.',
   'activity.userId': 'ID người dùng',

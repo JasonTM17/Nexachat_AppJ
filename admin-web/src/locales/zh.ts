@@ -616,7 +616,7 @@ const zh: Record<StringKey, string> = {
   'theme.dark': '深色',
   'theme.toggle': '切换主题',
   'lang.label': '语言',
-  'lang.loadFailed': '无法加载越南语，仍显示英语。',
+  'lang.loadFailed': '无法加载所选语言，仍显示英语。',
   'activity.title': '用户历史',
   'activity.notice': '帖子、评论、消息、好友请求、举报与安全信号。从不显示消息正文，访问将被记录。',
   'activity.userId': '用户 ID',

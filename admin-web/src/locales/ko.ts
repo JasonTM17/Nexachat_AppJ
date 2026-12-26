@@ -616,7 +616,7 @@ const ko: Record<StringKey, string> = {
   'theme.dark': '다크',
   'theme.toggle': '테마 전환',
   'lang.label': '언어',
-  'lang.loadFailed': '베트남어를 불러오지 못했습니다. 계속 영어로 표시합니다.',
+  'lang.loadFailed': '선택한 언어를 불러오지 못했습니다. 계속 영어로 표시합니다.',
   'activity.title': '사용자 활동 기록',
   'activity.notice': '게시물, 댓글, 메시지, 친구 요청, 신고 및 안전 신호입니다. 메시지 본문은 절대 표시되지 않으며 접근 내역이 기록됩니다.',
   'activity.userId': '사용자 ID',

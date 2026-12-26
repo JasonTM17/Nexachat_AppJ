@@ -616,7 +616,7 @@ const ja: Record<StringKey, string> = {
   'theme.dark': 'ダーク',
   'theme.toggle': 'テーマ切り替え',
   'lang.label': '言語',
-  'lang.loadFailed': '言語パックを読み込めませんでした。引き続き英語で表示します。',
+  'lang.loadFailed': '選択した言語を読み込めませんでした。引き続き英語で表示します。',
   'activity.title': 'ユーザー履歴',
   'activity.notice': '投稿、コメント、メッセージ、フレンド申請、通報、安全シグナル。メッセージ本文は表示されません。アクセスは記録されます。',
   'activity.userId': 'ユーザーID',
