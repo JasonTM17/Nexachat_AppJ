@@ -87,7 +87,7 @@ android/app/src/main/java/com/nexachat/
   di/                         Hilt modules (`annotationProcessor`)
   feature/{auth,chat,contacts,group,inbox,archive,ask,invite,label,poll,reminder,groupboard,media,profile,splash,summary,encryption,ui}/
   summary/                    Java summary ViewModel + repository layer
-server/src/main/resources/db/migration/   Flyway V1–V106 (V21/V23 reserved)
+server/src/main/resources/db/migration/   Flyway V1–V107 (V21/V23 reserved)
 android/gradle/libs.versions.toml         dependency version catalog
 docs/                                     architecture · operations · release · quality · archive (see docs/README.md)
 demo/                                     seed.sql + LAN bootstrap scripts

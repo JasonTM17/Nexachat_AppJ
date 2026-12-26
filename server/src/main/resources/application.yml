@@ -131,6 +131,8 @@ nexachat:
       from: ${MAIL_FROM:}
     resend:
       api-key: ${RESEND_API_KEY:}
+    unsubscribe-secret: ${NEXACHAT_MAIL_UNSUBSCRIBE_SECRET:}
+    public-api-base-url: ${NEXACHAT_PUBLIC_API_BASE_URL:https://api.nexachat.io.vn}
   auth:
     refresh-replay:
       key: ${NEXACHAT_REFRESH_REPLAY_KEY:}

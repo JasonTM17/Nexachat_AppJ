@@ -239,6 +239,40 @@ public class MailSendersTest {
         assertThat(announcementBodies).allSatisfy(b -> assertThat(b).contains("Thông báo bảo trì", "Maintenance"));
     }
 
+    @Test
+    void resendAttachesRfc8058HeadersOnlyWhenUnsubscribeUrlPresent() {
+        String unsub = "https://api.nexachat.io.vn/api/v1/mail/unsubscribe?token=v1.tok";
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        ResendMailSender sender = new ResendMailSender(builder.build(), "test-api-key", FROM, Duration.ZERO);
+
+        server.expect(requestTo(ENDPOINT))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().string(org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.containsString("\"List-Unsubscribe\":\"<" + unsub + ">\""),
+                        org.hamcrest.Matchers.containsString("\"List-Unsubscribe-Post\":\"List-Unsubscribe=One-Click\""))))
+                .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+        sender.sendAnnouncement(new AnnouncementEmail(
+                "member@example.com", "Alex", AnnouncementEmailCategory.APP_UPDATE,
+                "Cập nhật", "VI", "Update", "EN",
+                "1.2.126", "Notes", "https://nexachat.io.vn/app.apk",
+                Instant.parse("2026-12-26T10:00:00Z"), "announce-unsub-1",
+                null, 0, 0, "en", unsub));
+        server.verify();
+
+        server.reset();
+        server.expect(requestTo(ENDPOINT))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("List-Unsubscribe"))))
+                .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+        sender.sendOtp(new OtpEmail(
+                "member@example.com", OtpPurpose.RESET_PASSWORD, "123456",
+                Locale.ENGLISH, "otp-1"));
+        server.verify();
+    }
+
     private static void collectTextParts(Part part, List<String> output) throws Exception {
         if (part.isMimeType("text/plain") || part.isMimeType("text/html")) {
             output.add(part.getContent().toString());

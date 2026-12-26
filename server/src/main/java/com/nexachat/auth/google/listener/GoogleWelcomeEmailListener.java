@@ -2,6 +2,7 @@ package com.nexachat.auth.google.listener;
 
 import com.nexachat.auth.google.event.GoogleAccountCreatedEvent;
 import com.nexachat.mail.model.WelcomeEmail;
+import com.nexachat.mail.service.EmailUnsubscribeTokenService;
 import com.nexachat.mail.service.MailSender;
 import com.nexachat.user.entity.User;
 import com.nexachat.user.repository.UserRepository;
@@ -10,6 +11,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.task.TaskExecutor;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -27,14 +29,23 @@ public class GoogleWelcomeEmailListener {
     private final MailSender mailSender;
     private final UserRepository userRepository;
     private final TaskExecutor taskExecutor;
+    private final @Nullable EmailUnsubscribeTokenService unsubscribeTokenService;
+
+    public GoogleWelcomeEmailListener(MailSender mailSender,
+                                      UserRepository userRepository,
+                                      @Qualifier("otpMailTaskExecutor") TaskExecutor taskExecutor) {
+        this(mailSender, userRepository, taskExecutor, null);
+    }
 
     @Autowired
     public GoogleWelcomeEmailListener(MailSender mailSender,
                                       UserRepository userRepository,
-                                      @Qualifier("otpMailTaskExecutor") TaskExecutor taskExecutor) {
+                                      @Qualifier("otpMailTaskExecutor") TaskExecutor taskExecutor,
+                                      @Nullable EmailUnsubscribeTokenService unsubscribeTokenService) {
         this.mailSender = mailSender;
         this.userRepository = userRepository;
         this.taskExecutor = taskExecutor;
+        this.unsubscribeTokenService = unsubscribeTokenService;
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
@@ -53,12 +64,16 @@ public class GoogleWelcomeEmailListener {
             log.debug("Skipping welcome email for new Google account: email notifications not opted in");
             return;
         }
+        String unsubscribeUrl = (unsubscribeTokenService == null || event.userId() == null)
+                ? null
+                : unsubscribeTokenService.buildUnsubscribeUrl(event.userId());
         WelcomeEmail message = new WelcomeEmail(
                 event.email(),
                 event.displayName(),
                 event.createdAt(),
                 event.locale(),
-                "welcome-google-" + event.userId());
+                "welcome-google-" + event.userId(),
+                unsubscribeUrl);
         try {
             taskExecutor.execute(() -> {
                 try {

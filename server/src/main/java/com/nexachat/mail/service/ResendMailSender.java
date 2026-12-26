@@ -10,6 +10,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -83,16 +84,15 @@ public final class ResendMailSender implements MailSender {
             throw new IllegalStateException("Resend mail is not configured");
         }
         WelcomeMailContent content = WelcomeMailContent.forGoogleSignUp(
-                email.displayName(), email.recipient(), email.createdAt(), email.locale());
+                email.displayName(), email.recipient(), email.createdAt(), email.locale(),
+                email.unsubscribeUrl());
         Map<String, Object> body = Map.of(
                 "from", from,
                 "to", List.of(email.recipient()),
                 "subject", content.subject(),
                 "text", content.text(),
                 "html", content.html(),
-                "headers", Map.of(
-                        "Auto-Submitted", "auto-generated",
-                        "X-Auto-Response-Suppress", "All"),
+                "headers", headersWithUnsubscribe(email.unsubscribeUrl()),
                 "tags", List.of(
                         Map.of("name", "category", "value", "welcome"),
                         Map.of("name", "provider", "value", "google")));
@@ -112,13 +112,22 @@ public final class ResendMailSender implements MailSender {
                 "subject", content.subject(),
                 "text", content.text(),
                 "html", content.html(),
-                "headers", Map.of(
-                        "Auto-Submitted", "auto-generated",
-                        "X-Auto-Response-Suppress", "All"),
+                "headers", headersWithUnsubscribe(email.unsubscribeUrl()),
                 "tags", List.of(
                         Map.of("name", "category", "value", "announcement"),
                         Map.of("name", "type", "value", typeTag)));
         deliver(body, email.idempotencyKey(), "an announcement message");
+    }
+
+    private static Map<String, String> headersWithUnsubscribe(String unsubscribeUrl) {
+        Map<String, String> headers = new LinkedHashMap<>();
+        headers.put("Auto-Submitted", "auto-generated");
+        headers.put("X-Auto-Response-Suppress", "All");
+        if (unsubscribeUrl != null && !unsubscribeUrl.isBlank()) {
+            headers.put("List-Unsubscribe", "<" + unsubscribeUrl.trim() + ">");
+            headers.put("List-Unsubscribe-Post", "List-Unsubscribe=One-Click");
+        }
+        return headers;
     }
 
     private void deliver(Map<String, Object> body, String idempotencyKey, String label) {

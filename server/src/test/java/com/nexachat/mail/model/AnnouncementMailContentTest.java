@@ -177,4 +177,58 @@ class AnnouncementMailContentTest {
                 "Title", "Secret Body", "En", "Secret En", null, null, null, PUBLISHED_AT, "k1");
         assertThat(announcement.toString()).doesNotContain("secret@example.com", "Private Name", "Secret Body");
     }
+
+    @Test
+    void rendersLocalizedSingleLanguageChromeAndUnsubscribeLinkForAllSixLocales() {
+        String unsub = "https://api.nexachat.io.vn/api/v1/mail/unsubscribe?token=v1.abc";
+        AnnouncementEmail ja = new AnnouncementEmail(
+                "u@example.com", "Kenji", AnnouncementEmailCategory.APP_UPDATE,
+                "Cập nhật mới", "Nội dung VI", "New Update", "English body",
+                "1.2.126", "- Faster", "https://nexachat.io.vn/app.apk", PUBLISHED_AT,
+                "k-ja", FULL_SHA, 1002050, 7, "ja", unsub);
+        AnnouncementMailContent jaContent = AnnouncementMailContent.forAnnouncement(ja);
+        assertThat(jaContent.html())
+                .contains("lang=\"ja\"")
+                .contains("Kenji さん、こんにちは。")
+                .contains("リリースの詳細")
+                .contains("メール通知をオフにする")
+                .contains(unsub);
+        assertThat(jaContent.text()).contains("メール通知をオフにする: " + unsub);
+
+        AnnouncementEmail ko = new AnnouncementEmail(
+                "u@example.com", "Minji", AnnouncementEmailCategory.SECURITY,
+                "Bảo mật", "VI", "Security", "EN", null, null, null, PUBLISHED_AT,
+                "k-ko", null, 0, 0, "ko", unsub);
+        assertThat(AnnouncementMailContent.forAnnouncement(ko).html())
+                .contains("lang=\"ko\"").contains("보안 알림").contains("이메일 알림 끄기");
+
+        AnnouncementEmail zh = new AnnouncementEmail(
+                "u@example.com", "Wei", AnnouncementEmailCategory.IMPORTANT,
+                "VI", "VI", "Notice", "EN", null, null, null, PUBLISHED_AT,
+                "k-zh", null, 0, 0, "zh-CN", unsub);
+        assertThat(AnnouncementMailContent.forAnnouncement(zh).html())
+                .contains("lang=\"zh-CN\"").contains("重要公告").contains("关闭邮件通知");
+
+        AnnouncementEmail es = new AnnouncementEmail(
+                "u@example.com", "Sofía", AnnouncementEmailCategory.IMPORTANT,
+                "VI", "VI", "Aviso", "EN", null, null, null, PUBLISHED_AT,
+                "k-es", null, 0, 0, "es", unsub);
+        assertThat(AnnouncementMailContent.forAnnouncement(es).html())
+                .contains("lang=\"es\"").contains("Aviso importante").contains("Desactivar notificaciones por correo");
+
+        AnnouncementEmail vi = new AnnouncementEmail(
+                "u@example.com", "An", AnnouncementEmailCategory.APP_UPDATE,
+                "Cập nhật", "Chi tiết", "Update", "Details", "1.2.126", null, null, PUBLISHED_AT,
+                "k-vi", null, 0, 0, "vi", unsub);
+        assertThat(AnnouncementMailContent.forAnnouncement(vi).html())
+                .contains("lang=\"vi\"").contains("Hủy nhận thông báo qua email")
+                .doesNotContain(">English</div>");
+
+        AnnouncementEmail en = new AnnouncementEmail(
+                "u@example.com", "Alex", AnnouncementEmailCategory.APP_UPDATE,
+                "Cập nhật", "Chi tiết", "Update", "Details", "1.2.126", null, null, PUBLISHED_AT,
+                "k-en", null, 0, 0, "en", unsub);
+        assertThat(AnnouncementMailContent.forAnnouncement(en).html())
+                .contains("lang=\"en\"").contains("Unsubscribe from email notifications");
+    }
 }

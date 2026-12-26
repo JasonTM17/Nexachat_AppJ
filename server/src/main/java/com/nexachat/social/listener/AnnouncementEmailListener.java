@@ -2,6 +2,7 @@ package com.nexachat.social.listener;
 
 import com.nexachat.mail.model.AnnouncementEmail;
 import com.nexachat.mail.model.EmailRecipient;
+import com.nexachat.mail.service.EmailUnsubscribeTokenService;
 import com.nexachat.mail.service.MailSender;
 import com.nexachat.user.repository.UserRepository;
 import org.slf4j.Logger;
@@ -46,7 +47,13 @@ public class AnnouncementEmailListener {
     private final @Nullable AppUpdateProperties appUpdateProperties;
     private final @Nullable AppUpdateStateService appUpdateState;
     private final @Nullable MailBroadcastLog mailBroadcastLog;
+    private @Nullable EmailUnsubscribeTokenService unsubscribeTokenService;
     private final Duration paceDelay;
+
+    @Autowired(required = false)
+    public void setUnsubscribeTokenService(@Nullable EmailUnsubscribeTokenService unsubscribeTokenService) {
+        this.unsubscribeTokenService = unsubscribeTokenService;
+    }
 
     public AnnouncementEmailListener(MailSender mailSender,
                                      UserRepository userRepository,
@@ -159,6 +166,9 @@ public class AnnouncementEmailListener {
                 skipped++;
                 continue;
             }
+            String unsubscribeUrl = (unsubscribeTokenService == null || recipient.userId() == null)
+                    ? null
+                    : unsubscribeTokenService.buildUnsubscribeUrl(recipient.userId());
             AnnouncementEmail message = new AnnouncementEmail(
                     recipient.email(),
                     recipient.displayName(),
@@ -174,7 +184,9 @@ public class AnnouncementEmailListener {
                     "announce-rev-" + event.revision() + "-" + recipient.userId(),
                     sha256,
                     minSupported,
-                    graceDays);
+                    graceDays,
+                    recipient.preferredLanguage(),
+                    unsubscribeUrl);
             try {
                 mailSender.sendAnnouncement(message);
                 sent++;

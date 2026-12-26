@@ -248,6 +248,16 @@ public record WelcomeMailContent(String subject, String text, String html) {
             Instant createdAt,
             Locale locale
     ) {
+        return forGoogleSignUp(displayName, email, createdAt, locale, null);
+    }
+
+    public static WelcomeMailContent forGoogleSignUp(
+            String displayName,
+            String email,
+            Instant createdAt,
+            Locale locale,
+            String unsubscribeUrl
+    ) {
         String lang = locale == null ? "en" : locale.getLanguage().toLowerCase(Locale.ROOT);
         Copy copy = switch (lang) {
             case "vi" -> VIETNAMESE;
@@ -269,11 +279,12 @@ public record WelcomeMailContent(String subject, String text, String html) {
         String heading = cleanName.isEmpty()
                 ? copy.headingGeneric()
                 : copy.headingNamed().formatted(cleanName);
+        String safeUnsub = safeUnsubscribeUrl(unsubscribeUrl);
 
         return new WelcomeMailContent(
                 copy.subject(),
-                text(copy, heading, cleanEmail, formattedTime),
-                html(copy, heading, cleanEmail, formattedTime)
+                text(copy, heading, cleanEmail, formattedTime, safeUnsub),
+                html(copy, heading, cleanEmail, formattedTime, safeUnsub)
         );
     }
 
@@ -285,7 +296,7 @@ public record WelcomeMailContent(String subject, String text, String html) {
         return collapsed.replaceAll(" {2,}", " ");
     }
 
-    private static String text(Copy copy, String heading, String email, String formattedTime) {
+    private static String text(Copy copy, String heading, String email, String formattedTime, String unsubscribeUrl) {
         StringBuilder sb = new StringBuilder();
         sb.append("NexaChat\n\n")
                 .append(heading).append('\n')
@@ -303,10 +314,13 @@ public record WelcomeMailContent(String subject, String text, String html) {
                 .append("--\n")
                 .append(copy.footerBrand()).append('\n')
                 .append(copy.footerAuto());
+        if (unsubscribeUrl != null) {
+            sb.append('\n').append(unsubscribeLabel(copy.lang())).append(": ").append(unsubscribeUrl);
+        }
         return sb.toString();
     }
 
-    private static String html(Copy copy, String heading, String email, String formattedTime) {
+    private static String html(Copy copy, String heading, String email, String formattedTime, String unsubscribeUrl) {
         StringBuilder featureRows = new StringBuilder();
         for (int i = 0; i < copy.features().length; i++) {
             FeatureItem item = copy.features()[i];
@@ -394,8 +408,34 @@ public record WelcomeMailContent(String subject, String text, String html) {
                 + "<tr><td style=\"padding:18px 8px 0;font-family:" + FONT + ";font-size:12px;line-height:18px;color:" + MUTED + ";text-align:center;\">"
                 + "<div style=\"font-weight:600;color:" + PLUM + ";margin-bottom:3px;\">" + escape(copy.footerBrand()) + "</div>"
                 + "<div>" + escape(copy.footerAuto()) + "</div>"
+                + (unsubscribeUrl == null ? ""
+                : "<div style=\"margin-top:8px;\"><a href=\"" + escape(unsubscribeUrl)
+                + "\" target=\"_blank\" rel=\"noopener noreferrer\" style=\"color:" + PLUM
+                + ";text-decoration:underline;\">" + escape(unsubscribeLabel(copy.lang())) + "</a></div>")
                 + "</td></tr>"
                 + "</table></td></tr></table></body></html>";
+    }
+
+    private static String unsubscribeLabel(String lang) {
+        return switch (lang) {
+            case "vi" -> "Hủy nhận thông báo qua email";
+            case "ja" -> "メール通知をオフにする";
+            case "ko" -> "이메일 알림 끄기";
+            case "zh-CN" -> "关闭邮件通知";
+            case "es" -> "Desactivar notificaciones por correo";
+            default -> "Unsubscribe from email notifications";
+        };
+    }
+
+    private static String safeUnsubscribeUrl(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (!trimmed.startsWith("https://") && !trimmed.startsWith("http://localhost")) {
+            return null;
+        }
+        return trimmed;
     }
 
     private static String escape(String value) {

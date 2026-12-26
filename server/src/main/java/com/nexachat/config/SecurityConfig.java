@@ -210,6 +210,10 @@ public class SecurityConfig {
                         // Minimal anonymous release metadata (releaseSha/version/builtAt only)
                         // used by the Admin Ops/Release peer deployment checks.
                         .requestMatchers(HttpMethod.GET, "/api/v1/meta/runtime").permitAll()
+                        // Public RFC 8058 one-click email unsubscribe endpoint;
+                        // authorization is a signed HMAC-SHA256 token verified in-controller.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/mail/unsubscribe").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/mail/unsubscribe").permitAll()
                         // The Social bootstrap is anonymous by design: the page
                         // must learn whether the surface is enabled before it
                         // offers login. It projects flags and published copy

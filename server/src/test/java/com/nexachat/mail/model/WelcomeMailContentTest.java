@@ -105,4 +105,17 @@ class WelcomeMailContentTest {
 
         assertThat(email.toString()).doesNotContain("private@example.com", "Secret Name");
     }
+
+    @Test
+    void includesLocalizedUnsubscribeFooterWhenProvided() {
+        String unsub = "https://api.nexachat.io.vn/api/v1/mail/unsubscribe?token=v1.xyz";
+        WelcomeMailContent vi = WelcomeMailContent.forGoogleSignUp(
+                "An", "an@example.com", CREATED_AT, VIETNAMESE, unsub);
+        assertThat(vi.html()).contains("Hủy nhận thông báo qua email").contains(unsub);
+        assertThat(vi.text()).contains("Hủy nhận thông báo qua email: " + unsub);
+
+        WelcomeMailContent en = WelcomeMailContent.forGoogleSignUp(
+                "Alex", "alex@example.com", CREATED_AT, Locale.ENGLISH, unsub);
+        assertThat(en.html()).contains("Unsubscribe from email notifications").contains(unsub);
+    }
 }

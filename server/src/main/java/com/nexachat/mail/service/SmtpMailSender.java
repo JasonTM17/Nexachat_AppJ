@@ -38,7 +38,7 @@ public final class SmtpMailSender implements MailSender {
             throw new IllegalStateException("SMTP mail is not configured");
         }
         OtpMailContent content = OtpMailContent.forCode(email.purpose(), email.code(), email.locale());
-        sendMultipart(email.recipient(), content.subject(), content.text(), content.html());
+        sendMultipart(email.recipient(), content.subject(), content.text(), content.html(), null);
     }
 
     @Override
@@ -47,8 +47,10 @@ public final class SmtpMailSender implements MailSender {
             throw new IllegalStateException("SMTP mail is not configured");
         }
         WelcomeMailContent content = WelcomeMailContent.forGoogleSignUp(
-                email.displayName(), email.recipient(), email.createdAt(), email.locale());
-        sendMultipart(email.recipient(), content.subject(), content.text(), content.html());
+                email.displayName(), email.recipient(), email.createdAt(), email.locale(),
+                email.unsubscribeUrl());
+        sendMultipart(email.recipient(), content.subject(), content.text(), content.html(),
+                email.unsubscribeUrl());
     }
 
     @Override
@@ -57,10 +59,12 @@ public final class SmtpMailSender implements MailSender {
             throw new IllegalStateException("SMTP mail is not configured");
         }
         AnnouncementMailContent content = AnnouncementMailContent.forAnnouncement(email);
-        sendMultipart(email.recipient(), content.subject(), content.text(), content.html());
+        sendMultipart(email.recipient(), content.subject(), content.text(), content.html(),
+                email.unsubscribeUrl());
     }
 
-    private void sendMultipart(String recipient, String subject, String text, String html) {
+    private void sendMultipart(String recipient, String subject, String text, String html,
+                               String unsubscribeUrl) {
         MimeMessage message = javaMailSender.createMimeMessage();
         try {
             MimeMessageHelper helper = new MimeMessageHelper(message, true, StandardCharsets.UTF_8.name());
@@ -70,6 +74,10 @@ public final class SmtpMailSender implements MailSender {
             helper.setText(text, html);
             message.setHeader("Auto-Submitted", "auto-generated");
             message.setHeader("X-Auto-Response-Suppress", "All");
+            if (unsubscribeUrl != null && !unsubscribeUrl.isBlank()) {
+                message.setHeader("List-Unsubscribe", "<" + unsubscribeUrl.trim() + ">");
+                message.setHeader("List-Unsubscribe-Post", "List-Unsubscribe=One-Click");
+            }
             javaMailSender.send(message);
         } catch (MessagingException | MailException ex) {
             throw new IllegalStateException("SMTP delivery failed", ex);

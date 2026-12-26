@@ -6,6 +6,7 @@ import com.nexachat.common.error.ApiException;
 import com.nexachat.mail.model.AnnouncementEmail;
 import com.nexachat.mail.model.AnnouncementEmailCategory;
 import com.nexachat.mail.model.EmailRecipient;
+import com.nexachat.mail.service.EmailUnsubscribeTokenService;
 import com.nexachat.mail.service.MailSender;
 import com.nexachat.user.entity.User;
 import com.nexachat.user.repository.UserRepository;
@@ -76,7 +77,13 @@ public class AppUpdateEmailAnnouncer {
     private final JdbcTemplate jdbcTemplate;
     private final AdminAuditService auditService;
     private final MailBroadcastLog mailBroadcastLog;
+    private @Nullable EmailUnsubscribeTokenService unsubscribeTokenService;
     private final boolean autoReleaseEmailEnabled;
+
+    @Autowired(required = false)
+    public void setUnsubscribeTokenService(@Nullable EmailUnsubscribeTokenService unsubscribeTokenService) {
+        this.unsubscribeTokenService = unsubscribeTokenService;
+    }
     private final Duration paceDelay;
     private final Executor executor;
     private final @Nullable ExecutorService ownedExecutor;
@@ -396,6 +403,9 @@ public class AppUpdateEmailAnnouncer {
                 skipped++;
                 continue;
             }
+            String unsubscribeUrl = (unsubscribeTokenService == null || recipient.userId() == null)
+                    ? null
+                    : unsubscribeTokenService.buildUnsubscribeUrl(recipient.userId());
             AnnouncementEmail message = new AnnouncementEmail(
                     recipient.email(),
                     recipient.displayName(),
@@ -411,7 +421,9 @@ public class AppUpdateEmailAnnouncer {
                     idempotencyPrefix + recipient.userId(),
                     info.sha256(),
                     info.minSupportedVersionCode(),
-                    info.gracePeriodDays());
+                    info.gracePeriodDays(),
+                    recipient.preferredLanguage(),
+                    unsubscribeUrl);
             try {
                 mailSender.sendAnnouncement(message);
                 sent++;
