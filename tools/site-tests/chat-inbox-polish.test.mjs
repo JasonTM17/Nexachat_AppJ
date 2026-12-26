@@ -64,14 +64,16 @@ test('UI-08: empty inbox owns one centered CTA empty state and collapses filters
   assert.match(cta, /border-radius:\s*999px;/);
   assert.match(NAV_CSS, /\.chat-inbox-pane:has\(#chat-inbox-empty:not\(\[hidden\]\)\)\s+\.chat-inbox-list\s*\{\s*display:\s*none;\s*\}/);
 
-  // Group/friends shortcuts stay one compact row of light pills, not stacked cards.
+  // Group/friends shortcuts stay one compact row of quiet secondary controls
+  // (standard control radius + 44px height), not stacked pills or cards.
   const people = ruleBody(GROUPS_CSS, '\\.chat-people-actions');
   assert.match(people, /display:\s*flex;/);
   assert.doesNotMatch(people, /display:\s*grid;/);
   const peopleButtons = ruleBody(GROUPS_CSS, '\\.chat-people-actions \\.button');
   assert.match(peopleButtons, /min-height:\s*44px;/);
-  assert.match(peopleButtons, /border-radius:\s*999px;/);
+  assert.match(peopleButtons, /border-radius:\s*var\(--control-radius\);/);
   assert.match(peopleButtons, /background:\s*transparent;/);
+  assert.doesNotMatch(peopleButtons, /border-radius:\s*999px;/);
 
   // State logic: filters hide only for a truly empty default inbox; aria/state stay intact.
   assert.match(INBOX_JS, /syncFilterTabs\(filterMode\);\s*\n\s*\/\/[^\n]*\n\s*\/\/[^\n]*\n\s*if \(els\.filterTabs\) els\.filterTabs\.hidden = conversations\.length === 0 && filterMode === 'all';/);
@@ -101,7 +103,8 @@ test('UI-08: new chat takes over the inbox area with one search field and hides 
   for (const decl of ['display: flex;', 'flex-direction: column;', 'flex: 1 1 auto;', 'min-height: 0;', 'overflow-y: auto;', 'background: var(--canvas);']) {
     assert.ok(panel.includes(decl), `.chat-new-panel needs ${decl}`);
   }
-  assert.match(NAV_CSS, /\.chat-inbox-controls \.chat-search-input,\s*\.chat-new-search-input\s*\{[^}]*border-radius:\s*24px;[^}]*background:\s*var\(--surface-container\);/);
+  assert.match(NAV_CSS, /\.chat-inbox-controls \.chat-search-input,\s*\.chat-new-search-input\s*\{[^}]*border-radius:\s*var\(--radius-md\);[^}]*background:\s*var\(--surface-container\);/);
+  assert.doesNotMatch(ruleBody(NAV_CSS, '.chat-new-search-input'), /border-radius:\s*24px;/, 'inbox search is a standard 10px input, not a 24px pill');
   assert.match(ruleBody(NAV_CSS, '\\.chat-new-results \\.status-message'), /text-align:\s*center;/);
   assert.match(COMPACT_CSS, /@media \(max-width: 420px\)\s*\{[\s\S]*?\.chat-new-panel\s*\{[^}]*height:\s*clamp\(280px, calc\(100dvh - 300px\), 480px\);/);
   assert.match(COMPACT_CSS, /@media \(min-width: 421px\) and \(max-width: 860px\)\s*\{\s*\.chat-new-panel\s*\{\s*padding-bottom:\s*48px;\s*\}\s*\}/);
@@ -169,12 +172,14 @@ test('UI-08: active zero-message thread renders a centered localized title/subti
   assert.match(subtitle, /color:\s*var\(--muted\);/);
   assert.match(subtitle, /overflow-wrap:\s*anywhere;/);
 
-  // Shared tonal icon badge, theme-aware, same-origin SVG mask. The /social
-  // CSP img-src 'self' blob: blocks data: mask images, so the glyph lives in
-  // a static same-origin SVG asset instead of a data URI.
+  // Shared neutral empty-state tile, theme-aware, same-origin SVG mask. The
+  // /social CSP img-src 'self' blob: blocks data: mask images, so the glyph
+  // lives in a static same-origin SVG asset instead of a data URI.
   const icon = ruleBody(NAV_CSS, '\\.chat-empty-icon');
-  assert.match(icon, /background:\s*var\(--primary-tonal\);/);
-  assert.match(icon, /color:\s*var\(--primary-tonal-text\);/);
+  assert.match(icon, /background:\s*var\(--surface-container\);/);
+  assert.match(icon, /color:\s*var\(--primary\);/);
+  assert.match(icon, /box-shadow:\s*inset 0 0 0 1px var\(--hairline\);/);
+  assert.doesNotMatch(icon, /--primary-tonal/, 'empty pane tile stays neutral, not a pastel plum disc');
   assert.match(THREAD_CSS, /\.chat-thread-empty \.chat-empty-icon,\s*\.chat-empty-state \.chat-empty-icon\s*\{[^}]*width:\s*64px;[^}]*height:\s*64px;/);
   const glyphStart = NAV_CSS.indexOf('.chat-empty-icon::before');
   const iconGlyph = NAV_CSS.slice(glyphStart, NAV_CSS.indexOf('}', glyphStart));

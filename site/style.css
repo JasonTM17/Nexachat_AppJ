@@ -2393,6 +2393,9 @@ body:has(.card--prose):not(:has(.download-page)) .site-footer {
 .platform-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  /* Content-height cards: each platform card hugs its own content, so the
+     compact Android/iOS cards never stretch to the desktop link stack. */
+  align-items: start;
   gap: 1rem;
   margin: 2rem 0 1rem;
 }
@@ -2543,21 +2546,33 @@ html:not([data-lang]) body:has(#lang-en:target, #lang-en :target) .language-sect
 
 .prose .platform-card p.page-actions {
   justify-content: flex-start;
-  margin-top: auto;
   padding-top: 0.5rem;
 }
 
 .platform-card > a.btn {
   align-self: flex-start;
-  margin-top: auto;
 }
 
 .desktop-links {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin-top: auto;
   padding-top: 0.5rem;
+}
+
+/* Pair the desktop downloads (macOS variants / Windows + Linux / release +
+   web) when the card has room (~146px+ per column); narrower 3-column bands
+   fall back to single-line stacked links instead of 3-line wrapped labels. */
+@media (min-width: 48rem) {
+  .desktop-links {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  }
+
+  .desktop-links .btn {
+    justify-content: flex-start;
+    text-align: start;
+  }
 }
 
 .platform-card a.btn {
