@@ -26,11 +26,31 @@ import {
   AuditGovernancePanel,
   AuditSavedViewsPanel,
 } from '../components/AuditPanels';
-import { Chip, DateRangeBlocked, Empty, ErrorBlock, Loading, fmtTime, truncateJson, useApiErrorMessage } from '../components/ui';
+import { Chip, DateRangeBlocked, Empty, ErrorBlock, Loading, fmtTimeGrouped, truncateJson, useApiErrorMessage } from '../components/ui';
 
 const PAGE_SIZE = 25;
 const SEARCH_DEBOUNCE_MS = 300;
 const DEFAULT_PURPOSE = 'routine_review';
+
+// IPv6 addresses are one long unbroken token. Inserting break opportunities
+// only after each colon keeps them readable in the full desktop table (where
+// the IP column is narrower than a 39-character address) instead of letting
+// `overflow-wrap: anywhere` split them mid-chunk.
+function renderAuditIp(ip: string | null | undefined) {
+  const value = ip ?? '-';
+  if (!value.includes(':')) return value;
+  const parts = value.split(':');
+  return parts.map((part, index) => (
+    <span key={index}>
+      {part}
+      {index < parts.length - 1 && (
+        <>
+          :<wbr />
+        </>
+      )}
+    </span>
+  ));
+}
 // Keep in sync with AdminAuditService callers. The quick-pick sends the exact
 // action string the server writes, so every entry returns matching rows.
 export const AUDIT_ACTION_PRESETS = [
@@ -825,7 +845,7 @@ export default function AuditPage() {
             ) : (
               <>
                 <div className="table-wrap responsive-cards" aria-busy={refreshing || undefined}>
-                  <table>
+                  <table className="audit-table">
                     <thead>
                       <tr>
                         <th scope="col">{t('audit.col.time')}</th>
@@ -833,14 +853,14 @@ export default function AuditPage() {
                         <th scope="col">{t('audit.col.action')}</th>
                         <th scope="col" className="col-lo">{t('audit.col.target')}</th>
                         <th scope="col" className="col-lo">{t('audit.col.reason')}</th>
-                        <th scope="col" className="col-lo">{t('audit.col.ip')}</th>
-                        <th scope="col" className="col-lo">{t('audit.col.detail')}</th>
+                        <th scope="col" className="col-lo audit-ip-col">{t('audit.col.ip')}</th>
+                        <th scope="col" className="col-lo audit-detail-col">{t('audit.col.detail')}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {data.items.map((e) => (
                         <tr className="plain" key={e.id}>
-                          <td data-label={t('audit.col.time')} className="col-time">{fmtTime(e.createdAt)}</td>
+                          <td data-label={t('audit.col.time')} className="col-time">{fmtTimeGrouped(e.createdAt)}</td>
                           <td data-label={t('audit.col.actor')} className="col-lo">
                             {e.actorName && <div>{e.actorName}</div>}
                             <div className="mono micro-copy">{e.actorId}</div>
@@ -860,8 +880,8 @@ export default function AuditPage() {
                           <td data-label={t('audit.col.reason')} className="truncate col-lo" title={e.reason ?? undefined}>
                             {e.reason ?? '—'}
                           </td>
-                          <td data-label={t('audit.col.ip')} className="col-lo mono micro-copy">
-                            {e.ip ?? '-'}
+                          <td data-label={t('audit.col.ip')} className="col-lo audit-ip-col mono micro-copy audit-ip">
+                            {renderAuditIp(e.ip)}
                           </td>
                           <td
                             className="muted mono micro-copy col-lo audit-detail-col"

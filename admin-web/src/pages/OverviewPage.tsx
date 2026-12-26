@@ -17,6 +17,15 @@ import {
 
 const POLL_MS = 60_000;
 
+// The four headline health numbers carry the page; every other counter lives
+// in the compact strip below so the trend charts stay near the first screen.
+const HEADLINE_KPI_KEYS: ReadonlySet<StringKey> = new Set<StringKey>([
+  'kpi.registrationsToday',
+  'kpi.dau',
+  'kpi.messagesToday',
+  'kpi.pendingAlerts',
+]);
+
 interface TrendPoint {
   date: string;
   value: number;
@@ -319,6 +328,55 @@ export default function OverviewPage() {
       : []),
   ];
 
+  const headlineTiles = tiles.filter((tile) => HEADLINE_KPI_KEYS.has(tile.key));
+  const counterTiles = tiles.filter((tile) => !HEADLINE_KPI_KEYS.has(tile.key));
+  const renderTile = (
+    tile: (typeof tiles)[number],
+    variant: 'kpi-hero' | 'kpi-compact',
+  ) => {
+    const body = (
+      <>
+        <div className="label">
+          {t(tile.key)}
+          {/* No-break space keeps the arrow glued to the last word so a
+              narrow tile never strands "→" alone on its own line. */}
+          {tile.link && <span aria-hidden="true">{'\u00A0→'}</span>}
+          {tile.key === 'kpi.queue' && !k.queue.enabled && (
+            <Chip tone="medium">{t('kpi.queue.off')}</Chip>
+          )}
+          {tile.key === 'kpi.contentQueue' &&
+            k.contentSafetyQueue !== undefined &&
+            !k.contentSafetyQueue.enabled && (
+              <Chip tone="medium">{t('kpi.queue.off')}</Chip>
+            )}
+        </div>
+        <div className="value">
+          {tile.value}
+          {tile.delta && (
+            <Chip
+              tone={tile.delta.tone}
+              label={`${tile.delta.text} ${t('overview.delta.yesterday')}`}
+            >
+              {tile.delta.text}
+            </Chip>
+          )}
+        </div>
+        {tile.sub && <div className="sub">{tile.sub}</div>}
+      </>
+    );
+    const className = `card kpi ${variant}${tile.link ? ' kpi-link' : ''}`;
+    // Linked tiles keep the KPI look; only the wrapper changes.
+    return tile.link ? (
+      <Link key={tile.key} to={tile.link} className={className}>
+        {body}
+      </Link>
+    ) : (
+      <div className={className} key={tile.key}>
+        {body}
+      </div>
+    );
+  };
+
   return (
     <>
       <RefreshControl
@@ -332,49 +390,15 @@ export default function OverviewPage() {
         <ErrorBlock onRetry={load} error={error} retrying={refreshing} />
       ) : (
         <>
-      <div className="kpi-grid overview-metrics">
-        {tiles.map((tile) => {
-          const body = (
-            <>
-              <div className="label">
-                {t(tile.key)}
-                {/* No-break space keeps the arrow glued to the last word so a
-                    narrow tile never strands "→" alone on its own line. */}
-                {tile.link && <span aria-hidden="true">{'\u00A0→'}</span>}
-                {tile.key === 'kpi.queue' && !k.queue.enabled && (
-                  <Chip tone="medium">{t('kpi.queue.off')}</Chip>
-                )}
-                {tile.key === 'kpi.contentQueue' &&
-                  k.contentSafetyQueue !== undefined &&
-                  !k.contentSafetyQueue.enabled && (
-                    <Chip tone="medium">{t('kpi.queue.off')}</Chip>
-                  )}
-              </div>
-              <div className="value">
-                {tile.value}
-                {tile.delta && (
-                  <Chip
-                    tone={tile.delta.tone}
-                    label={`${tile.delta.text} ${t('overview.delta.yesterday')}`}
-                  >
-                    {tile.delta.text}
-                  </Chip>
-                )}
-              </div>
-              {tile.sub && <div className="sub">{tile.sub}</div>}
-            </>
-          );
-          // Linked tiles keep the KPI look; only the wrapper changes.
-          return tile.link ? (
-            <Link key={tile.key} to={tile.link} className="card kpi kpi-link">
-              {body}
-            </Link>
-          ) : (
-            <div className="card kpi" key={tile.key}>
-              {body}
-            </div>
-          );
-        })}
+      <div className="overview-metrics">
+        <div className="overview-headline">
+          {headlineTiles.map((tile) => renderTile(tile, 'kpi-hero'))}
+        </div>
+        {counterTiles.length > 0 && (
+          <div className="overview-counters">
+            {counterTiles.map((tile) => renderTile(tile, 'kpi-compact'))}
+          </div>
+        )}
       </div>
       {isAdmin && e2eeStats && (
         <Link to="/e2ee" className="card kpi kpi-link e2ee-banner">

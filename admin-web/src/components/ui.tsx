@@ -655,6 +655,20 @@ export function fmtTime(iso: string | null | undefined): string {
   }).format(d);
 }
 
+// Same instant as fmtTime, but the clock and zone stay glued with no-break
+// spaces ("02:15:00 PM GMT+7", or "14:15:00 GMT+7" in vi) so narrow table
+// columns wrap after the date instead of stranding the zone on its own line.
+export function fmtTimeGrouped(iso: string | null | undefined): string {
+  const text = fmtTime(iso);
+  // vi-VN orders the clock first: "14:15:00 GMT+7 25 thg 12, 2026".
+  const timeFirst = /^(\d{1,2}:\d{2}:\d{2}\s+\S+)\s+(.+)$/.exec(text);
+  if (timeFirst) return `${timeFirst[1].replace(/ /g, '\u00a0')} ${timeFirst[2]}`;
+  // en-US puts the date first: "Dec 25, 2026, 02:15:00 PM GMT+7".
+  const dateFirst = /^(.*?,\s*)(\d{1,2}:\d{2}:\d{2}\s+.+)$/.exec(text);
+  if (dateFirst) return `${dateFirst[1]}${dateFirst[2].replace(/ /g, '\u00a0')}`;
+  return text;
+}
+
 // Clock-only formatter on the app-synced display locale, so stamps never
 // mix browser-locale output with table times in the same screen.
 export function fmtClock(d: Date): string {
