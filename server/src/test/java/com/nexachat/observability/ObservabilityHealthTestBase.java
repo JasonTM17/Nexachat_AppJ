@@ -93,6 +93,8 @@ public abstract class ObservabilityHealthTestBase {
     @MockitoBean
     protected UserDeviceTokenRepository userDeviceTokenRepository;
     @MockitoBean
+    protected com.nexachat.notification.webpush.WebPushSubscriptionRepository webPushSubscriptionRepository;
+    @MockitoBean
     protected ConversationReminderRepository conversationReminderRepository;
     @MockitoBean
     protected ScheduledMessageRepository scheduledMessageRepository;

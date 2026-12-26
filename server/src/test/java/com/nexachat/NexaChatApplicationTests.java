@@ -99,6 +99,9 @@ class NexaChatApplicationTests {
     private com.nexachat.notification.repository.UserDeviceTokenRepository userDeviceTokenRepository;
 
     @MockitoBean
+    private com.nexachat.notification.webpush.WebPushSubscriptionRepository webPushSubscriptionRepository;
+
+    @MockitoBean
     private ConversationReminderRepository conversationReminderRepository;
 
     @MockitoBean

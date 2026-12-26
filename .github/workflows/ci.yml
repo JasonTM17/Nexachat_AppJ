@@ -16,7 +16,21 @@ permissions:
 jobs:
   server-unit:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+        env:
+          POSTGRES_DB: nexachat
+          POSTGRES_USER: nexachat
+          POSTGRES_PASSWORD: nexachat-ci-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nexachat -d nexachat"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       # Full commit SHA pins are paired with the upstream release tags.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -25,9 +39,22 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - name: Pull the Testcontainers database image
+        # Several unit/migration tests start their own PostgreSQL 16 container.
+        run: |
+          for _ in 1 2 3; do
+            docker pull postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6 && exit 0
+            sleep 5
+          done
+          exit 1
       - name: Maven unit tests
         working-directory: server
         run: mvn -B test
+        env:
+          # Migration tests run under Surefire and use this job-local Postgres service on :5432.
+          IT_DB_URL: jdbc:postgresql://localhost:5432/nexachat
+          IT_DB_USER: nexachat
+          IT_DB_PASSWORD: nexachat-ci-password
       - name: Upload server unit test reports on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -98,7 +125,7 @@ jobs:
           PY
       - name: Maven integration tests (shard ${{ matrix.shard }}/3)
         working-directory: server
-        run: mvn -B verify -DskipUTs -Dsurefire.skip=true "-Dit.test=${SHARD_CLASSES}" -DfailIfNoTests=true
+        run: mvn -B test-compile failsafe:integration-test failsafe:verify "-Dit.test=${SHARD_CLASSES}" -DfailIfNoTests=true
         env:
           SHARD_CLASSES: ${{ steps.shard.outputs.classes }}
           IT_DB_URL: jdbc:postgresql://localhost:5432/nexachat
