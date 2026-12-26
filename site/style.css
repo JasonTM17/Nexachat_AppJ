@@ -32,6 +32,12 @@
   --scrollbar-thumb: rgb(115 63 104 / 0.22);
   --scrollbar-thumb-hover: rgb(115 63 104 / 0.42);
   --scrollbar-thumb-active: rgb(115 63 104 / 0.6);
+  /* Shared motion scale: short, eased-out transitions; no continuous motion. */
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --motion-fast: 120ms;
+  --motion-base: 160ms;
+  --motion-slow: 200ms;
 }
 
 :root[data-theme="dark"] {
@@ -2686,4 +2692,201 @@ html:not([data-lang]) body:has(#lang-en:target, #lang-en :target) .language-sect
 .card:not(.card--prose) .lead[lang='en'] {
   font-size: 1.0625rem;
   margin-bottom: 1rem;
+}
+
+/* ---------------------------------------------------------------------------
+ * Motion, focus and state feedback.
+ * Short eased-out transitions on colour, border, shadow and small transforms
+ * only (no layout properties), a two-tone keyboard focus ring, and a
+ * scroll-linked header elevation. Every movement/entrance is gated behind
+ * prefers-reduced-motion: no-preference; the reduce block above keeps hover
+ * and focus states instant and fully visible.
+ * ------------------------------------------------------------------------- */
+
+.skip-link {
+  transition: transform var(--motion-base) var(--ease-out);
+}
+
+.language-switch a,
+.join-language button {
+  transition: color var(--motion-fast) var(--ease-out), background-color var(--motion-fast) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
+}
+
+.btn {
+  transition: background-color var(--motion-base) var(--ease-out), border-color var(--motion-base) var(--ease-out),
+    color var(--motion-base) var(--ease-out), box-shadow var(--motion-base) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
+}
+
+.prose .toc a:not(.btn) {
+  transition: color var(--motion-fast) var(--ease-out), background-color var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out);
+}
+
+.form-input {
+  transition: border-color var(--motion-base) var(--ease-out), box-shadow var(--motion-base) var(--ease-out);
+}
+
+.site-footer a {
+  transition: color var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out);
+}
+
+/* Home header: glass bar eases its border/shadow on scroll (progressive
+   enhancement where scroll-driven timelines exist; static otherwise). */
+.home-header {
+  transition: background-color var(--motion-slow) var(--ease-out), border-color var(--motion-slow) var(--ease-out),
+    box-shadow var(--motion-slow) var(--ease-out);
+}
+
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) and (min-width: 42.01rem) {
+    @keyframes home-header-elevate {
+      to {
+        background-color: color-mix(in srgb, var(--bg-color) 92%, transparent);
+        border-bottom-color: color-mix(in srgb, var(--border-color) 55%, transparent);
+        box-shadow: 0 12px 32px -24px rgb(16 16 22 / 0.38);
+      }
+    }
+
+    .home-header {
+      animation: home-header-elevate linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0 96px;
+    }
+  }
+}
+
+.home-nav-link,
+.home-theme,
+.home-lang,
+.home-social-link {
+  transition: color var(--motion-fast) var(--ease-out), background-color var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out);
+}
+
+.product-route {
+  transition: transform var(--motion-base) var(--ease-out), border-color var(--motion-base) var(--ease-out),
+    background-color var(--motion-base) var(--ease-out), box-shadow var(--motion-base) var(--ease-out);
+}
+
+.product-route__icon {
+  transition: transform var(--motion-base) var(--ease-out), background-color var(--motion-base) var(--ease-out),
+    color var(--motion-base) var(--ease-out);
+}
+
+.product-route__arrow {
+  transition: transform var(--motion-base) var(--ease-out), opacity var(--motion-base) var(--ease-out);
+}
+
+/* Informational bento cards: quiet border + index tint on hover. */
+.social-overview__features div {
+  transition: border-color var(--motion-base) var(--ease-out), background-color var(--motion-base) var(--ease-out),
+    box-shadow var(--motion-base) var(--ease-out);
+}
+
+.social-overview__features div::before {
+  transition: color var(--motion-base) var(--ease-out);
+}
+
+.social-overview__features div:hover {
+  border-color: var(--home-border-strong);
+  box-shadow: 0 10px 24px -20px rgb(16 16 22 / 0.28);
+}
+
+/* Feature bento: lift, border highlight and icon tint. */
+.feature-card {
+  transition: border-color 180ms var(--ease-out), background-color 180ms var(--ease-out),
+    transform 180ms var(--ease-out), box-shadow 180ms var(--ease-out);
+}
+
+.feature-card:hover {
+  border-color: var(--home-border-strong);
+  box-shadow: var(--home-shadow-soft);
+}
+
+.feature-card__icon {
+  transition: background-color 180ms var(--ease-out), border-color 180ms var(--ease-out),
+    color 180ms var(--ease-out), transform 180ms var(--ease-out);
+}
+
+.feature-card:hover .feature-card__icon {
+  background-color: color-mix(in srgb, var(--primary) 16%, var(--card-bg));
+  border-color: color-mix(in srgb, var(--primary) 34%, var(--border-color));
+}
+
+/* Download platform cards: border highlight and a 2px lift. */
+.platform-card {
+  transition: border-color var(--motion-base) var(--ease-out), box-shadow var(--motion-base) var(--ease-out),
+    transform var(--motion-base) var(--ease-out);
+}
+
+.platform-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: 0 1px 2px rgb(16 16 22 / 0.04), 0 20px 40px -30px rgb(16 16 22 / 0.24);
+}
+
+:root[data-theme="dark"] .platform-card:hover {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 22px 44px -30px rgb(0 0 0 / 0.65);
+}
+
+/* Press feedback: scale only, gated so reduced-motion users see no movement. */
+@media (prefers-reduced-motion: no-preference) {
+  .btn:not(:disabled):not([aria-disabled='true']):active {
+    transform: scale(0.98);
+  }
+
+  .product-route:hover .product-route__icon {
+    transform: scale(1.05);
+  }
+
+  .product-route:hover .product-route__arrow {
+    transform: translateX(3px);
+  }
+
+  .product-route:active {
+    transform: scale(0.985);
+  }
+
+  .home-theme:active,
+  .home-lang:active,
+  .home-social-link:active,
+  .home-nav-link:active,
+  .language-switch a:active,
+  .join-language button:active,
+  .site-footer a:active,
+  .prose .toc a:not(.btn):active {
+    transform: scale(0.96);
+  }
+
+  .feature-card:hover .feature-card__icon {
+    transform: scale(1.04);
+  }
+
+  .platform-card:hover {
+    transform: translateY(-2px);
+  }
+}
+
+/* Two-tone keyboard focus: surface-coloured gap ring plus the solid outline.
+   Pointer focus never matches :focus-visible, so clicks stay ring-free. */
+:where(a, button, summary, [role="button"]):focus-visible,
+.platform-card:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--bg-color);
+}
+
+.product-route:focus-visible {
+  box-shadow: 0 0 0 2px var(--bg-color);
+}
+
+.form-input:focus-visible,
+.form-field--checkbox input[type='checkbox']:focus-visible {
+  box-shadow: 0 0 0 2px var(--bg-color);
+}
+
+/* Inside the fixed dark CTA panel the gap ring follows the panel colour. */
+.cta__actions .btn:focus-visible {
+  box-shadow: 0 0 0 4px var(--home-cta-bg, #111114);
 }

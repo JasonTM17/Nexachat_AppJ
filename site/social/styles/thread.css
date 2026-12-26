@@ -1092,3 +1092,48 @@
   stroke-linejoin: round;
   fill: none;
 }
+
+/* ---------------------------------------------------------------------------
+ * Motion & state feedback (composer, bubbles, reaction chips).
+ * ------------------------------------------------------------------------- */
+
+.chat-thread-active :is(.chat-send-btn, .chat-attach-menu-btn, .chat-stickers-btn, .chat-back-btn, .chat-msg-more) {
+  transition: background-color var(--motion-base) var(--ease-out), color var(--motion-base) var(--ease-out),
+    border-color var(--motion-base) var(--ease-out), box-shadow var(--motion-base) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
+}
+
+.chat-thread-active .chat-send-btn:hover:not(:disabled) {
+  background: var(--cta-hover);
+  box-shadow: var(--cta-shadow-hover);
+}
+
+/* Two-tone focus ring for the send button (its base selector is more specific
+   than the shared :where() focus baseline). */
+.chat-thread-active .chat-send-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--surface-lowest);
+}
+
+.chat-reaction-pill > span {
+  transition: background-color var(--motion-base) var(--ease-out), color var(--motion-base) var(--ease-out),
+    box-shadow var(--motion-base) var(--ease-out), transform var(--motion-fast) var(--ease-out);
+}
+
+/* Minimal arrival for new bubbles: opacity only, so geometry, scroll anchoring
+   and row-gap contracts are untouched. */
+@keyframes chat-msg-in {
+  from { opacity: 0.2; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat-messages-list > .chat-msg-row {
+    animation: chat-msg-in var(--motion-base) var(--ease-out);
+  }
+
+  .chat-thread-active .chat-send-btn:not(:disabled):hover { transform: translateY(-1px); }
+  .chat-thread-active .chat-send-btn:not(:disabled):active { transform: scale(0.94); }
+  .chat-thread-active :is(.chat-attach-menu-btn, .chat-stickers-btn, .chat-back-btn):active { transform: scale(0.94); }
+  .chat-reaction-pill:active > span { transform: scale(0.95); }
+}

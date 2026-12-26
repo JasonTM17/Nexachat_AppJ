@@ -638,3 +638,43 @@
   min-height: 0;
   background: var(--surface);
 }
+
+/* ---------------------------------------------------------------------------
+ * Motion & state feedback (navigation, inbox rows, tabs).
+ * ------------------------------------------------------------------------- */
+
+.header-nav-tab {
+  transition: background-color var(--motion-base) var(--ease-out), color var(--motion-base) var(--ease-out),
+    border-color var(--motion-base) var(--ease-out), box-shadow var(--motion-base) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
+}
+
+.header-nav-icon {
+  transition: color var(--motion-base) var(--ease-out), transform var(--motion-base) var(--ease-out);
+}
+
+.chat-filter-tab {
+  transition: background-color var(--motion-base) var(--ease-out), color var(--motion-base) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
+}
+
+.chat-inbox-row {
+  transition: background-color var(--motion-base) var(--ease-out), border-color var(--motion-base) var(--ease-out),
+    box-shadow var(--motion-base) var(--ease-out);
+}
+
+.chat-inbox-row:hover { background: var(--surface-low); }
+.chat-inbox-row:active { background: var(--surface-high); }
+.chat-inbox-row.is-active:active { background: var(--surface-high); }
+
+.inbox-actions-dialog button {
+  transition: background-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
+}
+
+.inbox-actions-dialog button:focus-visible { background: var(--surface-low); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .header-nav-tab:active { transform: scale(0.97); }
+  .header-nav-tab:active .header-nav-icon { transform: scale(0.94); }
+  .chat-filter-tab:active { transform: scale(0.97); }
+}

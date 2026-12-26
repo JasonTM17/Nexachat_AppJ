@@ -2950,3 +2950,47 @@ html.profile-photo-viewer-locked {
   color: inherit;
   opacity: 0.88;
 }
+
+/* ---------------------------------------------------------------------------
+ * Motion & state feedback (dialog, popover and backdrop reveals).
+ * Every dialog fades in (opacity only, so measured geometry never moves);
+ * compact report/prefs/bots/inbox-action sheets add a 6px rise. Popovers drop
+ * 4px. All of it is gated behind no-preference; the global reduce rule above
+ * renders every overlay instantly and fully visible.
+ * ------------------------------------------------------------------------- */
+
+@keyframes social-dialog-in {
+  from { opacity: 0; }
+}
+
+@keyframes social-dialog-rise {
+  from { opacity: 0; transform: translateY(6px); }
+}
+
+@keyframes social-backdrop-in {
+  from { opacity: 0; }
+}
+
+@keyframes social-popover-in {
+  from { opacity: 0; transform: translateY(-4px); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open]:not(.profile-photo-viewer):not(.shorts-dialog) {
+    animation: social-dialog-in 140ms var(--ease-out);
+  }
+
+  dialog[open]:is(.report-dialog, #prefs-dialog, .bots-dialog, .inbox-actions-dialog) {
+    animation: social-dialog-rise var(--motion-base) var(--ease-out);
+  }
+
+  dialog[open]::backdrop {
+    animation: social-backdrop-in var(--motion-base) var(--ease-out);
+  }
+
+  .settings-panel,
+  .activity-panel,
+  .post-more-dropdown {
+    animation: social-popover-in 140ms var(--ease-out);
+  }
+}

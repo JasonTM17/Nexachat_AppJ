@@ -80,6 +80,14 @@
   --toast-bg: #1c1c22;
   --toast-text: #ffffff;
   --toast-border: transparent;
+  /* Shared motion scale: short eased-out transitions; no continuous motion. */
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --motion-fast: 120ms;
+  --motion-base: 160ms;
+  --motion-slow: 200ms;
+  --skeleton-track: var(--surface-3);
+  --skeleton-sheen: rgb(255 255 255 / 0.8);
 }
 
 [data-theme='dark'] {
@@ -135,6 +143,7 @@
   --toast-bg: #2a2b33;
   --toast-text: #f3f3f6;
   --toast-border: rgba(255, 255, 255, 0.1);
+  --skeleton-sheen: rgb(255 255 255 / 0.08);
 }
 * { box-sizing: border-box; }
 
@@ -229,7 +238,8 @@ button, input, select, textarea {
 .btn.danger:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
-  box-shadow: none;
+  /* Keep the two-tone ring on filled buttons: 2px surface gap + primary outline. */
+  box-shadow: 0 0 0 2px var(--surface);
 }
 
 /* ---------- Layout ---------- */
@@ -2595,5 +2605,133 @@ tr.row-highlight > td { background: var(--container); }
 .table-wrap { scrollbar-gutter: stable; }
 
 @media (prefers-reduced-motion: reduce) {
-  .navlink, .btn, .input, .select, .textarea, .tab, .palette-option, a.kpi-link { transition: none; }
+  .navlink, .btn, .input, .select, .textarea, .tab, .palette-option, a.kpi-link,
+  tbody tr, td.col-actions, .language-picker span, .password-toggle { transition: none; }
+  .drawer, .drawer-backdrop, .dialog, .dialog-backdrop, .palette, .palette-backdrop, .toast, .loading::after {
+    animation: none !important;
+  }
+}
+
+/* ---------- Motion, focus and state feedback ---------- */
+
+/* Shared easing on the interactive chrome (colour, border, shadow, <=2px transforms). */
+.navlink {
+  transition: background-color var(--motion-base) var(--ease-out), color var(--motion-base) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
+}
+.navlink .nav-ico { transition: color var(--motion-base) var(--ease-out); }
+
+.btn {
+  transition: background-color var(--motion-base) var(--ease-out), border-color var(--motion-base) var(--ease-out),
+    color var(--motion-base) var(--ease-out), box-shadow var(--motion-base) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
+}
+
+.tab {
+  transition: color var(--motion-base) var(--ease-out), background-color var(--motion-base) var(--ease-out),
+    border-color var(--motion-base) var(--ease-out), transform var(--motion-fast) var(--ease-out);
+}
+
+.palette-option {
+  transition: background-color var(--motion-base) var(--ease-out), color var(--motion-base) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
+}
+
+.password-toggle,
+.language-picker span,
+.palette-trigger {
+  transition: background-color var(--motion-base) var(--ease-out), color var(--motion-base) var(--ease-out),
+    border-color var(--motion-base) var(--ease-out), box-shadow var(--motion-base) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
+}
+
+tbody tr,
+td.col-actions {
+  transition: background-color var(--motion-base) var(--ease-out);
+}
+
+a.kpi-link {
+  transition: border-color var(--motion-base) var(--ease-out), background-color var(--motion-base) var(--ease-out),
+    box-shadow var(--motion-base) var(--ease-out), transform var(--motion-base) var(--ease-out);
+}
+a.kpi-link:hover {
+  box-shadow: 0 1px 2px rgba(16, 16, 28, 0.04), 0 12px 26px -18px rgba(16, 16, 28, 0.32);
+}
+[data-theme='dark'] a.kpi-link:hover {
+  box-shadow: 0 0 0 rgba(0, 0, 0, 0), 0 14px 30px -18px rgba(0, 0, 0, 0.65);
+}
+
+/* Loading state: a short neutral shimmer track under the label. Flat and
+   static under reduced motion; the sweep only runs when motion is welcome. */
+@keyframes admin-skeleton-sweep {
+  from { background-position: 180% 0; }
+  to { background-position: -80% 0; }
+}
+
+.loading::after {
+  content: '';
+  display: block;
+  width: min(12rem, 60%);
+  height: 6px;
+  margin: 12px auto 0;
+  border-radius: 999px;
+  background-color: var(--skeleton-track);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .loading::after {
+    background-image: linear-gradient(100deg, transparent 24%, var(--skeleton-sheen) 46%, transparent 68%);
+    background-size: 220% 100%;
+    background-repeat: no-repeat;
+    animation: admin-skeleton-sweep 1.5s linear infinite;
+  }
+}
+
+/* Overlay reveals: backdrop fade + a short rise/slide for dialogs, palette
+   and toasts. The drawer keeps its existing 0.2s slide. */
+@keyframes admin-backdrop-in {
+  from { opacity: 0; }
+}
+
+@keyframes admin-dialog-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.985); }
+}
+
+@keyframes admin-palette-in {
+  from { opacity: 0; transform: translateY(-6px) scale(0.985); }
+}
+
+@keyframes admin-toast-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .drawer-backdrop,
+  .dialog-backdrop,
+  .palette-backdrop {
+    animation: admin-backdrop-in var(--motion-base) var(--ease-out);
+  }
+
+  .dialog { animation: admin-dialog-in var(--motion-base) var(--ease-out); }
+  .palette { animation: admin-palette-in 150ms var(--ease-out); }
+  .toast { animation: admin-toast-in var(--motion-base) var(--ease-out); }
+
+  .btn:not(:disabled):active { transform: scale(0.98); }
+  .btn.sm:not(:disabled):active { transform: scale(0.97); }
+  .navlink:active { transform: scale(0.98); }
+  .tab:active { transform: scale(0.98); }
+  .palette-option:active { transform: scale(0.99); }
+  a.kpi-link:hover { transform: translateY(-2px); }
+  a.kpi-link:active { transform: translateY(0) scale(0.995); }
+}
+
+/* Two-tone keyboard focus: a 2px surface gap ring inside the solid primary
+   outline. Pointer focus never matches :focus-visible. Inputs, selects and
+   textareas keep their own border + --focus ring; table rows keep the inset
+   row outline so focus never spills outside the table frame. */
+:is(a, button, summary, [role="tab"], [role="option"], [role="button"]):focus-visible,
+:is(input[type="checkbox"], input[type="radio"]):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--surface);
 }
