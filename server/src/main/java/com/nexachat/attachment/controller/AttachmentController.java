@@ -111,7 +111,7 @@ public class AttachmentController {
                 if (MediaResponseHelper.ifNoneMatchMatches(ifNoneMatch, etag)) {
                     return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
                             .eTag(etag)
-                            .cacheControl(CacheControl.maxAge(1, TimeUnit.DAYS).cachePrivate().immutable())
+                            .cacheControl(CacheControl.maxAge(7, TimeUnit.DAYS).cachePrivate().immutable())
                             .build();
                 }
             }
@@ -141,7 +141,7 @@ public class AttachmentController {
             if (c.disappearing()) {
                 builder.cacheControl(CacheControl.noStore().cachePrivate());
             } else {
-                builder.cacheControl(CacheControl.maxAge(1, TimeUnit.DAYS).cachePrivate().immutable());
+                builder.cacheControl(CacheControl.maxAge(7, TimeUnit.DAYS).cachePrivate().immutable());
                 if (attachment.getId() != null && attachment.getCreatedAt() != null) {
                     builder.eTag(MediaResponseHelper.strongEtag(attachment.getId(), attachment.getCreatedAt()));
                 }

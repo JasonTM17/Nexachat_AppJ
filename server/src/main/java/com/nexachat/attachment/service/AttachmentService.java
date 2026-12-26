@@ -10,6 +10,7 @@ import com.nexachat.message.entity.Message;
 import com.nexachat.message.entity.MessageAttachment;
 import com.nexachat.message.repository.MessageAttachmentRepository;
 import com.nexachat.message.dto.AttachmentResponse;
+import com.nexachat.message.dto.AttachmentServingRow;
 import com.nexachat.user.entity.User;
 import com.nexachat.user.repository.UserRepository;
 import org.slf4j.Logger;
@@ -24,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -629,18 +631,57 @@ public class AttachmentService {
      * attachment row — avatars and other profile-public files — pass unchecked:
      * they have no membership concept.
      *
+     * <p>Implemented with one projection query that already joins the bound
+     * message, owner id and conversation id ({@link AttachmentServingRow}), so
+     * the authZ rule and the serving metadata cost one statement instead of an
+     * entity load plus a lazy {@code Message} initialization.</p>
+     *
      * @throws ApiException {@code NOT_MEMBER} when the key is an attachment the
      *                      requester may not read
      */
     @Transactional(readOnly = true)
-    public Optional<MessageAttachment> assertStorageKeyReadable(String storageKey, UUID requesterId) {
-        return attachmentRepository.findByStorageKey(storageKey).map(attachment -> {
-            if (!attachment.getStorageKey().equals(storageKey)) {
+    public Optional<AttachmentServingRow> assertStorageKeyReadable(String storageKey, UUID requesterId) {
+        return attachmentRepository.findServingRowByStorageKey(storageKey).map(row -> {
+            if (!row.storageKey().equals(storageKey)) {
                 throw ApiException.of(ApiErrorCode.ATTACHMENT_NOT_FOUND, "Attachment not found");
             }
-            assertReadable(attachment, requesterId);
-            return attachment;
+            assertReadable(row, requesterId);
+            return row;
         });
+    }
+
+    /**
+     * Same owner/member/group-avatar rule as {@link #assertReadable(MessageAttachment, UUID)},
+     * applied to the single-query serving projection.
+     */
+    private void assertReadable(AttachmentServingRow row, UUID requesterId) {
+        if (row.bound()) {
+            if (row.messageDeletedAt() != null) {
+                throw ApiException.of(ApiErrorCode.ATTACHMENT_NOT_FOUND, "Attachment not found");
+            }
+            // A disappearing message stops serving its bytes the moment it expires, not when the
+            // purge sweep gets to it.
+            if (row.messageExpiresAt() != null
+                    && !row.messageExpiresAt().isAfter(Instant.now())) {
+                throw ApiException.of(ApiErrorCode.ATTACHMENT_NOT_FOUND, "Attachment not found");
+            }
+            if (row.peerSuppressedFlag() && !row.ownerId().equals(requesterId)) {
+                throw ApiException.of(ApiErrorCode.ATTACHMENT_NOT_FOUND, "Attachment not found");
+            }
+        }
+        if (row.ownerId().equals(requesterId)) {
+            return;
+        }
+        if (row.bound()
+                && memberRepository.existsAdmittedAt(
+                        row.conversationId(), requesterId, row.messageCreatedAt())) {
+            return;
+        }
+        // Fallback for members who joined after a message attachment became the group avatar.
+        if (memberRepository.isGroupAvatarReferenceForMember(row.storageKey(), requesterId)) {
+            return;
+        }
+        throw ApiException.of(ApiErrorCode.NOT_MEMBER, "Not allowed to read this attachment");
     }
 
     /**

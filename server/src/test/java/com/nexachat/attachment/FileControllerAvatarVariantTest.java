@@ -3,8 +3,8 @@ package com.nexachat.attachment;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.message.entity.Message;
 import com.nexachat.message.entity.MessageAttachment;
+import com.nexachat.message.dto.AttachmentServingRow;
 import com.nexachat.message.repository.MessageAttachmentRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -67,8 +67,10 @@ public class FileControllerAvatarVariantTest {
         variantService = new AvatarVariantService();
         controller = new FileController(storageService, attachmentService, variantService);
         lenient().when(attachmentService.assertStorageKeyReadable(anyString(), any()))
-                .thenAnswer(invocation -> attachmentRepository.findByStorageKey((String) invocation.getArgument(0)));
-        lenient().when(attachmentRepository.findByStorageKey(anyString())).thenReturn(Optional.empty());
+                .thenAnswer(invocation ->
+                        attachmentRepository.findServingRowByStorageKey((String) invocation.getArgument(0)));
+        lenient().when(attachmentRepository.findServingRowByStorageKey(anyString()))
+                .thenReturn(Optional.empty());
     }
 
     private static MockHttpServletRequest mappedTo(String pathWithinMapping) {
@@ -102,12 +104,10 @@ public class FileControllerAvatarVariantTest {
         lenient().when(storageService.open(key)).thenAnswer(invocation -> AvatarVariantFixtures.handle(bytes));
     }
 
-    private static MessageAttachment attachment(UUID id, Instant createdAt, String mimeType) {
-        MessageAttachment metadata = mock(MessageAttachment.class);
-        lenient().when(metadata.getId()).thenReturn(id);
-        lenient().when(metadata.getCreatedAt()).thenReturn(createdAt);
-        lenient().when(metadata.getMimeType()).thenReturn(mimeType);
-        return metadata;
+    private static AttachmentServingRow servingRow(String storageKey, UUID id, Instant createdAt,
+                                                   String mimeType) {
+        return new AttachmentServingRow(id, UUID.randomUUID(), storageKey, createdAt, mimeType,
+                0L, null, null, null, null, false, null);
     }
 
     @Test
@@ -118,7 +118,7 @@ public class FileControllerAvatarVariantTest {
         ResponseEntity<?> response = controller.serve(
                 mappedToWidth("/api/v1/files/" + JPEG_KEY, "160"), new JwtPrincipal(userId));
 
-        verify(attachmentService).assertStorageKeyReadable(JPEG_KEY, userId);
+        verify(attachmentService, never()).assertStorageKeyReadable(anyString(), any());
         verify(storageService, times(1)).open(JPEG_KEY);
         assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(response.getHeaders().getContentType().toString()).isEqualTo("image/jpeg");
@@ -126,7 +126,7 @@ public class FileControllerAvatarVariantTest {
         assertThat(response.getHeaders().getETag())
                 .isNotEqualTo(MediaResponseHelper.strongEtagForStorageKey(JPEG_KEY));
         assertThat(response.getHeaders().getCacheControl())
-                .contains("max-age=86400").contains("private").contains("immutable");
+                .contains("max-age=604800").contains("private").contains("immutable");
         assertThat(response.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
         assertThat(response.getHeaders().getFirst("Content-Disposition")).isEqualTo("inline");
         byte[] body = drain(response).getContentAsByteArray();
@@ -180,13 +180,13 @@ public class FileControllerAvatarVariantTest {
                     .as("If-None-Match %s", headerValue).isEqualTo(variantEtag);
             assertThat(response.getHeaders().getCacheControl())
                     .as("If-None-Match %s", headerValue)
-                    .contains("max-age=86400").contains("private").contains("immutable");
+                    .contains("max-age=604800").contains("private").contains("immutable");
             assertThat(response.getBody()).as("If-None-Match %s", headerValue).isNull();
             assertThat(response.getHeaders().getContentLength())
                     .as("If-None-Match %s", headerValue).isLessThanOrEqualTo(0L);
         }
-        // Access check ran on every request even though storage was never opened.
-        verify(attachmentService, times(3)).assertStorageKeyReadable(JPEG_KEY, userId);
+        // Server-generated avatar keys query no authZ table even for revalidation.
+        verify(attachmentService, never()).assertStorageKeyReadable(anyString(), any());
         verify(storageService, never()).open(anyString());
         verify(storageService, never()).readPrefix(anyString(), org.mockito.ArgumentMatchers.anyInt());
     }
@@ -204,7 +204,7 @@ public class FileControllerAvatarVariantTest {
         assertThat(first.getStatusCode().value()).isEqualTo(304);
         assertThat(first.getHeaders().getETag()).isEqualTo(variantEtag);
         assertThat(first.getHeaders().getCacheControl())
-                .contains("max-age=86400").contains("private").contains("immutable");
+                .contains("max-age=604800").contains("private").contains("immutable");
         assertThat(first.getBody()).isNull();
         verify(storageService, times(1)).open(JPEG_KEY);
         assertThat(variantService.cachedEntryCount()).isEqualTo(1);
@@ -216,7 +216,7 @@ public class FileControllerAvatarVariantTest {
         assertThat(second.getStatusCode().value()).isEqualTo(304);
         assertThat(second.getHeaders().getETag()).isEqualTo(variantEtag);
         verify(storageService, times(1)).open(JPEG_KEY);
-        verify(attachmentService, times(2)).assertStorageKeyReadable(JPEG_KEY, userId);
+        verify(attachmentService, never()).assertStorageKeyReadable(anyString(), any());
     }
 
     @Test
@@ -235,7 +235,7 @@ public class FileControllerAvatarVariantTest {
             assertThat(response.getHeaders().getETag()).as("validator %s", validator)
                     .isEqualTo(fullEtag).isNotEqualTo(variantEtag);
             assertThat(response.getHeaders().getCacheControl())
-                    .contains("max-age=86400").contains("private").contains("immutable");
+                    .contains("max-age=604800").contains("private").contains("immutable");
             assertThat(response.getBody()).as("validator %s", validator).isNull();
         }
         // Each request performs one bounded render read, then the fallback
@@ -265,7 +265,7 @@ public class FileControllerAvatarVariantTest {
         byte[] secondBody = drain(second).getContentAsByteArray();
         assertThat(secondBody).containsExactly(firstBody);
         verify(storageService, times(1)).open(JPEG_KEY);
-        verify(attachmentService, times(2)).assertStorageKeyReadable(JPEG_KEY, userId);
+        verify(attachmentService, never()).assertStorageKeyReadable(anyString(), any());
         assertThat(variantService.cachedEntryCount()).isEqualTo(1);
     }
 
@@ -279,7 +279,7 @@ public class FileControllerAvatarVariantTest {
             assertThat(error.getCode()).as("width %s", invalid).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
             assertThat(error.getHttpStatus()).isEqualTo(400);
         }
-        verify(attachmentService, times(7)).assertStorageKeyReadable(JPEG_KEY, userId);
+        verify(attachmentService, never()).assertStorageKeyReadable(anyString(), any());
         verify(storageService, never()).open(anyString());
         verify(storageService, never()).readPrefix(anyString(), org.mockito.ArgumentMatchers.anyInt());
     }
@@ -321,7 +321,7 @@ public class FileControllerAvatarVariantTest {
             assertThat(response.getHeaders().getContentType().toString()).isEqualTo("image/jpeg");
             assertThat(response.getHeaders().getETag()).as("width %s", width).isEqualTo(fullEtag);
             assertThat(response.getHeaders().getCacheControl())
-                    .contains("max-age=86400").contains("private").contains("immutable");
+                    .contains("max-age=604800").contains("private").contains("immutable");
             assertThat(drain(response).getContentAsByteArray()).containsExactly(original);
         }
         verify(storageService, times(3)).open(JPEG_KEY);
@@ -371,9 +371,11 @@ public class FileControllerAvatarVariantTest {
     public void serveAvatarVariant_attachmentKeysKeepFullAttachmentResponseAndIgnoreWidth() throws Exception {
         UUID attachmentId = UUID.randomUUID();
         Instant createdAt = Instant.parse("2026-12-01T00:00:00Z");
-        MessageAttachment row = attachment(attachmentId, createdAt, "image/jpeg");
+        AttachmentServingRow row = servingRow(
+                "attachments/photo.jpg", attachmentId, createdAt, "image/jpeg");
         byte[] original = AvatarVariantFixtures.jpeg(640, 640);
-        lenient().when(attachmentRepository.findByStorageKey("attachments/photo.jpg")).thenReturn(Optional.of(row));
+        lenient().when(attachmentRepository.findServingRowByStorageKey("attachments/photo.jpg"))
+                .thenReturn(Optional.of(row));
         storeOpensWith("attachments/photo.jpg", original);
         String attachmentEtag = MediaResponseHelper.strongEtag(attachmentId, createdAt);
 
@@ -384,7 +386,7 @@ public class FileControllerAvatarVariantTest {
             assertThat(response.getHeaders().getETag()).isEqualTo(attachmentEtag);
             assertThat(response.getHeaders().getContentType().toString()).isEqualTo("image/jpeg");
             assertThat(response.getHeaders().getCacheControl())
-                    .contains("max-age=86400").contains("private").contains("immutable");
+                    .contains("max-age=604800").contains("private").contains("immutable");
             assertThat(drain(response).getContentAsByteArray()).containsExactly(original);
         }
         verify(storageService, times(2)).open("attachments/photo.jpg");
@@ -405,6 +407,7 @@ public class FileControllerAvatarVariantTest {
         assertThat(response.getHeaders().getCacheControl())
                 .contains("no-store").contains("private").doesNotContain("immutable");
         assertThat(drain(response).getContentAsByteArray()).containsExactly(original);
+        verify(attachmentService).assertStorageKeyReadable(legacyKey, userId);
         verify(storageService, times(1)).open(legacyKey);
         assertThat(variantService.cachedEntryCount()).isZero();
     }
@@ -422,7 +425,7 @@ public class FileControllerAvatarVariantTest {
         assertThat(response.getHeaders().getContentType().toString()).isEqualTo("image/webp");
         assertThat(response.getHeaders().getETag()).isEqualTo(MediaResponseHelper.strongEtagForStorageKey(WEBP_KEY));
         assertThat(response.getHeaders().getCacheControl())
-                .contains("max-age=86400").contains("private").contains("immutable");
+                .contains("max-age=604800").contains("private").contains("immutable");
         assertThat(drain(response).getContentAsByteArray()).containsExactly(original);
         verify(storageService, times(1)).open(WEBP_KEY);
         assertThat(variantService.cachedEntryCount()).isZero();
@@ -440,7 +443,7 @@ public class FileControllerAvatarVariantTest {
         assertThat(response.getHeaders().getContentType().toString()).isEqualTo("image/jpeg");
         assertThat(response.getHeaders().getETag()).isEqualTo(MediaResponseHelper.strongEtagForStorageKey(JPEG_KEY));
         assertThat(response.getHeaders().getCacheControl())
-                .contains("max-age=86400").contains("private").contains("immutable");
+                .contains("max-age=604800").contains("private").contains("immutable");
         assertThat(drain(response).getContentAsByteArray()).containsExactly(corrupt);
         // One bounded read to inspect/encode, then the existing full-size stream.
         verify(storageService, times(2)).open(JPEG_KEY);
@@ -492,39 +495,46 @@ public class FileControllerAvatarVariantTest {
     }
 
     @Test
-    public void serveAvatarVariant_attachmentRowOnAvatarPolicyKeyKeepsAttachmentBehavior() throws Exception {
+    public void serveAvatarVariant_serverGeneratedAvatarKeySkipsAttachmentLookupEntirely() throws Exception {
+        // Server-generated avatar keys can never have a message_attachments row
+        // (those live under attachments/), so the files path never queries that
+        // table for them — even a stale row cannot shadow the avatar variant.
         UUID attachmentId = UUID.randomUUID();
         Instant createdAt = Instant.parse("2026-12-01T00:00:00Z");
-        MessageAttachment row = attachment(attachmentId, createdAt, "image/jpeg");
         byte[] original = AvatarVariantFixtures.jpeg(640, 640);
-        lenient().when(attachmentRepository.findByStorageKey(JPEG_KEY)).thenReturn(Optional.of(row));
+        lenient().when(attachmentRepository.findServingRowByStorageKey(JPEG_KEY))
+                .thenReturn(Optional.of(servingRow(JPEG_KEY, attachmentId, createdAt, "image/jpeg")));
         storeOpensWith(JPEG_KEY, original);
-        String attachmentEtag = MediaResponseHelper.strongEtag(attachmentId, createdAt);
 
         ResponseEntity<?> response = controller.serve(
                 mappedToWidth("/api/v1/files/" + JPEG_KEY, "160"), new JwtPrincipal(userId));
 
         assertThat(response.getStatusCode().value()).isEqualTo(200);
-        assertThat(response.getHeaders().getETag()).isEqualTo(attachmentEtag);
-        assertThat(response.getHeaders().getETag()).isNotEqualTo("\"" + JPEG_KEY + "-w160-v1\"");
-        assertThat(drain(response).getContentAsByteArray()).containsExactly(original);
+        assertThat(response.getHeaders().getETag()).isEqualTo("\"" + JPEG_KEY + "-w160-v1\"");
+        assertThat(response.getHeaders().getCacheControl())
+                .contains("max-age=604800").contains("private").contains("immutable");
+        assertThat(drain(response).getContentAsByteArray()).isNotEmpty();
+        verify(attachmentService, never()).assertStorageKeyReadable(anyString(), any());
+        verify(attachmentRepository, never()).findServingRowByStorageKey(anyString());
+        verify(attachmentRepository, never()).findByStorageKey(anyString());
         verify(storageService, times(1)).open(JPEG_KEY);
-        assertThat(variantService.cachedEntryCount()).isZero();
     }
 
     @Test
     public void disappearingAttachmentWithWidthKeepsNoStoreNoEtagAndBypasses304() throws Exception {
         UUID attachmentId = UUID.randomUUID();
         Instant createdAt = Instant.parse("2026-12-01T00:00:00Z");
-        MessageAttachment row = attachment(attachmentId, createdAt, "image/jpeg");
-        Message bound = mock(Message.class);
-        lenient().when(bound.getExpiresAt()).thenReturn(createdAt.plusSeconds(3600));
-        lenient().when(row.getMessage()).thenReturn(bound);
+        AttachmentServingRow row = new AttachmentServingRow(
+                attachmentId, UUID.randomUUID(), "attachments/ephemeral.jpg", createdAt, "image/jpeg",
+                100L, UUID.randomUUID(), createdAt.minusSeconds(10), null,
+                createdAt.plusSeconds(3600), false, UUID.randomUUID());
         byte[] original = AvatarVariantFixtures.jpeg(640, 640);
-        lenient().when(attachmentRepository.findByStorageKey(JPEG_KEY)).thenReturn(Optional.of(row));
-        storeOpensWith(JPEG_KEY, original);
+        lenient().when(attachmentRepository.findServingRowByStorageKey("attachments/ephemeral.jpg"))
+                .thenReturn(Optional.of(row));
+        storeOpensWith("attachments/ephemeral.jpg", original);
 
-        MockHttpServletRequest request = mappedToWidth("/api/v1/files/" + JPEG_KEY, "160");
+        MockHttpServletRequest request = mappedToWidth(
+                "/api/v1/files/attachments/ephemeral.jpg", "160");
         request.addHeader("If-None-Match", "*");
         ResponseEntity<?> response = controller.serve(request, new JwtPrincipal(userId));
 
@@ -533,7 +543,7 @@ public class FileControllerAvatarVariantTest {
         assertThat(response.getHeaders().getCacheControl())
                 .contains("no-store").contains("private").doesNotContain("immutable");
         assertThat(drain(response).getContentAsByteArray()).containsExactly(original);
-        verify(storageService, times(1)).open(JPEG_KEY);
+        verify(storageService, times(1)).open("attachments/ephemeral.jpg");
         assertThat(variantService.cachedEntryCount()).isZero();
     }
 

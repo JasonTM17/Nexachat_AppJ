@@ -189,4 +189,102 @@ public class FeedImageVariantServiceTest {
             pool.shutdownNow();
         }
     }
+
+    @Test
+    public void concurrentDifferentKeysNeverExceedRenderPermitLimit() throws Exception {
+        FeedImageVariantService bounded = new FeedImageVariantService(1024 * 1024, 64, 2);
+        int requests = 8;
+        ExecutorService pool = Executors.newFixedThreadPool(requests);
+        CountDownLatch start = new CountDownLatch(1);
+        AtomicInteger active = new AtomicInteger();
+        AtomicInteger maxActive = new AtomicInteger();
+        try {
+            java.util.List<Future<Optional<byte[]>>> futures = new java.util.ArrayList<>();
+            for (int i = 0; i < requests; i++) {
+                UUID imageId = UUID.randomUUID();
+                futures.add(pool.submit(() -> {
+                    start.await(5, TimeUnit.SECONDS);
+                    return bounded.getOrRender(imageId, 640, () -> {
+                        int now = active.incrementAndGet();
+                        maxActive.accumulateAndGet(now, Math::max);
+                        try {
+                            Thread.sleep(40);
+                        } catch (InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                        } finally {
+                            active.decrementAndGet();
+                        }
+                        return Optional.of(new byte[] {1, 2, 3});
+                    });
+                }));
+            }
+            start.countDown();
+            for (Future<Optional<byte[]>> future : futures) {
+                assertThat(future.get(10, TimeUnit.SECONDS)).isPresent();
+            }
+            assertThat(maxActive.get()).isLessThanOrEqualTo(2);
+            assertThat(bounded.maxConcurrentRenders()).isEqualTo(2);
+            assertThat(bounded.cachedEntryCount()).isEqualTo(requests);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    public void cacheBudgetIsHeapAwareAndBoundedByCap() {
+        long mib = 1024L * 1024;
+        assertThat(FeedImageVariantService.CACHE_HEAP_PERCENT).isEqualTo(0.03);
+        assertThat(FeedImageVariantService.heapAwareCacheBudget(256 * mib, 64 * mib, 0.03))
+                .isEqualTo((long) (256 * mib * 0.03))
+                .isLessThan(64 * mib);
+        assertThat(FeedImageVariantService.heapAwareCacheBudget(448 * mib, 64 * mib, 0.03))
+                .isEqualTo((long) (448 * mib * 0.03));
+        // Large heaps stay capped at 64 MiB; a pathological zero heap still yields a positive bound.
+        assertThat(FeedImageVariantService.heapAwareCacheBudget(8L * 1024 * mib, 64 * mib, 0.03))
+                .isEqualTo(64 * mib);
+        assertThat(FeedImageVariantService.heapAwareCacheBudget(0L, 64 * mib, 0.03)).isPositive();
+        assertThat(new FeedImageVariantService().maxCacheBytes())
+                .isLessThanOrEqualTo(FeedImageVariantService.MAX_CACHE_BYTES_CAP)
+                .isLessThanOrEqualTo((long) (Runtime.getRuntime().maxMemory() * 0.03));
+        assertThat(catchThrowableOfType(IllegalArgumentException.class,
+                () -> new FeedImageVariantService(1024, 16, 0))).isNotNull();
+    }
+
+    @Test
+    public void interruptedWaiterFallsBackToEmptyAndRestoresInterruptFlag() throws Exception {
+        FeedImageVariantService bounded = new FeedImageVariantService(1024, 16, 1);
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<Optional<byte[]>> holder = pool.submit(() ->
+                    bounded.getOrRender(UUID.randomUUID(), 640, () -> {
+                        entered.countDown();
+                        try {
+                            release.await(5, TimeUnit.SECONDS);
+                        } catch (InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                        }
+                        return Optional.of(new byte[] {1});
+                    }));
+            assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+            java.util.concurrent.atomic.AtomicBoolean interrupted = new java.util.concurrent.atomic.AtomicBoolean();
+            java.util.concurrent.atomic.AtomicReference<Optional<byte[]>> result =
+                    new java.util.concurrent.atomic.AtomicReference<>();
+            Thread waiter = new Thread(() -> {
+                result.set(bounded.getOrRender(UUID.randomUUID(), 640, () -> Optional.of(new byte[] {2})));
+                interrupted.set(Thread.currentThread().isInterrupted());
+            });
+            waiter.start();
+            Thread.sleep(100);
+            waiter.interrupt();
+            waiter.join(5000);
+            assertThat(result.get()).isEmpty();
+            assertThat(interrupted.get()).isTrue();
+            release.countDown();
+            assertThat(holder.get(5, TimeUnit.SECONDS)).isPresent();
+        } finally {
+            pool.shutdownNow();
+        }
+    }
 }

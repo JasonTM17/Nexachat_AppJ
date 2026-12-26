@@ -1299,7 +1299,7 @@ public class FeedFlowIT extends FeatureItSupport {
                     assertThat(result.getResponse().getContentAsByteArray())
                             .isEqualTo(videoBytes());
                     assertThat(result.getResponse().getHeader("Cache-Control"))
-                            .contains("max-age=3600")
+                            .contains("max-age=604800")
                             .contains("private");
                     assertThat(result.getResponse().getHeader("X-Content-Type-Options"))
                             .isEqualTo("nosniff");
@@ -1703,7 +1703,7 @@ public class FeedFlowIT extends FeatureItSupport {
                                 .isEqualTo("bytes 0-63/" + all.length);
                         assertThat(result.getResponse().getContentLength()).isEqualTo(64);
                         assertThat(result.getResponse().getHeader("Cache-Control"))
-                                .contains("max-age=3600");
+                                .contains("max-age=604800");
                         assertThat(result.getResponse().getHeader("X-Content-Type-Options"))
                                 .isEqualTo("nosniff");
                         assertThat(result.getResponse().getContentAsByteArray())

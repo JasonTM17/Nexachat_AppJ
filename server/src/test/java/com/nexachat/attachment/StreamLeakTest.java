@@ -33,9 +33,10 @@ public class StreamLeakTest {
 
         // 1. FileController.serveRange invalid DB mimeType throws InvalidMediaTypeException -> must close handle.
         AtomicBoolean rangeClosed = new AtomicBoolean(false);
-        MessageAttachment badRangeMeta = mock(MessageAttachment.class);
-        when(badRangeMeta.getSizeBytes()).thenReturn(10L);
-        when(badRangeMeta.getMimeType()).thenReturn("not/a/valid/mime/type");
+        com.nexachat.message.dto.AttachmentServingRow badRangeMeta =
+                new com.nexachat.message.dto.AttachmentServingRow(
+                        UUID.randomUUID(), userId, "attachments/bad.mp4", java.time.Instant.parse("2026-12-01T00:00:00Z"),
+                        "not/a/valid/mime/type", 10L, null, null, null, null, false, null);
         when(attachmentService.assertStorageKeyReadable("attachments/bad.mp4", userId))
                 .thenReturn(Optional.of(badRangeMeta));
         when(storage.openRange("attachments/bad.mp4", 0L, 4L)).thenReturn(

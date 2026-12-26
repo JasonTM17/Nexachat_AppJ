@@ -453,7 +453,7 @@ the caption; the legacy `image` field stays `null` and the video appears only
 in the additive `video` field, which is omitted on non-video posts).
 `GET /videos/{id}` serves the bytes only under the same feed visibility rule
 as images, always as `video/mp4` with
-`Cache-Control: private, max-age=3600, immutable`, a strong `ETag`, `nosniff`,
+`Cache-Control: private, max-age=604800, immutable`, a strong `ETag`, `nosniff`,
 `Accept-Ranges: bytes`, and an exact Content-Length (supporting
 `Range: bytes=…` `206 Partial Content`, `416 Range Not Satisfiable` and
 `304 Not Modified` for a matching `If-None-Match` on a non-range read).

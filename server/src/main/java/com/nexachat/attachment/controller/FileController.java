@@ -6,7 +6,7 @@ import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.feed.support.FeedImageAccess;
 import com.nexachat.feed.service.FeedImageService;
-import com.nexachat.message.entity.MessageAttachment;
+import com.nexachat.message.dto.AttachmentServingRow;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.Resource;
@@ -46,7 +46,7 @@ import com.nexachat.attachment.support.SizedInputStreamResource;
  * <p><b>Caching:</b> whole-object attachment GETs are immutable — the stored
  * bytes never change after upload — so they carry a strong ETag derived from
  * the attachment identity ({@code id} + {@code created_at}) and
- * {@code Cache-Control: private, max-age=86400, immutable}. Server-generated
+ * {@code Cache-Control: private, max-age=604800, immutable}. Server-generated
  * avatar keys ({@code avatars/<uuid>.<ext>} per {@link AvatarUrlPolicy}) are
  * immutable too — a replacement upload stores a new UUID key and deletes the
  * old one — so they carry a strong ETag derived from the storage key and the
@@ -79,13 +79,21 @@ import com.nexachat.attachment.support.SizedInputStreamResource;
  * row (or rejected by {@link FeedImageAccess}) answer {@code FILE_NOT_FOUND}, and
  * every other prefix is unrecognized and fails closed too.</p>
  *
+ * <p>Prefixes are gated to their own namespace so no request queries a table
+ * that cannot hold its key: the {@code message_attachments} lookup runs only
+ * for {@code attachments/} keys and non-server-generated {@code avatars/} keys
+ * (a server-generated avatar key can never have an attachment row, and a
+ * {@code feed/} key has its own rule), while {@link FeedImageAccess} runs only
+ * for {@code feed/} keys. Hand-placed {@code avatars/} keys and unknown
+ * prefixes keep their previous fail-closed behaviour.</p>
+ *
  * <p><b>Avatar thumbnails:</b> {@code GET /api/v1/files/avatars/<uuid>.<ext>?w=96|160|320}
  * serves an on-demand resized JPEG for server-generated avatar keys after the
  * same authentication, key validation and authorization checks. The optional
  * {@code w} query parameter is allowlisted ({@link AvatarVariantService});
  * absent or blank keeps the full-size response, and any other value fails with
  * {@code VALIDATION_FAILED}. Variant responses carry a strong variant ETag and
- * the same {@code private, max-age=86400, immutable} cache policy: an explicit
+ * the same {@code private, max-age=604800, immutable} cache policy: an explicit
  * matching {@code If-None-Match} tag is answered {@code 304} before storage is
  * opened, while a wildcard {@code *} is only honored after the variant was
  * rendered or found in cache. WebP, corrupt, unsupported, narrow and legacy
@@ -115,6 +123,9 @@ public class FileController {
     private static final String FILES_PREFIX = "/api/v1/files/";
     private static final int SNIFF_PREFIX_LENGTH = 64 * 1024;
     private static final int SNIFF_SUFFIX_LENGTH = 64 * 1024;
+    /** Immutable media (attachments, server-generated avatars, variants) cache for 7 days. */
+    private static final CacheControl IMMUTABLE_MEDIA_CACHE =
+            CacheControl.maxAge(7, TimeUnit.DAYS).cachePrivate().immutable();
 
     private final StorageService storageService;
     private final AttachmentService attachmentService;
@@ -176,14 +187,23 @@ public class FileController {
             throw ApiException.of(ApiErrorCode.FILE_NOT_FOUND);
         }
         // Member-check fires only for keys bound to a message attachment row.
-        MessageAttachment attachment = attachmentService
-                .assertStorageKeyReadable(storageKey, principal.userId())
-                .orElse(null);
+        // Storage keys are minted per namespace, so only attachments/ (and
+        // hand-placed, non-policy avatars/ keys kept fail-closed) can map to a
+        // message_attachments row; server-generated avatar keys hit no table
+        // here at all, and feed/ keys are governed by FeedImageAccess below.
+        boolean serverGeneratedAvatarKey =
+                avatarsKey && AvatarUrlPolicy.isServerGeneratedAvatarStorageKey(storageKey);
+        AttachmentServingRow attachment = null;
+        if (!feedKey && !serverGeneratedAvatarKey) {
+            attachment = attachmentService
+                    .assertStorageKeyReadable(storageKey, principal.userId())
+                    .orElse(null);
+        }
         if (attachmentsKey && attachment == null) {
             throw ApiException.of(ApiErrorCode.FILE_NOT_FOUND);
         }
         // Feed images carry their own rule; other keys are unaffected.
-        if (feedImageAccess != null) {
+        if (feedKey && feedImageAccess != null) {
             feedImageAccess.assertStorageKeyReadable(storageKey, principal.userId());
         }
         if (feedKey && (feedImageService == null || !feedImageService.hasFeedImageRow(storageKey))) {
@@ -240,9 +260,7 @@ public class FileController {
                 .header("X-Content-Type-Options", "nosniff")
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
                 .eTag(etag)
-                .cacheControl(CacheControl.maxAge(1, TimeUnit.DAYS)
-                        .cachePrivate()
-                        .immutable())
+                .cacheControl(IMMUTABLE_MEDIA_CACHE)
                 .contentLength(bytes.length)
                 .body(new SizedInputStreamResource(new ByteArrayInputStream(bytes), bytes.length));
     }
@@ -294,8 +312,8 @@ public class FileController {
      * sniff prefix is ever read and the serving stream is handed to the
      * response unopened.
      */
-    private ResponseEntity<?> serveWhole(String storageKey, MessageAttachment attachment, String ifNoneMatch) {
-        boolean disappearing = AttachmentService.isDisappearing(attachment);
+    private ResponseEntity<?> serveWhole(String storageKey, AttachmentServingRow attachment, String ifNoneMatch) {
+        boolean disappearing = attachment != null && attachment.disappearing();
         String etag = serveEtag(storageKey, attachment, disappearing);
         if (etag != null && MediaResponseHelper.ifNoneMatchMatches(ifNoneMatch, etag)) {
             return notModified(etag);
@@ -311,9 +329,7 @@ public class FileController {
                     .header(HttpHeaders.ACCEPT_RANGES, ByteRanges.BYTES_UNIT);
             if (etag != null) {
                 builder.eTag(etag)
-                        .cacheControl(CacheControl.maxAge(1, TimeUnit.DAYS)
-                                .cachePrivate()
-                                .immutable());
+                        .cacheControl(IMMUTABLE_MEDIA_CACHE);
             } else {
                 builder.cacheControl(CacheControl.noStore().cachePrivate());
             }
@@ -330,9 +346,7 @@ public class FileController {
     private static ResponseEntity<Void> notModified(String etag) {
         return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
                 .eTag(etag)
-                .cacheControl(CacheControl.maxAge(1, TimeUnit.DAYS)
-                        .cachePrivate()
-                        .immutable())
+                .cacheControl(IMMUTABLE_MEDIA_CACHE)
                 .build();
     }
 
@@ -343,7 +357,7 @@ public class FileController {
      * server-generated avatar key. Disappearing attachments and keys outside
      * the avatar policy stay uncached without an ETag.
      */
-    private static String serveEtag(String storageKey, MessageAttachment attachment, boolean disappearing) {
+    private static String serveEtag(String storageKey, AttachmentServingRow attachment, boolean disappearing) {
         if (disappearing) {
             return null;
         }
@@ -361,8 +375,8 @@ public class FileController {
      * never change after upload, so {@code id} + {@code created_at} identify
      * the representation for its whole lifetime.
      */
-    private static String etagOf(MessageAttachment attachment) {
-        return MediaResponseHelper.strongEtag(attachment.getId(), attachment.getCreatedAt());
+    private static String etagOf(AttachmentServingRow attachment) {
+        return MediaResponseHelper.strongEtag(attachment.id(), attachment.createdAt());
     }
 
     private static boolean ifNoneMatchMatches(String ifNoneMatch, String etag) {
@@ -370,8 +384,8 @@ public class FileController {
     }
 
     /** Persisted media type, then key extension, then octet-stream. */
-    private static String storedContentType(MessageAttachment attachment, String storageKey) {
-        String stored = attachment == null ? null : attachment.getMimeType();
+    private static String storedContentType(AttachmentServingRow attachment, String storageKey) {
+        String stored = attachment == null ? null : attachment.mimeType();
         return MediaResponseHelper.resolveMimeType(stored, storageKey);
     }
 
@@ -381,15 +395,15 @@ public class FileController {
      * bounded leading sniff otherwise; wraps the returned {@link StorageService.StreamHandle}
      * in {@link MediaResponseHelper#respondSafely} so header formatting errors never leak streams.
      */
-    private ResponseEntity<?> serveRange(String storageKey, MessageAttachment attachment, String rangeHeader) {
+    private ResponseEntity<?> serveRange(String storageKey, AttachmentServingRow attachment, String rangeHeader) {
         long size;
         String contentType;
         if (attachment != null
-                && attachment.getSizeBytes() > 0
-                && attachment.getMimeType() != null
-                && !attachment.getMimeType().isBlank()) {
-            size = attachment.getSizeBytes();
-            contentType = attachment.getMimeType();
+                && attachment.sizeBytes() > 0
+                && attachment.mimeType() != null
+                && !attachment.mimeType().isBlank()) {
+            size = attachment.sizeBytes();
+            contentType = attachment.mimeType();
         } else {
             StorageService.PrefixRead prefix = storageService.readPrefix(storageKey, SNIFF_PREFIX_LENGTH);
             size = prefix.sizeBytes();

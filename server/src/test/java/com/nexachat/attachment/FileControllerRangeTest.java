@@ -2,6 +2,7 @@ package com.nexachat.attachment;
 
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.message.entity.MessageAttachment;
+import com.nexachat.message.dto.AttachmentServingRow;
 import com.nexachat.message.repository.MessageAttachmentRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.ResponseEntity;
@@ -36,8 +37,9 @@ public class FileControllerRangeTest {
         MessageAttachmentRepository repo = mock(MessageAttachmentRepository.class);
         FileController controller = new FileController(storage, attachmentService);
 
-        MessageAttachment meta = MessageAttachment.upload(
-                null, "attachments/clip.mp4", "clip.mp4", "video/mp4", 100L, null, null, null, null);
+        AttachmentServingRow meta = new AttachmentServingRow(
+                UUID.randomUUID(), userId, "attachments/clip.mp4", Instant.parse("2026-12-01T00:00:00Z"),
+                "video/mp4", 100L, null, null, null, null, false, null);
         when(attachmentService.assertStorageKeyReadable("attachments/clip.mp4", userId))
                 .thenReturn(Optional.of(meta));
         when(storage.openRange("attachments/clip.mp4", 10L, 10L))
@@ -96,8 +98,9 @@ public class FileControllerRangeTest {
         MessageAttachmentRepository repo = mock(MessageAttachmentRepository.class);
         FileController controller = new FileController(storage, attachmentService);
 
-        MessageAttachment meta = MessageAttachment.upload(
-                null, "attachments/clip.mp4", "clip.mp4", "video/mp4", 100L, null, null, null, null);
+        AttachmentServingRow meta = new AttachmentServingRow(
+                UUID.randomUUID(), userId, "attachments/clip.mp4", Instant.parse("2026-12-01T00:00:00Z"),
+                "video/mp4", 100L, null, null, null, null, false, null);
         when(attachmentService.assertStorageKeyReadable("attachments/clip.mp4", userId))
                 .thenReturn(Optional.of(meta));
         when(storage.openRange("attachments/clip.mp4", 10L, 10L))
@@ -165,8 +168,12 @@ public class FileControllerRangeTest {
         ReflectionTestUtils.setField(row, "createdAt", created);
         ReflectionTestUtils.setField(row, "message", disappearingMessage);
 
+        AttachmentServingRow servingRow = new AttachmentServingRow(
+                attId, userId, "attachments/ephemeral.png", created,
+                "image/png", 8L, UUID.randomUUID(), created.minusSeconds(10), null,
+                created.plusSeconds(3600), false, UUID.randomUUID());
         when(attachmentService.assertStorageKeyReadable("attachments/ephemeral.png", userId))
-                .thenReturn(Optional.of(row));
+                .thenReturn(Optional.of(servingRow));
         when(storage.open("attachments/ephemeral.png"))
                 .thenReturn(new StorageService.StreamHandle(new ByteArrayInputStream(new byte[8]), 8L));
 

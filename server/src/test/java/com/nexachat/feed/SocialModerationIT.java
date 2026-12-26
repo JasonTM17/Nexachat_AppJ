@@ -263,7 +263,7 @@ public class SocialModerationIT extends FeatureItSupport {
                 .andExpect(status().isOk())).path("items"))).containsExactlyInAnyOrder(clip, second);
         mockMvc.perform(get("/api/v1/feed/videos/" + asset).header(HttpHeaders.AUTHORIZATION, bearer(reader))
                 .header(HttpHeaders.RANGE, "bytes=0-3")).andExpect(status().isPartialContent())
-                .andExpect(header().string("Cache-Control", containsString("max-age=3600")));
+                .andExpect(header().string("Cache-Control", containsString("max-age=604800")));
     }
 
     private UUID note(Actor author, String audience) throws Exception {

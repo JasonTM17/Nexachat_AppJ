@@ -97,15 +97,9 @@ public class S3ResourceBudgetIT {
         // B-H1 fail-closed serving requires an attachment row for attachments/ keys;
         // admit every test key with empty metadata so the sniff/range paths stay intact.
         Mockito.when(attachmentService.assertStorageKeyReadable(Mockito.anyString(), Mockito.any()))
-                .thenAnswer(invocation -> {
-                    MessageAttachment attachment = Mockito.mock(MessageAttachment.class);
-                    Mockito.when(attachment.getStorageKey()).thenReturn(invocation.getArgument(0));
-                    Mockito.when(attachment.getId()).thenReturn(UUID.randomUUID());
-                    Mockito.when(attachment.getCreatedAt()).thenReturn(Instant.EPOCH);
-                    Mockito.when(attachment.getSizeBytes()).thenReturn(0L);
-                    Mockito.when(attachment.getMimeType()).thenReturn(null);
-                    return Optional.of(attachment);
-                });
+                .thenAnswer(invocation -> Optional.of(new com.nexachat.message.dto.AttachmentServingRow(
+                        UUID.randomUUID(), UUID.randomUUID(), invocation.getArgument(0),
+                        Instant.EPOCH, null, 0L, null, null, null, null, false, null)));
         controller = new FileController(storage, attachmentService);
     }
 
