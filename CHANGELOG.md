@@ -6,6 +6,14 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.127] - 2026-12-26
+
+- **Native Web Push (`V108`), 6-language moderation notices on Web/Desktop, Desktop SHA-256 update verifier, 3-shard CI & ops tooling**:
+  - **Web Push (RFC 8291 `aes128gcm` + RFC 8292 VAPID, `V108`)**: added pure Java 21 JDK implementation (`WebPushCrypto`, `WebPushEndpointValidator` with strict browser push host allowlist, `WebPushService`, `WebPushController`, `JdkHttpWebPushGateway`, `V108__web_push_subscriptions.sql`). Exposed optional `webPushPublicKey` on `GET /api/social/v1/config` (gracefully omitted when VAPID keys are unset) and dispatched Web Push notifications in `NotificationEventListener` strictly after `NotificationQuietPolicy` quiet-hours/mute filtering. Added `push` event handling in `site/social/sw.js` and automatic `PushManager` subscription sync in `site/social/preferences.js`.
+  - **6-Language Moderation Notices on Web & Desktop**: extended `AdminUserNoticeText` to `vi`, `en`, `ja`, `ko`, `zh`, and `es`, updated `UserNoticeController` to prefer `users.preferred_language`, added explicit Vercel proxy rewrites for `/api/social/v1/account/notices` and `/read` (plus `/web-push`), and added a localized **Account notices** button, unread badge, and modal dialog in Web Social / Desktop (`site/social/index.html`, `social-client.js`, `social-app.js`, `i18n/{ja,ko,zh,es}.js`).
+  - **Desktop SHA-256 Verified Update Checker (`desktop/updater.js`)**: added pure Node built-in update checker enforcing an HTTPS GitHub host allowlist, fail-closed `.sha256` pairing, streaming `.part` download with cleanup on checksum mismatch, 24h throttled silent startup check for packaged builds, and 6-language menu/tray/dialog copy (`desktop/menu-labels.js`, `desktop/main.js`, `desktop/preload.js`).
+  - **CI 3-Shard Parallelism & Ops Tooling**: split `.github/workflows/ci.yml` `server-test` into `server-unit` + 3 parallel `server-it` matrix shards + `server-test` aggregate gate. Added optional `OPS_ALERT_WEBHOOK_URL` webhook delivery (failure & recovery) to `.github/workflows/keep-warm.yml`. Added read-only `tools/ops/vm-health-audit.sh` (with `--self-test`). Updated `docs/architecture/api-contract.md`, `docs/architecture/architecture.md`, `docs/operations/production-runbook.md`, `docs/quality/known-limitations.md`, `README.md`, `README.vi.md`, and `CONTRIBUTING.md`.
+
 ## [1.2.126] - 2026-12-26
 
 - **Quiet hours, quick push mute, RFC 8058 1-click unsubscribe, 6-language localized emails & production DB/pool tuning (`V107`)**:

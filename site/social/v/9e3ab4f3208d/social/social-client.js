@@ -159,8 +159,15 @@ export async function fetchSocialConfig(fetchImpl = globalThis.fetch) {
   if (payload.mapsEnabled !== undefined && typeof payload.mapsEnabled !== 'boolean') {
     throw new SocialApiError(response.status, payload, 'Config maps flag was malformed');
   }
+  if (payload.webPushPublicKey !== undefined && payload.webPushPublicKey !== null
+      && typeof payload.webPushPublicKey !== 'string') {
+    throw new SocialApiError(response.status, payload, 'Config web push key was malformed');
+  }
   const googleWebClientId = typeof payload.googleWebClientId === 'string'
     ? payload.googleWebClientId.trim()
+    : '';
+  const webPushPublicKey = typeof payload.webPushPublicKey === 'string'
+    ? payload.webPushPublicKey.trim()
     : '';
   const result = {
     webEnabled: payload.webEnabled,
@@ -177,6 +184,9 @@ export async function fetchSocialConfig(fetchImpl = globalThis.fetch) {
   }
   if (payload.mapsEnabled === true) {
     result.mapsEnabled = true;
+  }
+  if (webPushPublicKey) {
+    result.webPushPublicKey = webPushPublicKey;
   }
   return result;
 }
@@ -443,6 +453,38 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     } catch {
       // Best-effort sync for localized emails; UI language switching must never fail.
     }
+  }
+
+  async function subscribeWebPush({ endpoint, p256dh, auth } = {}) {
+    if (typeof endpoint !== 'string' || !endpoint.trim()
+        || typeof p256dh !== 'string' || !p256dh.trim()
+        || typeof auth !== 'string' || !auth.trim()) {
+      throw new TypeError('Invalid web push subscription');
+    }
+    return request('/account/web-push', {
+      method: 'POST',
+      body: { endpoint: endpoint.trim(), p256dh: p256dh.trim(), auth: auth.trim() },
+    });
+  }
+
+  async function unsubscribeWebPush(endpoint) {
+    if (typeof endpoint !== 'string' || !endpoint.trim()) {
+      throw new TypeError('Missing web push endpoint');
+    }
+    const qs = new URLSearchParams({ endpoint: endpoint.trim() }).toString();
+    return request(`/account/web-push?${qs}`, { method: 'DELETE' });
+  }
+
+  async function getAccountNotices({ lang, signal } = {}) {
+    const qs = typeof lang === 'string' && lang.trim()
+      ? `?${new URLSearchParams({ lang: lang.trim() }).toString()}`
+      : '';
+    return request(`/account/notices${qs}`, { method: 'GET', signal });
+  }
+
+  async function markAccountNoticeRead(noticeId) {
+    const safeId = safeSegment(noticeId, 'noticeId');
+    return request(`/account/notices/${safeId}/read`, { method: 'POST' });
   }
 
   async function getChatAiExclusion(conversationId, { signal } = {}) {
@@ -1252,6 +1294,10 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     getAiPrivacy,
     getCommunicationSettings,
     syncPreferredLanguage,
+    subscribeWebPush,
+    unsubscribeWebPush,
+    getAccountNotices,
+    markAccountNoticeRead,
     getChatAiExclusion,
     updateMyProfile,
     listActivity,

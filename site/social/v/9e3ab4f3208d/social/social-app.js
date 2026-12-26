@@ -218,6 +218,13 @@ const TEXT = {
     themeToLight: 'Chuyển sang giao diện sáng',
     basicSettings: 'Cài đặt',
     basicSettingsTitle: 'Cài đặt',
+    noticesTitle: 'Thông báo tài khoản',
+    noticesClose: 'Đóng',
+    noticesLoading: 'Đang tải thông báo…',
+    noticesEmpty: 'Chưa có thông báo kiểm duyệt hoặc tài khoản nào.',
+    noticesError: 'Không tải được thông báo tài khoản.',
+    noticesMarkRead: 'Đánh dấu đã đọc',
+    noticesUnreadBadge: 'Chưa đọc',
     settingsLanguage: 'Ngôn ngữ',
     settingsTheme: 'Giao diện',
     appColor: 'Màu chủ đạo',
@@ -501,6 +508,13 @@ const TEXT = {
     themeToLight: 'Switch to light theme',
     basicSettings: 'Settings',
     basicSettingsTitle: 'Settings',
+    noticesTitle: 'Account notices',
+    noticesClose: 'Close',
+    noticesLoading: 'Loading notices…',
+    noticesEmpty: 'No moderation or account notices yet.',
+    noticesError: 'Could not load account notices.',
+    noticesMarkRead: 'Mark as read',
+    noticesUnreadBadge: 'Unread',
     settingsLanguage: 'Language',
     settingsTheme: 'Appearance',
     appColor: 'App color',
@@ -617,6 +631,7 @@ let socialAccount = null;
 let socialBots = null;
 let appearance = null;
 let preferences = null;
+let noticesUi = null;
 let socialChat = null;
 let home = null;
 let els = {};
@@ -706,16 +721,16 @@ let chatViewRequest = null;
 // both the static core order and the lazily injected order match.
 const LAZY_STYLES = {
   shorts: [
-    ['/social/v/b9840dd5035f/social/styles/shorts.css', '/social/v/b9840dd5035f/social/styles/feed.css'],
+    ['/social/v/9e3ab4f3208d/social/styles/shorts.css', '/social/v/9e3ab4f3208d/social/styles/feed.css'],
   ],
   chat: [
-    ['/social/v/b9840dd5035f/social/styles/thread.css', '/social/v/b9840dd5035f/social/styles/compact.css'],
-    ['/social/v/b9840dd5035f/social/styles/emoji-picker.css', '/social/v/b9840dd5035f/social/styles/media.css'],
-    ['/social/v/b9840dd5035f/social/styles/emoji-shortcuts.css', '/social/v/b9840dd5035f/social/styles/media.css'],
-    ['/social/v/b9840dd5035f/social/styles/groups.css', '/social/v/b9840dd5035f/social/home.css'],
-    ['/social/v/b9840dd5035f/social/group-info.css', '/social/v/b9840dd5035f/assets/app-color.css'],
-    ['/social/v/b9840dd5035f/social/group-call.css', '/social/v/b9840dd5035f/assets/app-color.css'],
-    ['/social/v/b9840dd5035f/social/chat-settings.css', null],
+    ['/social/v/9e3ab4f3208d/social/styles/thread.css', '/social/v/9e3ab4f3208d/social/styles/compact.css'],
+    ['/social/v/9e3ab4f3208d/social/styles/emoji-picker.css', '/social/v/9e3ab4f3208d/social/styles/media.css'],
+    ['/social/v/9e3ab4f3208d/social/styles/emoji-shortcuts.css', '/social/v/9e3ab4f3208d/social/styles/media.css'],
+    ['/social/v/9e3ab4f3208d/social/styles/groups.css', '/social/v/9e3ab4f3208d/social/home.css'],
+    ['/social/v/9e3ab4f3208d/social/group-info.css', '/social/v/9e3ab4f3208d/assets/app-color.css'],
+    ['/social/v/9e3ab4f3208d/social/group-call.css', '/social/v/9e3ab4f3208d/assets/app-color.css'],
+    ['/social/v/9e3ab4f3208d/social/chat-settings.css', null],
   ],
 };
 let stylePromises = Object.create(null);
@@ -1399,7 +1414,7 @@ function updateWelcomePreviewImage() {
   }
   const localePart = lang === 'en' ? 'en' : 'vi';
   const themePart = isDarkActive() ? 'dark' : 'light';
-  const base = `/social/v/b9840dd5035f/assets/social-preview-${localePart}-${themePart}`;
+  const base = `/social/v/9e3ab4f3208d/assets/social-preview-${localePart}-${themePart}`;
   const nextSrc = `${base}.webp`;
   const nextSrcset = `${base}-640.webp 640w, ${base}-960.webp 960w, ${nextSrc} 1600w`;
   if (els.welcomeSocialPreview.getAttribute('src') !== nextSrc) {
@@ -1817,6 +1832,7 @@ function setSignedIn(user, options = {}) {
   applySurfaceState();
   appearance?.setViewer(user?.id ?? user?.userId);
   preferences?.setSignedIn(true);
+  noticesUi?.setSignedIn(true);
   socialAccount?.setSignedIn(user, options);
   socialBots?.setSignedIn(user);
   // Signing in always starts on the Feed; drop a previous session's open Chat
@@ -1865,6 +1881,7 @@ function clearSocialState() {
   activeWorkspaceView = 'feed';
   pendingHashChat = null;
   preferences?.setSignedIn(false);
+  noticesUi?.setSignedIn(false);
   appearance?.setViewer(null);
   socialAccount?.clear();
   socialBots?.clear();
@@ -3938,7 +3955,122 @@ export function initSocialApp(overrides = {}) {
     onFeatureDisabled: (error, statusEl) => handleError(error, 'signinFailed', statusEl),
     getLoginStatusEl: () => els.loginStatus,
   });
-  preferences = initPreferences({ $, client, expireSession, win: env.window });
+  preferences = initPreferences({
+    $,
+    client,
+    expireSession,
+    win: env.window,
+    getWebPushPublicKey: () => featureConfig?.webPushPublicKey || null,
+  });
+  const noticesBtn = env.document.getElementById('notices-open');
+  const noticesBadge = env.document.getElementById('notices-badge');
+  const noticesDialog = env.document.getElementById('notices-dialog');
+  const noticesClose = env.document.getElementById('notices-close');
+  const noticesStatus = env.document.getElementById('notices-status');
+  const noticesList = env.document.getElementById('notices-list');
+  const noticesTitleEl = env.document.getElementById('notices-title');
+
+  function updateNoticesBadge(items) {
+    if (!noticesBadge) return;
+    const unread = Array.isArray(items) ? items.filter((item) => item && !item.readAt).length : 0;
+    noticesBadge.textContent = unread > 99 ? '99+' : String(unread);
+    noticesBadge.hidden = unread === 0;
+  }
+
+  function renderAccountNotices(items) {
+    if (!noticesList) return;
+    noticesList.textContent = '';
+    if (!Array.isArray(items) || items.length === 0) {
+      if (noticesStatus) {
+        noticesStatus.textContent = t('noticesEmpty');
+        noticesStatus.hidden = false;
+      }
+      return;
+    }
+    if (noticesStatus) noticesStatus.hidden = true;
+    for (const item of items) {
+      const card = env.document.createElement('article');
+      card.className = item?.readAt ? 'activity-item' : 'activity-item is-unread';
+      const body = env.document.createElement('p');
+      body.textContent = String(item?.body || '');
+      const meta = env.document.createElement('div');
+      meta.className = 'activity-meta';
+      const when = item?.createdAt ? new Date(item.createdAt).toLocaleString() : '';
+      const timeEl = env.document.createElement('small');
+      timeEl.textContent = when;
+      meta.appendChild(timeEl);
+      if (!item?.readAt) {
+        const badge = env.document.createElement('span');
+        badge.className = 'status-badge';
+        badge.textContent = t('noticesUnreadBadge');
+        meta.appendChild(badge);
+        const btn = env.document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'button button-secondary';
+        btn.textContent = t('noticesMarkRead');
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          try {
+            await client.markAccountNoticeRead(item.id);
+            item.readAt = new Date().toISOString();
+            updateNoticesBadge(items);
+            renderAccountNotices(items);
+          } catch (error) {
+            btn.disabled = false;
+            if (error instanceof SocialSessionError) expireSession();
+          }
+        });
+        meta.appendChild(btn);
+      }
+      card.appendChild(body);
+      card.appendChild(meta);
+      noticesList.appendChild(card);
+    }
+  }
+
+  async function refreshAccountNotices({ silent = false } = {}) {
+    if (!account || typeof client?.getAccountNotices !== 'function') return;
+    if (!silent && noticesStatus) {
+      noticesStatus.textContent = t('noticesLoading');
+      noticesStatus.hidden = false;
+    }
+    try {
+      const items = await client.getAccountNotices({ lang });
+      updateNoticesBadge(items);
+      if (!silent) renderAccountNotices(items);
+    } catch (error) {
+      if (error instanceof SocialSessionError) {
+        expireSession();
+        return;
+      }
+      if (!silent && noticesStatus) {
+        noticesStatus.textContent = t('noticesError');
+        noticesStatus.hidden = false;
+      }
+    }
+  }
+
+  noticesUi = {
+    setSignedIn(active) {
+      if (noticesBtn) noticesBtn.hidden = !active;
+      if (!active) {
+        if (noticesBadge) noticesBadge.hidden = true;
+        if (noticesDialog?.open) noticesDialog.close();
+        return;
+      }
+      void refreshAccountNotices({ silent: true });
+    },
+  };
+  noticesBtn?.addEventListener('click', () => {
+    if (!account || !noticesDialog?.showModal) return;
+    if (els.settingsDisclosure) els.settingsDisclosure.open = false;
+    noticesDialog.showModal();
+    noticesTitleEl?.focus?.();
+    void refreshAccountNotices({ silent: false });
+  });
+  noticesClose?.addEventListener('click', () => {
+    noticesDialog?.close?.();
+  });
   try {
     const serviceWorker = env.navigator?.serviceWorker;
     if (serviceWorker && typeof serviceWorker.register === 'function') {
