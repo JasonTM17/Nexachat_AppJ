@@ -527,7 +527,7 @@ test('profile photo viewer markup and styles expose accessible triggers and a fu
   assert.match(avatarTrigger.getAttribute('aria-label'), /ảnh đại diện/);
 
   // The author dialog and its photo viewer load lazily with the author chunk.
-  assert.doesNotMatch(HTML, /<link rel="modulepreload" href="\/social\/feed\/profile-photo-viewer\.js">/);
+  assert.doesNotMatch(HTML, /<link rel="modulepreload" href="(?:\/social\/v\/[0-9a-f]+)?\/social\/feed\/profile-photo-viewer\.js">/);
   const authorDialog = readFileSync(new URL('../../site/social/feed/author-dialog.js', import.meta.url), 'utf8');
   assert.match(authorDialog, /from '\.\/profile-photo-viewer\.js'/);
   assert.match(APP_JS, /import\('\.\/feed\/author-dialog\.js'\)/);

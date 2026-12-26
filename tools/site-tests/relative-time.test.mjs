@@ -128,5 +128,5 @@ test('social surfaces wire the shared relative-time helper without short 2-digit
   assert.doesNotMatch(activity, /function formatRelativeActivityTime/);
 
   const html = read('index.html');
-  assert.match(html, /<link rel="modulepreload" href="\/social\/relative-time\.js">/);
+  assert.match(html, /<link rel="modulepreload" href="(?:\/social\/v\/[0-9a-f]+)?\/social\/relative-time\.js">/);
 });

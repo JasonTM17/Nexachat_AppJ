@@ -37,7 +37,7 @@ test('auth hero keeps one accessible heading and a crisp framed preview instead 
   assert.doesNotMatch(social, /class="hero-copy"/);
   assert.match(
     social,
-    /<img class="welcome-preview-web" id="welcome-social-preview" src="\/assets\/social-preview-vi-light\.webp" srcset="\/assets\/social-preview-vi-light-640\.webp 640w, \/assets\/social-preview-vi-light-960\.webp 960w, \/assets\/social-preview-vi-light\.webp 1600w" sizes="\(max-width: 720px\) 90vw, \(max-width: 1080px\) 55vw, 768px" width="1600" height="1080" fetchpriority="high" decoding="async" alt="Bảng tin NexaChat Social/,
+    /<img class="welcome-preview-web" id="welcome-social-preview" src="(?:\/social\/v\/[0-9a-f]+)?\/assets\/social-preview-vi-light\.webp" srcset="(?:\/social\/v\/[0-9a-f]+)?\/assets\/social-preview-vi-light-640\.webp 640w, (?:\/social\/v\/[0-9a-f]+)?\/assets\/social-preview-vi-light-960\.webp 960w, (?:\/social\/v\/[0-9a-f]+)?\/assets\/social-preview-vi-light\.webp 1600w" sizes="\(max-width: 720px\) 90vw, \(max-width: 1080px\) 55vw, 768px" width="1600" height="1080" fetchpriority="high" decoding="async" alt="Bảng tin NexaChat Social/,
   );
   const frame = social.slice(social.indexOf('<div class="welcome-preview-frame">'), social.indexOf('</section>', social.indexOf('<div class="welcome-preview-frame">')));
   assert.ok(!/class="welcome-preview-frame"[^>]*aria-hidden/.test(frame), 'the preview frame must expose its localized image alt');
@@ -86,7 +86,7 @@ test('home highlights both products in each language and Social applies small co
 
 test('Social keeps the shared self-hosted families on the welcome screen and when signed in', () => {
   const social = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
-  assert.match(social, /href="\/assets\/fonts\/nexa-fonts\.css"/);
+  assert.match(social, /href="(?:\/social\/v\/[0-9a-f]+)?\/assets\/fonts\/nexa-fonts\.css"/);
   assert.match(SOCIAL_CSS, /--social-welcome-font:\s*var\(--nexa-font-text\);/);
   assert.match(SOCIAL_CSS, /body\s*\{[^}]*font-family:\s*var\(--nexa-font-text\);/);
   assert.match(SOCIAL_CSS, /h1, h2, h3\s*\{[^}]*font-family:\s*var\(--nexa-font-heading\);/);

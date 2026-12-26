@@ -207,7 +207,7 @@ test('public pages and install manifest share the first-paint plum before restor
   for (const name of ['index', 'social/index', '404', 'download', 'join/index', 'privacy', 'terms', 'delete-account']) {
     const html = read('site/' + name + '.html');
     assert.ok(html.includes(`<meta name="theme-color" content="${manifest.theme_color}">`), name);
-    assert.match(html, /<script src="\/assets\/app-color\.js"><\/script>[\s\S]*href="\/assets\/app-color\.css"/);
+    assert.match(html, /<script src="(?:\/social\/v\/[0-9a-f]+)?\/assets\/app-color\.js"><\/script>[\s\S]*href="(?:\/social\/v\/[0-9a-f]+)?\/assets\/app-color\.css"/);
   }
 });
 

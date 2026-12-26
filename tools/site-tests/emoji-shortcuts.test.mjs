@@ -302,12 +302,12 @@ test('shortcut suggestion bar is wired in the social shell with accessible, touc
   const appSource = readFileSync(new URL('../../site/social/social-app.js', import.meta.url), 'utf8');
   // Chat (and its emoji shortcuts) is a lazy feature bundle, so it must not
   // block the signed-out shell with a modulepreload.
-  assert.doesNotMatch(html, /<link rel="modulepreload" href="\/social\/chat\/domain\/emoji-shortcuts\.js">/);
+  assert.doesNotMatch(html, /<link rel="modulepreload" href="(?:\/social\/v\/[0-9a-f]+)?\/social\/chat\/domain\/emoji-shortcuts\.js">/);
   assert.match(chat, /from '\.\/chat\/compose\/editor\.js'/);
   assert.match(editor, /from '\.\.\/domain\/emoji-shortcuts\.js'/);
   // Feature stylesheets are injected at their original cascade anchors instead
   // of blocking the signed-out shell.
-  assert.doesNotMatch(html, /<link rel="stylesheet" href="\/social\/styles\/emoji-shortcuts\.css">/);
+  assert.doesNotMatch(html, /<link rel="stylesheet" href="(?:\/social\/v\/[0-9a-f]+)?\/social\/styles\/emoji-shortcuts\.css">/);
   assert.match(appSource, /\['\/social\/styles\/emoji-picker\.css', '\/social\/styles\/media\.css'\]/);
   assert.match(appSource, /\['\/social\/styles\/emoji-shortcuts\.css', '\/social\/styles\/media\.css'\]/);
   const pickerIndex = appSource.indexOf('/social/styles/emoji-picker.css');

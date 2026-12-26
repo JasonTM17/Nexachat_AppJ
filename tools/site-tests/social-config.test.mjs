@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fetchSocialConfig, SocialApiError } from '../../site/social/social-client.js';
+import { logicalAssetPath, logicalModulePreloads } from './social-assets.mjs';
 
 function jsonResponse(status, payload) {
   return new Response(JSON.stringify(payload), {
@@ -225,11 +226,15 @@ test('the social page discovers every eager module before running the entry scri
   const directory = new URL('../../site/social/', import.meta.url);
   const html = readFileSync(new URL('index.html', directory), 'utf8');
   const head = html.slice(0, html.indexOf('</head>'));
-  const entry = head.match(/<script type="module" src="\/social\/([^"/]+\.js)"><\/script>/);
+  const entry = head.match(/<script type="module" src="([^"]+)"><\/script>/);
   assert.ok(entry, 'Social must have a module script in the document head');
+  const entryLogical = logicalAssetPath(entry[1]);
+  assert.ok(entryLogical.startsWith('/social/'), 'the entry must be a Social module');
+  const entryModule = entryLogical.slice('/social/'.length);
+  assert.match(entryModule, /^[^"/]+\.js$/, 'social-app.js remains the module entry');
 
   const imports = new Set();
-  const pending = [entry[1]];
+  const pending = [entryModule];
   while (pending.length > 0) {
     const importer = new URL(pending.pop(), directory);
     const source = readFileSync(importer, 'utf8');
@@ -237,7 +242,7 @@ test('the social page discovers every eager module before running the entry scri
       const resolved = new URL(relative, importer);
       assert.ok(resolved.href.startsWith(directory.href), relative);
       const module = resolved.href.slice(directory.href.length);
-      if (module !== entry[1] && !imports.has(module)) {
+      if (module !== entryModule && !imports.has(module)) {
         imports.add(module);
         pending.push(module);
       }
@@ -245,8 +250,7 @@ test('the social page discovers every eager module before running the entry scri
   }
 
   const beforeEntry = head.slice(0, entry.index);
-  const preload = [...beforeEntry.matchAll(/<link rel="modulepreload" href="\/social\/([^"]+\.js)">/g)]
-    .map(([, module]) => module);
+  const preload = logicalModulePreloads(beforeEntry);
   assert.ok(imports.size > 0, 'The module entry must have static imports');
   assert.deepEqual(preload.sort(), [...imports].sort());
 });

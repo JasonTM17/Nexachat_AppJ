@@ -5,7 +5,13 @@ import { readFileSync } from 'node:fs';
 import { avatarPaletteIndex, initSocialApp, whenSocialAppIdle } from '../../site/social/social-app.js';
 import { formatAbsoluteTime } from '../../site/social/relative-time.js';
 
-const HTML = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
+const RAW_HTML = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
+// The DOM harness imports the unversioned source modules, which emit
+// unversioned /assets/ and /social/ URLs. Strip the content-hash prefix from
+// the shell fixture so DOM-driven expectations share that URL shape; the
+// versioned shell contract is pinned by web-shell-cls-cache.test.mjs and
+// social-asset-versioning.test.mjs.
+const HTML = RAW_HTML.replace(/\/social\/v\/[0-9a-f]+\//g, '/');
 const CSS = socialStyles();
 
 function openReactions(card) {

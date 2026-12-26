@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LAZY_FEATURE_STYLES, socialStyles } from './social-styles.mjs';
+import { logicalAssetPath, logicalModulePreloads, moduleEntry, socialHead } from './social-assets.mjs';
 
 const SITE = new URL('../../site/', import.meta.url);
 const read = (rel) => readFileSync(new URL(rel, SITE), 'utf8');
@@ -46,17 +47,30 @@ function staticClosure(entry) {
 }
 
 test('signed-out /social/ links only core CSS and preloads the eager module closure (target <=25 files)', () => {
-  const head = HTML.slice(0, HTML.indexOf('</head>'));
-  const styles = [...head.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map(([, href]) => href);
-  assert.deepEqual(styles, CORE_STYLES, 'only core stylesheets render-block the auth shell');
+  const head = socialHead(HTML);
+  // index.html points at the content-hashed /social/v/<hash>/ tree; logical
+  // paths strip that prefix so the cascade/preload graph is asserted invariant.
+  const versionPrefix = /^\/social\/v\/[0-9a-f]+\//.exec(
+    /<script type="module" src="([^"]+)"><\/script>/.exec(head)?.[1] ?? '',
+  )?.[0] ?? '';
+  assert.ok(versionPrefix, 'the Social shell must load its assets from the versioned tree');
+  const styles = [...head.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)]
+    .map(([, href]) => logicalAssetPath(href));
+  assert.deepEqual(styles, CORE_STYLES, 'only core stylesheets render-block the auth shell and every stylesheet is versioned');
+  assert.ok([...head.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)]
+    .every(([, href]) => href.startsWith(versionPrefix)), 'all core stylesheets must use the same versioned prefix');
   for (const lazy of LAZY_STYLES) {
-    assert.ok(!head.includes(`href="${lazy}"`), `${lazy} must not block the signed-out shell`);
+    assert.ok(!styles.includes(lazy), `${lazy} must not block the signed-out shell`);
+    assert.ok(!head.includes(`href="${lazy}"`), `${lazy} must not appear as an unversioned link`);
   }
 
-  const entry = head.match(/<script type="module" src="\/social\/([^"/]+\.js)"><\/script>/);
-  assert.ok(entry, 'social-app.js remains the module entry');
-  const eager = staticClosure(entry[1]);
-  const preloads = [...head.matchAll(/<link rel="modulepreload" href="\/social\/([^"]+\.js)">/g)].map(([, path]) => path);
+  const entryHref = moduleEntry(head);
+  assert.ok(entryHref, 'social-app.js remains the module entry');
+  assert.equal(logicalAssetPath(entryHref), '/social/social-app.js');
+  const eager = staticClosure('social-app.js');
+  const preloads = logicalModulePreloads(head);
+  assert.ok([...head.matchAll(/<link rel="modulepreload" href="([^"]+)">/g)]
+    .every(([, href]) => href.startsWith(versionPrefix)), 'all modulepreloads must use the same versioned prefix');
   assert.equal(preloads.length, eager.size, 'modulepreloads match the static import closure exactly');
   assert.deepEqual([...preloads].sort(), [...eager].sort());
   assert.ok(eager.size <= 25, `signed-out eager JS stays within 25 modules (got ${eager.size})`);
@@ -160,8 +174,8 @@ test('idle prefetch is wired through the pure network-aware policy with settle, 
   assert.match(APP, /function bindIntentPrefetch\(\) \{/);
   assert.match(APP, /function unbindIntentPrefetch\(\) \{/);
   assert.match(APP, /const features = idlePrefetchPolicy\?\.features \|\| PREFETCH_FEATURES;/);
-  const head = HTML.slice(0, HTML.indexOf('</head>'));
-  assert.ok(head.includes('<link rel="modulepreload" href="/social/prefetch-policy.js">'),
+  const head = socialHead(HTML);
+  assert.ok(logicalModulePreloads(head).includes('prefetch-policy.js'),
     'prefetch-policy.js is modulepreloaded with the eager closure');
   assert.ok(!LAZY_ENTRIES.includes('prefetch-policy.js'));
 });
