@@ -11,7 +11,6 @@ import com.nexachat.feature.profile.viewmodel.RecoveryEmailManageViewModel;
 import android.Manifest;
 import android.content.Intent;
 import android.content.res.ColorStateList;
-import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -980,6 +979,8 @@ public final class ProfileFragment extends Fragment {
             ChatColor color = colors[i];
             View swatch = cell instanceof ViewGroup ? ((ViewGroup) cell).getChildAt(0) : null;
             if (swatch != null) {
+                // Same day/pastel-night swatch palette as App color: bubbles keep the true
+                // ChatColor fill, while every picker circle stays >= 3:1 on the card.
                 swatch.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(
                         requireContext(), AppPalette.swatchColorRes(color))));
             }

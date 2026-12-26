@@ -63,18 +63,23 @@ public final class FinalPolishLayoutContractTest {
     @Test
     public void skeletonRowsUseVisibleSurfaceContainerHighBlocks() throws Exception {
         Document row = parse("layout/include_shimmer_row.xml");
-        int blocks = 0;
+        int bars = 0;
+        int avatars = 0;
         NodeList views = row.getElementsByTagName("View");
         for (int i = 0; i < views.getLength(); i++) {
             Element view = (Element) views.item(i);
-            String expectedBg = i == 0
-                    ? "@drawable/bg_skeleton_avatar"
-                    : "@drawable/bg_skeleton_block";
-            assertEquals("skeleton block must use the contrasting skeleton drawable",
-                    expectedBg, android(view, "background"));
-            blocks++;
+            String background = android(view, "background");
+            if ("@drawable/bg_skeleton_avatar".equals(background)) {
+                avatars++;
+            } else {
+                assertEquals("skeleton text bar must use the contrasting skeleton drawable",
+                        "@drawable/bg_skeleton_block", background);
+                bars++;
+            }
         }
-        assertEquals("avatar slot plus two text bars", 3, blocks);
+        assertEquals("avatar slot plus two text bars", 3, bars + avatars);
+        assertEquals("one circular avatar placeholder", 1, avatars);
+        assertEquals("two text bars", 2, bars);
         Document avatar = parse("drawable/bg_skeleton_avatar.xml");
         assertEquals("oval", android(avatar.getDocumentElement(), "shape"));
         Element avatarSolid = (Element) avatar.getElementsByTagName("solid").item(0);
@@ -122,6 +127,50 @@ public final class FinalPolishLayoutContractTest {
     }
 
     @Test
+    public void skeletonAvatarPlaceholderIsCircularAndMatchesLoadedAvatarSize() throws Exception {
+        Document row = parse("layout/include_shimmer_row.xml");
+        Element avatar = null;
+        NodeList views = row.getElementsByTagName("View");
+        for (int i = 0; i < views.getLength(); i++) {
+            Element view = (Element) views.item(i);
+            if ("@drawable/bg_skeleton_avatar".equals(android(view, "background"))) {
+                avatar = view;
+            }
+        }
+        assertNotNull("skeleton avatar slot uses the circular placeholder drawable", avatar);
+        assertEquals("@dimen/avatar_sm", android(avatar, "layout_width"));
+        assertEquals("@dimen/avatar_sm", android(avatar, "layout_height"));
+
+        Document dimens = parse("values/dimens_nexachat.xml");
+        NodeList dimenNodes = dimens.getElementsByTagName("dimen");
+        String avatarSm = null;
+        for (int i = 0; i < dimenNodes.getLength(); i++) {
+            Element node = (Element) dimenNodes.item(i);
+            if ("avatar_sm".equals(node.getAttribute("name"))) {
+                avatarSm = node.getTextContent().trim();
+            }
+        }
+        assertEquals("skeleton avatar matches the loaded 40dp list avatar", "40dp", avatarSm);
+
+        Document shape = parse("drawable/bg_skeleton_avatar.xml");
+        Element oval = shape.getDocumentElement();
+        assertEquals("shape", oval.getTagName());
+        assertEquals("skeleton avatar placeholder must be a circle, not a rounded square",
+                "oval", android(oval, "shape"));
+        Element fill = (Element) shape.getElementsByTagName("solid").item(0);
+        assertNotNull("skeleton avatar needs the skeleton fill", fill);
+        assertEquals("avatar placeholder shares the skeleton fill with the text bars",
+                "?attr/colorSurfaceContainerHigh", android(fill, "color"));
+        assertEquals("no rounded-rectangle corners on the circle placeholder", 0,
+                shape.getElementsByTagName("corners").getLength());
+
+        // Loaded rows keep circular avatars at the skeleton's avatar column.
+        Element inboxAvatar = byId(parse("layout/item_inbox_conversation.xml"), "avatar");
+        assertEquals("com.nexachat.core.ui.components.AvatarView", inboxAvatar.getTagName());
+        assertEquals("@dimen/avatar_inbox_size", android(inboxAvatar, "layout_width"));
+    }
+
+    @Test
     public void botEmptyStatesUseTheSharedEmptyStateView() throws Exception {
         Document myBots = parse("layout/fragment_my_bots.xml");
         Element myBotsEmpty = byId(myBots, "myBotsEmptyState");
@@ -148,7 +197,7 @@ public final class FinalPolishLayoutContractTest {
         Document doc = parse("layout/include_message_bubble_meta.xml");
         Element root = byId(doc, "bubbleMetaRow");
         assertEquals("vertical", android(root, "orientation"));
-        Element primary = byId(doc, "bubbleMetaPrimaryRow");
+        Element primary = byId(doc, "bubbleMetaStatusRow");
         assertEquals("horizontal", android(primary, "orientation"));
         assertEquals(root, primary.getParentNode());
         Element time = byId(doc, "timeLabel");

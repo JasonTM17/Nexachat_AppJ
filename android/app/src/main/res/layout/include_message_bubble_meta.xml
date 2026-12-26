@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Meta block inside a bubble: the time/status row stays a single end-aligned
+     line (bottom-right for ordinary bubbles), while a multi-line group read
+     receipt drops onto its own line underneath so the timestamp can never be
+     read as part of the receipt sentence. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/bubbleMetaRow"
@@ -10,7 +14,7 @@
     android:orientation="vertical">
 
     <LinearLayout
-        android:id="@+id/bubbleMetaPrimaryRow"
+        android:id="@+id/bubbleMetaStatusRow"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
@@ -98,9 +102,10 @@
         android:id="@+id/groupReceiptText"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="end"
-        android:layout_marginTop="2dp"
+        android:layout_marginTop="@dimen/space_xxs"
+        android:ellipsize="end"
         android:gravity="end"
+        android:maxLines="3"
         android:maxWidth="@dimen/bubble_meta_status_max_width"
         android:textAppearance="?attr/textAppearanceBodySmall"
         android:textColor="?attr/colorOnSurfaceVariant"

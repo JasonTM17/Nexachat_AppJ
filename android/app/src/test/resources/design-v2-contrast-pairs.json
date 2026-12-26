@@ -493,112 +493,112 @@
     {
       "theme": "light",
       "use": "Sender name slot 0",
-      "foreground": "colorPrimary",
+      "foreground": "sender_indigo",
       "background": "bubble_other",
       "minimum": 4.5
     },
     {
       "theme": "light",
       "use": "Pressed sender name slot 0",
-      "foreground": "colorPrimary",
+      "foreground": "sender_indigo",
       "background": "nexa_pressed_incoming",
       "minimum": 4.5
     },
     {
       "theme": "light",
       "use": "Sender name slot 1",
-      "foreground": "sender_violet",
+      "foreground": "sender_blue",
       "background": "bubble_other",
       "minimum": 4.5
     },
     {
       "theme": "light",
       "use": "Pressed sender name slot 1",
-      "foreground": "sender_violet",
+      "foreground": "sender_blue",
       "background": "nexa_pressed_incoming",
       "minimum": 4.5
     },
     {
       "theme": "light",
       "use": "Sender name slot 2",
-      "foreground": "sender_blue",
+      "foreground": "sender_cyan",
       "background": "bubble_other",
       "minimum": 4.5
     },
     {
       "theme": "light",
       "use": "Pressed sender name slot 2",
-      "foreground": "sender_blue",
+      "foreground": "sender_cyan",
       "background": "nexa_pressed_incoming",
       "minimum": 4.5
     },
     {
       "theme": "light",
       "use": "Sender name slot 3",
-      "foreground": "sender_cyan",
+      "foreground": "sender_teal",
       "background": "bubble_other",
       "minimum": 4.5
     },
     {
       "theme": "light",
       "use": "Pressed sender name slot 3",
-      "foreground": "sender_cyan",
+      "foreground": "sender_teal",
       "background": "nexa_pressed_incoming",
       "minimum": 4.5
     },
     {
       "theme": "light",
       "use": "Sender name slot 4",
-      "foreground": "sender_olive",
+      "foreground": "sender_emerald",
       "background": "bubble_other",
       "minimum": 4.5
     },
     {
       "theme": "light",
       "use": "Pressed sender name slot 4",
-      "foreground": "sender_olive",
+      "foreground": "sender_emerald",
       "background": "nexa_pressed_incoming",
       "minimum": 4.5
     },
     {
       "theme": "light",
       "use": "Sender name slot 5",
-      "foreground": "sender_bronze",
+      "foreground": "sender_amber",
       "background": "bubble_other",
       "minimum": 4.5
     },
     {
       "theme": "light",
       "use": "Pressed sender name slot 5",
-      "foreground": "sender_bronze",
+      "foreground": "sender_amber",
       "background": "nexa_pressed_incoming",
       "minimum": 4.5
     },
     {
       "theme": "light",
       "use": "Sender name slot 6",
-      "foreground": "colorPrimary",
+      "foreground": "sender_rose",
       "background": "bubble_other",
       "minimum": 4.5
     },
     {
       "theme": "light",
       "use": "Pressed sender name slot 6",
-      "foreground": "colorPrimary",
+      "foreground": "sender_rose",
       "background": "nexa_pressed_incoming",
       "minimum": 4.5
     },
     {
       "theme": "light",
       "use": "Sender name slot 7",
-      "foreground": "sender_blue",
+      "foreground": "sender_purple",
       "background": "bubble_other",
       "minimum": 4.5
     },
     {
       "theme": "light",
       "use": "Pressed sender name slot 7",
-      "foreground": "sender_blue",
+      "foreground": "sender_purple",
       "background": "nexa_pressed_incoming",
       "minimum": 4.5
     },
@@ -1438,112 +1438,112 @@
     {
       "theme": "dark",
       "use": "Sender name slot 0",
-      "foreground": "colorPrimary",
+      "foreground": "sender_indigo",
       "background": "bubble_other",
       "minimum": 4.5
     },
     {
       "theme": "dark",
       "use": "Pressed sender name slot 0",
-      "foreground": "colorPrimary",
+      "foreground": "sender_indigo",
       "background": "nexa_pressed_incoming",
       "minimum": 4.5
     },
     {
       "theme": "dark",
       "use": "Sender name slot 1",
-      "foreground": "sender_violet",
+      "foreground": "sender_blue",
       "background": "bubble_other",
       "minimum": 4.5
     },
     {
       "theme": "dark",
       "use": "Pressed sender name slot 1",
-      "foreground": "sender_violet",
+      "foreground": "sender_blue",
       "background": "nexa_pressed_incoming",
       "minimum": 4.5
     },
     {
       "theme": "dark",
       "use": "Sender name slot 2",
-      "foreground": "sender_blue",
+      "foreground": "sender_cyan",
       "background": "bubble_other",
       "minimum": 4.5
     },
     {
       "theme": "dark",
       "use": "Pressed sender name slot 2",
-      "foreground": "sender_blue",
+      "foreground": "sender_cyan",
       "background": "nexa_pressed_incoming",
       "minimum": 4.5
     },
     {
       "theme": "dark",
       "use": "Sender name slot 3",
-      "foreground": "sender_cyan",
+      "foreground": "sender_teal",
       "background": "bubble_other",
       "minimum": 4.5
     },
     {
       "theme": "dark",
       "use": "Pressed sender name slot 3",
-      "foreground": "sender_cyan",
+      "foreground": "sender_teal",
       "background": "nexa_pressed_incoming",
       "minimum": 4.5
     },
     {
       "theme": "dark",
       "use": "Sender name slot 4",
-      "foreground": "sender_olive",
+      "foreground": "sender_emerald",
       "background": "bubble_other",
       "minimum": 4.5
     },
     {
       "theme": "dark",
       "use": "Pressed sender name slot 4",
-      "foreground": "sender_olive",
+      "foreground": "sender_emerald",
       "background": "nexa_pressed_incoming",
       "minimum": 4.5
     },
     {
       "theme": "dark",
       "use": "Sender name slot 5",
-      "foreground": "sender_bronze",
+      "foreground": "sender_amber",
       "background": "bubble_other",
       "minimum": 4.5
     },
     {
       "theme": "dark",
       "use": "Pressed sender name slot 5",
-      "foreground": "sender_bronze",
+      "foreground": "sender_amber",
       "background": "nexa_pressed_incoming",
       "minimum": 4.5
     },
     {
       "theme": "dark",
       "use": "Sender name slot 6",
-      "foreground": "colorPrimary",
+      "foreground": "sender_rose",
       "background": "bubble_other",
       "minimum": 4.5
     },
     {
       "theme": "dark",
       "use": "Pressed sender name slot 6",
-      "foreground": "colorPrimary",
+      "foreground": "sender_rose",
       "background": "nexa_pressed_incoming",
       "minimum": 4.5
     },
     {
       "theme": "dark",
       "use": "Sender name slot 7",
-      "foreground": "sender_blue",
+      "foreground": "sender_purple",
       "background": "bubble_other",
       "minimum": 4.5
     },
     {
       "theme": "dark",
       "use": "Pressed sender name slot 7",
-      "foreground": "sender_blue",
+      "foreground": "sender_purple",
       "background": "nexa_pressed_incoming",
       "minimum": 4.5
     },

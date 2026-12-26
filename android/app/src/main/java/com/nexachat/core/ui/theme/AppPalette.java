@@ -41,10 +41,12 @@ public final class AppPalette {
     }
 
     /**
-     * Day/night accent fill for the app-color swatch grid. Resolves to the same
-     * palette the selected overlay applies to {@code colorPrimary}: deep accents in
-     * light, pastel variants in dark (values-night/colors_app_accent.xml and
-     * values-night/colors_nexachat.xml for Plum).
+     * Day/night accent fill for the app-color and chat-color swatch grids. Resolves
+     * to the same palette the selected overlay applies to {@code colorPrimary}: deep
+     * accents in light, pastel variants in dark (values-night/colors_app_accent.xml
+     * and values-night/colors_nexachat.xml for Plum). Chat bubbles themselves keep
+     * the true {@link ChatColor} bubble fill; only the picker circle uses this
+     * night-tinted variant so every swatch stays >= 3:1 on the card.
      */
     @ColorRes
     public static int swatchColorRes(ChatColor color) {
@@ -61,9 +63,9 @@ public final class AppPalette {
     }
 
     /**
-     * Ink paired with {@link #swatchColorRes} for the selected check mark: white on
-     * the deep day accents, dark ink (#11151b) on the pastel night accents so the
-     * glyph keeps at least 4.5:1 contrast in both schemes.
+     * Ink paired with {@link #swatchColorRes} for the selected check mark on both
+     * swatch grids: white on the deep day accents, dark ink (#11151b) on the pastel
+     * night accents so the glyph keeps at least 4.5:1 contrast in both schemes.
      */
     @ColorRes
     public static int swatchOnColorRes() {

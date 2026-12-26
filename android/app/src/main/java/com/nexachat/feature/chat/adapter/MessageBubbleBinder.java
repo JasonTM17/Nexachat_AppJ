@@ -86,15 +86,16 @@ public final class MessageBubbleBinder {
 
     private static final ImageAttachmentBinding<Drawable> IMAGE_BINDING =
             new ImageAttachmentBinding<>();
+    /** Sender-name hues mirror the avatar palette (deep day ink, light night ink). */
     private static final int[] SENDER_NAME_COLORS = {
-            R.color.colorPrimary,
-            R.color.sender_violet,
+            R.color.sender_indigo,
             R.color.sender_blue,
             R.color.sender_cyan,
-            R.color.sender_olive,
-            R.color.sender_bronze,
+            R.color.sender_teal,
+            R.color.sender_emerald,
+            R.color.sender_amber,
             R.color.sender_rose,
-            R.color.sender_green
+            R.color.sender_purple
     };
 
     private final DateFormat timeFormat;
@@ -2345,7 +2346,9 @@ public final class MessageBubbleBinder {
                 groupReceipt.setVisibility(View.VISIBLE);
                 groupReceipt.setText(formatGroupReceipt(root.getContext(), receiptSummary, receiptTemplate));
                 groupReceipt.setTextColor(metaColor);
-                groupReceipt.setAlpha(1.0f);
+                // Quiet outgoing receipts share the translucent meta ink with the
+                // timestamp so the receipt reads as secondary metadata.
+                groupReceipt.setAlpha(metaLabelAlpha);
             }
         } else if (message.getStatus() == DeliveryStatus.READ || seen) {
             if (deliveryText != null) deliveryText.setVisibility(View.GONE);
