@@ -31,7 +31,7 @@
             android:accessibilityHeading="true"
             android:gravity="center"
             android:paddingBottom="@dimen/space_xs"
-            android:textAppearance="?attr/textAppearanceTitleLarge"
+            android:textAppearance="?attr/textAppearanceTitleMedium"
             android:textColor="?attr/colorOnSurface"
             android:visibility="gone"
             tools:targetApi="p" />

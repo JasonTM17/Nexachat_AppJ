@@ -107,8 +107,8 @@ public final class SheetChromeLayoutContractTest {
                 0, surface.getElementsByTagName("stroke").getLength());
         Element corners = (Element) surface.getElementsByTagName("corners").item(0);
         assertNotNull(corners);
-        assertEquals("@dimen/corner_xl", android(corners, "topLeftRadius"));
-        assertEquals("@dimen/corner_xl", android(corners, "topRightRadius"));
+        assertEquals("@dimen/corner_2xl", android(corners, "topLeftRadius"));
+        assertEquals("@dimen/corner_2xl", android(corners, "topRightRadius"));
 
         assertEquals("?attr/colorSurfaceContainerLowest",
                 app(card("layout/item_archive_row.xml", "archiveRowCard"), "cardBackgroundColor"));

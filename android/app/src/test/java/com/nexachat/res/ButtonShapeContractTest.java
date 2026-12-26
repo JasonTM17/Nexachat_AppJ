@@ -68,7 +68,7 @@ public final class ButtonShapeContractTest {
     public void filledTextFieldsUseTheSameCornerAsButtons() throws Exception {
         Element field = style(parse("values/styles_nexachat.xml"), "Widget.NexaChat.TextInputLayout");
         for (String corner : List.of("TopStart", "TopEnd", "BottomStart", "BottomEnd")) {
-            assertEquals("@dimen/corner_md", item(field, "boxCornerRadius" + corner));
+            assertEquals("@dimen/corner_lg", item(field, "boxCornerRadius" + corner));
         }
     }
 

@@ -118,7 +118,7 @@
                 android:id="@+id/askSuggestionsLabel"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:letterSpacing="0.06"
+                android:letterSpacing="0.08"
                 android:paddingTop="@dimen/space_md"
                 android:paddingBottom="@dimen/space_sm"
                 android:text="@string/ask_suggestions_label"

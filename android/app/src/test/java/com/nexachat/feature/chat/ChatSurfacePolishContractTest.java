@@ -202,7 +202,9 @@ public final class ChatSurfacePolishContractTest {
             assertEquals(drawable + " must use the high container fill",
                     "?attr/colorSurfaceContainerHigh", solid.getAttributeNS(ANDROID, "color"));
             String expectedRadius = drawable.equals("bg_composer_pill")
-                    ? "@dimen/corner_full" : "@dimen/corner_md";
+                    ? "@dimen/corner_full"
+                    : drawable.equals("bg_search_pill")
+                            ? "@dimen/corner_lg" : "@dimen/corner_md";
             assertEquals(drawable + " must use its shared corner token",
                     expectedRadius, corners.getAttributeNS(ANDROID, "radius"));
         }

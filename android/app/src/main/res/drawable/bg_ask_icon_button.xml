@@ -4,6 +4,9 @@
     <item>
         <shape android:shape="oval">
             <solid android:color="?attr/colorSurfaceContainerHigh" />
+            <stroke
+                android:width="@dimen/control_stroke_width"
+                android:color="?attr/colorOutlineVariant" />
         </shape>
     </item>
 </ripple>

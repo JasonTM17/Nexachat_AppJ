@@ -122,7 +122,8 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:minHeight="@dimen/min_touch_target"
-                    android:text="@string/reaction_like" />
+                    android:text="@string/reaction_like"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
 
                 <Button
                     android:id="@+id/commentReply"
@@ -131,7 +132,8 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:minHeight="@dimen/min_touch_target"
-                    android:text="@string/action_reply" />
+                    android:text="@string/action_reply"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
         </LinearLayout>
 

@@ -50,5 +50,5 @@
         android:layout_height="1dp"
         android:layout_gravity="bottom"
         android:layout_marginStart="@dimen/divider_inset"
-        android:background="?attr/colorSurfaceContainerHighest" />
+        android:background="?attr/colorOutlineVariant" />
 </FrameLayout>

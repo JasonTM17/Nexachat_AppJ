@@ -126,7 +126,7 @@
                         android:text="@string/search_section_conversations"
                         android:textAllCaps="true"
                         android:textAppearance="?attr/textAppearanceLabelMedium"
-                        android:textColor="?attr/colorSecondary"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:visibility="gone" />
 
                     <androidx.recyclerview.widget.RecyclerView
@@ -153,7 +153,7 @@
                         android:text="@string/contacts_title"
                         android:textAllCaps="true"
                         android:textAppearance="?attr/textAppearanceLabelMedium"
-                        android:textColor="?attr/colorSecondary"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:visibility="gone" />
 
                     <androidx.recyclerview.widget.RecyclerView

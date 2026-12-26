@@ -22,7 +22,7 @@ public final class ContactsListLayoutContractTest {
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";
     private static final String APP = "http://schemas.android.com/apk/res-auto";
     private static final String TITLE_STYLE = "@style/TextAppearance.NexaChat.TitleMedium";
-    private static final String TONAL_DIVIDER = "?attr/colorSurfaceContainerHighest";
+    private static final String TONAL_DIVIDER = "?attr/colorOutlineVariant";
     private static final String BAND_DRAWABLE = "@drawable/bg_grouped_list_band";
     private static final String PILL_DRAWABLE = "@drawable/bg_search_pill";
 
@@ -127,7 +127,7 @@ public final class ContactsListLayoutContractTest {
     }
 
     @Test
-    public void groupedBand_isTonalLowestWithCardRadiusAndNoStroke() throws Exception {
+    public void groupedBand_isTonalLowestWithCardRadiusAndHairline() throws Exception {
         Document doc = parse("drawable/bg_grouped_list_band.xml");
         Element solid = firstByTag(doc, "solid");
         Element corners = firstByTag(doc, "corners");
@@ -136,7 +136,10 @@ public final class ContactsListLayoutContractTest {
                 solid.getAttributeNS(ANDROID, "color"));
         assertNotNull("band drawable must round its corners", corners);
         assertEquals("@dimen/corner_xl", corners.getAttributeNS(ANDROID, "radius"));
-        assertEquals("no stroke element", 0, doc.getElementsByTagName("stroke").getLength());
+        Element stroke = firstByTag(doc, "stroke");
+        assertNotNull("band drawable must carry a hairline outline", stroke);
+        assertEquals("@dimen/control_stroke_width", stroke.getAttributeNS(ANDROID, "width"));
+        assertEquals("?attr/colorOutlineVariant", stroke.getAttributeNS(ANDROID, "color"));
     }
 
     @Test

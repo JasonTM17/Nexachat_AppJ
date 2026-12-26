@@ -35,11 +35,11 @@ public final class UiUxRegressionContractTest {
         Document icons = parseRes("color/nexa_nav_icon_tint.xml");
         Element checkedIcon = firstWithAttr(icons, ANDROID, "state_checked", "true");
         assertNotNull("checked icon state missing", checkedIcon);
-        assertEquals("?attr/colorOnPrimary", attr(checkedIcon, ANDROID, "color"));
+        assertEquals("?attr/colorOnPrimaryContainer", attr(checkedIcon, ANDROID, "color"));
         Element checkedPill = firstWithAttr(
                 parseRes("color/dock_tab_surface.xml"), ANDROID, "state_checked", "true");
         assertNotNull("checked pill state missing", checkedPill);
-        assertEquals("?attr/colorPrimary", attr(checkedPill, ANDROID, "color"));
+        assertEquals("?attr/colorPrimaryContainer", attr(checkedPill, ANDROID, "color"));
     }
 
     @Test

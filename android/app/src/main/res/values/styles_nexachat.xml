@@ -208,10 +208,10 @@
 
     <style name="Widget.NexaChat.TextInputLayout" parent="Widget.Material3.TextInputLayout.FilledBox">
         <item name="boxBackgroundColor">?attr/colorSurfaceContainerHigh</item>
-        <item name="boxCornerRadiusTopStart">@dimen/corner_md</item>
-        <item name="boxCornerRadiusTopEnd">@dimen/corner_md</item>
-        <item name="boxCornerRadiusBottomStart">@dimen/corner_md</item>
-        <item name="boxCornerRadiusBottomEnd">@dimen/corner_md</item>
+        <item name="boxCornerRadiusTopStart">@dimen/corner_lg</item>
+        <item name="boxCornerRadiusTopEnd">@dimen/corner_lg</item>
+        <item name="boxCornerRadiusBottomStart">@dimen/corner_lg</item>
+        <item name="boxCornerRadiusBottomEnd">@dimen/corner_lg</item>
         <item name="boxStrokeWidth">0dp</item>
         <item name="boxStrokeWidthFocused">@dimen/focus_stroke_width</item>
         <item name="android:minHeight">56dp</item>

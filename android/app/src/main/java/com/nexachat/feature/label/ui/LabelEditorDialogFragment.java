@@ -122,7 +122,7 @@ public final class LabelEditorDialogFragment extends DialogFragment {
             chip.setCheckable(true);
             chip.setCheckedIconVisible(true);
             chip.setCheckedIconTint(ColorStateList.valueOf(onFillColor));
-            chip.setChipCornerRadius(getResources().getDimension(R.dimen.corner_sm));
+            chip.setChipCornerRadius(getResources().getDimension(R.dimen.corner_lg));
             chip.setText(LabelText.colorName(color));
             chip.setTextColor(onFillColor);
             chip.setChipBackgroundColor(ColorStateList.valueOf(color.getBackgroundColor()));

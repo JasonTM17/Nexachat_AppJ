@@ -3,6 +3,9 @@
     <item>
         <shape>
             <solid android:color="?attr/colorSurfaceContainerLow" />
+            <stroke
+                android:width="@dimen/control_stroke_width"
+                android:color="?attr/colorOutlineVariant" />
             <corners android:radius="@dimen/corner_xl" />
         </shape>
     </item>
