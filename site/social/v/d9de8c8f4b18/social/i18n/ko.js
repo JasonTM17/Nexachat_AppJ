@@ -469,6 +469,8 @@ export default {
     activity: '좋아요 및 댓글 알림을 받습니다.',
     streak: '연속 대화 리마인더',
     reminders: '연속 대화가 끊기기 전에 메시지를 보내도록 알림을 받습니다.',
+    email: '이메일 알림',
+    emailHint: '앱 업데이트 및 공지사항을 이메일로 받습니다. 보안 코드는 항상 전송됩니다.',
     browser: '브라우저 알림',
     browserEnable: '알림 켜기',
     browserDefault: '이 브라우저에서는 활성화되지 않았습니다.',

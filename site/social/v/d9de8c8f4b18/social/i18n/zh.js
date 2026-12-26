@@ -469,6 +469,8 @@ export default {
     activity: "接收点赞和评论通知。",
     streak: "连续聊天提醒",
     reminders: "在连续聊天中断前提醒你发送消息。",
+    email: "电子邮件通知",
+    emailHint: "通过电子邮件接收应用更新和公告。安全验证码将始终发送。",
     browser: "浏览器通知",
     browserEnable: "开启通知",
     browserDefault: "此浏览器尚未开启通知。",

@@ -385,7 +385,7 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
 
   async function getCommunicationSettings({ signal } = {}) {
     const ownerGeneration = generation;
-    const fields = ['showPresence', 'showSeen', 'socialNotifications', 'streakReminders'];
+    const fields = ['showPresence', 'showSeen', 'socialNotifications', 'streakReminders', 'emailNotifications'];
     function read(settings) {
       assertFresh(ownerGeneration);
       return Object.fromEntries(fields.map(key => {

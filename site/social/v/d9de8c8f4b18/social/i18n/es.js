@@ -469,6 +469,8 @@ export default {
     activity: 'Recibe notificaciones sobre me gusta y comentarios.',
     streak: 'Recordatorios de racha',
     reminders: 'Recibe un recordatorio para enviar un mensaje antes de que termine una racha de chat.',
+    email: 'Notificaciones por correo',
+    emailHint: 'Recibe actualizaciones y anuncios por correo. Los códigos de seguridad siempre se envían.',
     browser: 'Notificaciones del navegador',
     browserEnable: 'Activar notificaciones',
     browserDefault: 'No activadas en este navegador.',

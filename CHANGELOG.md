@@ -6,6 +6,14 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.125] - 2026-12-26
+
+- **Opt-in email notifications (OFF by default for all users, `V106`)**:
+  - **Database & Server (`V106__user_email_notifications_opt_in.sql`)**: added `users.email_notifications_enabled BOOLEAN NOT NULL DEFAULT FALSE` so all existing and new accounts are opted out until explicitly enabled. Updated `GET/PATCH /api/v1/users/me/settings` with `emailNotifications`, filtered `findActiveVerifiedEmailRecipients()` and `countActiveVerifiedEmailRecipients()` to require `emailNotificationsEnabled = true`, and gated `GoogleWelcomeEmailListener` on the same opt-in flag. User-initiated security/OTP emails (verification, signup, recovery) always send.
+  - **Android (6 languages)**: added an **Email notifications** switch right under Social activity notifications in Profile/Settings (`fragment_profile.xml`, `ProfileFragment`, `StreakSettingsViewModel`, `SettingsRepository`, `UserSettingsDto`, `UpdateUserSettingsRequest`) with strings across `en`, `vi`, `ja`, `ko`, `zh-rCN`, and `es`.
+  - **Web Social (6 languages)**: added an **Email notifications** toggle inside *Privacy and notifications* (`site/social/index.html`, `preferences.js`, `social-client.js`, and lazy locale bundles `ja`/`ko`/`zh`/`es`) with unit and browser test coverage.
+  - **Admin Console (6 languages)**: updated email broadcast copy and recipient count labels across all 6 locales to clearly reflect opted-in recipients only, and rebuilt `site/admin/`.
+
 ## [1.2.124] - 2026-12-26
 
 - **Android design QA consolidation (`fix/design-androidqafix-261225`)**:
