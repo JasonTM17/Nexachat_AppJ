@@ -1443,4 +1443,13 @@
     <string name="bot_discovery_unavailable_e2ee">Bots are unavailable in encrypted chats.</string>
     <string name="bot_discovery_admin_only">Only group admins can enable or disable bots.</string>
     <string name="bot_discovery_session_changed">Your session changed. Reopen Bots.</string>
+    <string name="quiet_hours_title">Quiet hours</string>
+    <string name="quiet_hours_subtitle">Silence message and activity pushes during your schedule. Calls still ring.</string>
+    <string name="quiet_hours_schedule_title">Quiet hours schedule</string>
+    <string name="push_mute_title">Mute notifications</string>
+    <string name="push_mute_off">Off</string>
+    <string name="push_mute_1h">For 1 hour</string>
+    <string name="push_mute_8h">For 8 hours</string>
+    <string name="push_mute_24h">For 24 hours</string>
+    <string name="push_mute_until_format">Until %1$s</string>
 </resources>

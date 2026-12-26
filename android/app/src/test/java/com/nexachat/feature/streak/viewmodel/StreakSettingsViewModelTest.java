@@ -28,6 +28,10 @@ public final class StreakSettingsViewModelTest {
     private final SettingsRepository settings = mock(SettingsRepository.class);
     private final BehaviorProcessor<Boolean> reminders = BehaviorProcessor.createDefault(false);
     private final BehaviorProcessor<Boolean> emailNotifications = BehaviorProcessor.createDefault(false);
+    private final BehaviorProcessor<Boolean> quietHoursEnabled = BehaviorProcessor.createDefault(false);
+    private final BehaviorProcessor<Integer> quietHoursStart = BehaviorProcessor.createDefault(1380);
+    private final BehaviorProcessor<Integer> quietHoursEnd = BehaviorProcessor.createDefault(420);
+    private final BehaviorProcessor<String> pushMutedUntil = BehaviorProcessor.createDefault("");
     private StreakSettingsViewModel model;
 
     @Before public void setup() {
@@ -35,6 +39,10 @@ public final class StreakSettingsViewModelTest {
         when(settings.getStreakReminders()).thenReturn(reminders);
         when(settings.getSocialNotifications()).thenReturn(Flowable.just(false));
         when(settings.getEmailNotifications()).thenReturn(emailNotifications);
+        when(settings.getQuietHoursEnabled()).thenReturn(quietHoursEnabled);
+        when(settings.getQuietHoursStartMinute()).thenReturn(quietHoursStart);
+        when(settings.getQuietHoursEndMinute()).thenReturn(quietHoursEnd);
+        when(settings.getPushMutedUntil()).thenReturn(pushMutedUntil);
         model = new StreakSettingsViewModel(settings);
     }
 
@@ -93,5 +101,22 @@ public final class StreakSettingsViewModelTest {
         model.onUpdateFailureShown();
         assertNull(model.getUpdateFailed().getValue());
         verify(settings).setEmailNotifications(true);
+    }
+
+    @Test public void quietHoursAndQuickMuteDelegateToRepository() {
+        when(settings.setQuietHours(true, 1320, 420, java.util.TimeZone.getDefault().getID()))
+                .thenReturn(Single.just(new Result.Success<>(Unit.INSTANCE)));
+        model.setQuietHours(true, 1320, 420);
+        verify(settings).setQuietHours(true, 1320, 420, java.util.TimeZone.getDefault().getID());
+
+        when(settings.setPushMutedUntil(null))
+                .thenReturn(Single.just(new Result.Success<>(Unit.INSTANCE)));
+        model.clearPushMute();
+        verify(settings).setPushMutedUntil(null);
+
+        when(settings.setPushMutedUntil(org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(Single.just(new Result.Success<>(Unit.INSTANCE)));
+        model.mutePushForHours(8);
+        verify(settings).setPushMutedUntil(org.mockito.ArgumentMatchers.anyString());
     }
 }

@@ -13,12 +13,15 @@ import androidx.navigation.fragment.NavHostFragment;
 import com.nexachat.R;
 import com.nexachat.core.common.AppLocaleManager;
 import com.nexachat.core.common.LanguageOption;
+import com.nexachat.data.repository.SettingsRepository;
 import com.nexachat.notification.policy.NotificationChannelLabels;
 import com.nexachat.databinding.FragmentLanguageSettingsBinding;
 import dagger.hilt.android.AndroidEntryPoint;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import javax.inject.Inject;
 @AndroidEntryPoint
 public final class LanguageSettingsFragment extends Fragment {
+    @Inject SettingsRepository settingsRepository;
     private FragmentLanguageSettingsBinding binding;
 
     @Nullable @Override public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle state) {
@@ -64,6 +67,10 @@ public final class LanguageSettingsFragment extends Fragment {
             button.setOnClickListener(v -> {
                 Context appContext = requireContext().getApplicationContext();
                 AppLocaleManager.apply(requireContext(), option);
+                if (settingsRepository != null) {
+                    settingsRepository.setPreferredLanguage(option.getTag())
+                            .subscribe(ignored -> { }, ignored -> { });
+                }
                 // Channel labels hit PackageManager/NotificationManager binder
                 // state; keep that work off the main thread like app startup.
                 Schedulers.io().scheduleDirect(

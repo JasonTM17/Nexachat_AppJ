@@ -114,6 +114,22 @@ public final class SettingsRepository implements AutoCloseable {
             BehaviorProcessor.createDefault(Boolean.FALSE);
     private final Flowable<Boolean> emailNotifications =
             mutableEmailNotifications.hide().distinctUntilChanged();
+    private final BehaviorProcessor<Boolean> mutableQuietHoursEnabled =
+            BehaviorProcessor.createDefault(Boolean.FALSE);
+    private final Flowable<Boolean> quietHoursEnabled =
+            mutableQuietHoursEnabled.hide().distinctUntilChanged();
+    private final BehaviorProcessor<Integer> mutableQuietHoursStartMinute =
+            BehaviorProcessor.createDefault(1380);
+    private final Flowable<Integer> quietHoursStartMinute =
+            mutableQuietHoursStartMinute.hide().distinctUntilChanged();
+    private final BehaviorProcessor<Integer> mutableQuietHoursEndMinute =
+            BehaviorProcessor.createDefault(420);
+    private final Flowable<Integer> quietHoursEndMinute =
+            mutableQuietHoursEndMinute.hide().distinctUntilChanged();
+    private final BehaviorProcessor<String> mutablePushMutedUntil =
+            BehaviorProcessor.createDefault("");
+    private final Flowable<String> pushMutedUntil =
+            mutablePushMutedUntil.hide().distinctUntilChanged();
     private final BehaviorProcessor<String> mutableTranslateTargetLang =
             BehaviorProcessor.create();
     private final Flowable<String> translateTargetLang =
@@ -531,6 +547,27 @@ public final class SettingsRepository implements AutoCloseable {
         return emailNotifications;
     }
 
+    @NonNull
+    public Flowable<Boolean> getQuietHoursEnabled() {
+        return quietHoursEnabled;
+    }
+
+    @NonNull
+    public Flowable<Integer> getQuietHoursStartMinute() {
+        return quietHoursStartMinute;
+    }
+
+    @NonNull
+    public Flowable<Integer> getQuietHoursEndMinute() {
+        return quietHoursEndMinute;
+    }
+
+    /** ISO-8601 UTC expiry of an active quick push mute, or empty string when not muted. */
+    @NonNull
+    public Flowable<String> getPushMutedUntil() {
+        return pushMutedUntil;
+    }
+
     /**
      * Account-level translation target. Emits the server value after the
      * first settings refresh; an empty string means "use the app language"
@@ -719,6 +756,16 @@ public final class SettingsRepository implements AutoCloseable {
         if (settings.getEmailNotifications() != null) {
             mutableEmailNotifications.onNext(settings.getEmailNotifications());
         }
+        if (settings.getQuietHoursEnabled() != null) {
+            mutableQuietHoursEnabled.onNext(settings.getQuietHoursEnabled());
+        }
+        if (settings.getQuietHoursStartMinute() != null) {
+            mutableQuietHoursStartMinute.onNext(settings.getQuietHoursStartMinute());
+        }
+        if (settings.getQuietHoursEndMinute() != null) {
+            mutableQuietHoursEndMinute.onNext(settings.getQuietHoursEndMinute());
+        }
+        mutablePushMutedUntil.onNext(langOrEmpty(settings.getPushMutedUntil()));
         mutableTranslateTargetLang.onNext(langOrEmpty(settings.getTranslateTargetLang()));
     }
 
@@ -730,6 +777,10 @@ public final class SettingsRepository implements AutoCloseable {
         mutableStreakReminders.onNext(Boolean.FALSE);
         mutableSocialNotifications.onNext(Boolean.FALSE);
         mutableEmailNotifications.onNext(Boolean.FALSE);
+        mutableQuietHoursEnabled.onNext(Boolean.FALSE);
+        mutableQuietHoursStartMinute.onNext(1380);
+        mutableQuietHoursEndMinute.onNext(420);
+        mutablePushMutedUntil.onNext("");
         mutableTranslateTargetLang.onNext("");
     }
 
@@ -840,6 +891,86 @@ public final class SettingsRepository implements AutoCloseable {
                         return Result.<Unit>cast(settingsFailure(result));
                     });
         });
+    }
+
+    /** Updates scheduled quiet hours with rollback on error. */
+    @NonNull
+    public Single<Result<Unit>> setQuietHours(
+            boolean enabled, int startMinute, int endMinute, @Nullable String timezone) {
+        long boundary = sessionOperations.currentGeneration();
+        return Single.defer(() -> {
+            if (boundary != sessionOperations.currentGeneration()) {
+                return Single.just(Result.failure(ApiError.SessionExpired.INSTANCE));
+            }
+            boolean prevEnabled = Boolean.TRUE.equals(mutableQuietHoursEnabled.getValue());
+            int prevStart = mutableQuietHoursStartMinute.getValue() == null ? 1380 : mutableQuietHoursStartMinute.getValue();
+            int prevEnd = mutableQuietHoursEndMinute.getValue() == null ? 420 : mutableQuietHoursEndMinute.getValue();
+            mutableQuietHoursEnabled.onNext(enabled);
+            mutableQuietHoursStartMinute.onNext(startMinute);
+            mutableQuietHoursEndMinute.onNext(endMinute);
+            return settingsCall(boundary, session -> userApi.updateSettings(
+                            UpdateUserSettingsRequest.quietHours(enabled, startMinute, endMinute, timezone), session))
+                    .map(result -> {
+                        if (result instanceof ApiResult.Success<?> success) {
+                            UserSettingsDto settings = (UserSettingsDto) success.getBody();
+                            if (settings != null) {
+                                if (settings.getQuietHoursEnabled() != null) {
+                                    mutableQuietHoursEnabled.onNext(settings.getQuietHoursEnabled());
+                                }
+                                if (settings.getQuietHoursStartMinute() != null) {
+                                    mutableQuietHoursStartMinute.onNext(settings.getQuietHoursStartMinute());
+                                }
+                                if (settings.getQuietHoursEndMinute() != null) {
+                                    mutableQuietHoursEndMinute.onNext(settings.getQuietHoursEndMinute());
+                                }
+                            }
+                            return new Result.Success<Unit>(Unit.INSTANCE);
+                        }
+                        mutableQuietHoursEnabled.onNext(prevEnabled);
+                        mutableQuietHoursStartMinute.onNext(prevStart);
+                        mutableQuietHoursEndMinute.onNext(prevEnd);
+                        return Result.<Unit>cast(settingsFailure(result));
+                    });
+        });
+    }
+
+    /** Sets or clears a quick mute expiry (ISO-8601 UTC instant; null/blank clears). */
+    @NonNull
+    public Single<Result<Unit>> setPushMutedUntil(@Nullable String isoInstant) {
+        long boundary = sessionOperations.currentGeneration();
+        return Single.defer(() -> {
+            if (boundary != sessionOperations.currentGeneration()) {
+                return Single.just(Result.failure(ApiError.SessionExpired.INSTANCE));
+            }
+            String prev = langOrEmpty(mutablePushMutedUntil.getValue());
+            UpdateUserSettingsRequest req = (isoInstant == null || isoInstant.isBlank())
+                    ? UpdateUserSettingsRequest.clearPushMute()
+                    : UpdateUserSettingsRequest.mutePushUntil(isoInstant.trim());
+            mutablePushMutedUntil.onNext(isoInstant == null ? "" : isoInstant.trim());
+            return settingsCall(boundary, session -> userApi.updateSettings(req, session))
+                    .map(result -> {
+                        if (result instanceof ApiResult.Success<?> success) {
+                            UserSettingsDto settings = (UserSettingsDto) success.getBody();
+                            mutablePushMutedUntil.onNext(
+                                    settings == null ? "" : langOrEmpty(settings.getPushMutedUntil()));
+                            return new Result.Success<Unit>(Unit.INSTANCE);
+                        }
+                        mutablePushMutedUntil.onNext(prev);
+                        return Result.<Unit>cast(settingsFailure(result));
+                    });
+        });
+    }
+
+    /** Best-effort sync of the selected UI language so emails match the user's locale. */
+    @NonNull
+    public Single<Result<Unit>> setPreferredLanguage(@Nullable String lang) {
+        long boundary = sessionOperations.currentGeneration();
+        String value = lang == null ? "" : lang.trim();
+        return settingsCall(boundary, session ->
+                        userApi.updateSettings(UpdateUserSettingsRequest.preferredLanguage(value), session))
+                .map(result -> result instanceof ApiResult.Success<?>
+                        ? new Result.Success<Unit>(Unit.INSTANCE)
+                        : Result.<Unit>cast(settingsFailure(result)));
     }
 
     /** Bind credentials to the originating session even if request execution is deferred. */

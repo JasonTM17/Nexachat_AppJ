@@ -1408,4 +1408,13 @@
     <string name="bot_discovery_unavailable_e2ee">Bot không khả dụng trong cuộc trò chuyện mã hóa.</string>
     <string name="bot_discovery_admin_only">Chỉ quản trị viên nhóm có thể bật hoặc tắt bot.</string>
     <string name="bot_discovery_session_changed">Phiên đăng nhập đã đổi. Hãy mở lại Bot.</string>
+    <string name="quiet_hours_title">Giờ im lặng</string>
+    <string name="quiet_hours_subtitle">Tạm dừng thông báo tin nhắn và hoạt động theo khung giờ. Cuộc gọi vẫn đổ chuông.</string>
+    <string name="quiet_hours_schedule_title">Khung giờ im lặng</string>
+    <string name="push_mute_title">Tắt nhanh thông báo</string>
+    <string name="push_mute_off">Không tắt</string>
+    <string name="push_mute_1h">Trong 1 giờ</string>
+    <string name="push_mute_8h">Trong 8 giờ</string>
+    <string name="push_mute_24h">Trong 24 giờ</string>
+    <string name="push_mute_until_format">Đến %1$s</string>
 </resources>

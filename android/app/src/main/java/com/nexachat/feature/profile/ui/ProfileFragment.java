@@ -93,6 +93,7 @@ public final class ProfileFragment extends Fragment {
     private boolean syncingStreakReminders;
     private boolean syncingSocialNotifications;
     private boolean syncingEmailNotifications;
+    private boolean syncingQuietHours;
     private ActivityResultLauncher<String> avatarPicker;
     private final ActivityResultLauncher<String> coverPicker;
     private ProfileCoverEditor coverEditor;
@@ -477,6 +478,32 @@ public final class ProfileFragment extends Fragment {
             binding.emailNotifications.setChecked(Boolean.TRUE.equals(value));
             syncingEmailNotifications = false;
         });
+        binding.muteNotificationsRow.setTitle(getString(R.string.push_mute_title));
+        binding.muteNotificationsRow.setLeadingIcon(R.drawable.ic_notifications);
+        binding.muteNotificationsRow.setOnClickListener(v -> showPushMuteDialog());
+        streakSettingsViewModel.getPushMutedUntil().observe(getViewLifecycleOwner(), this::renderPushMuteRow);
+
+        binding.quietHours.setSaveEnabled(false);
+        binding.quietHoursRow.setOnClickListener(v -> binding.quietHours.toggle());
+        SwitchRowAccessibility.describe(binding.quietHoursRow,
+                R.string.quiet_hours_title, binding.quietHours.isChecked());
+        binding.quietHours.setOnCheckedChangeListener((button, checked) -> {
+            SwitchRowAccessibility.describe(binding.quietHoursRow,
+                    R.string.quiet_hours_title, checked);
+            binding.quietHoursScheduleRow.setVisibility(checked ? View.VISIBLE : View.GONE);
+            if (!syncingQuietHours) streakSettingsViewModel.setQuietHoursEnabled(checked);
+        });
+        streakSettingsViewModel.getQuietHoursEnabled().observe(getViewLifecycleOwner(), value -> {
+            boolean enabled = Boolean.TRUE.equals(value);
+            syncingQuietHours = true;
+            binding.quietHours.setChecked(enabled);
+            syncingQuietHours = false;
+            binding.quietHoursScheduleRow.setVisibility(enabled ? View.VISIBLE : View.GONE);
+        });
+        binding.quietHoursScheduleRow.setTitle(getString(R.string.quiet_hours_schedule_title));
+        binding.quietHoursScheduleRow.setOnClickListener(v -> showQuietHoursStartPicker());
+        streakSettingsViewModel.getQuietHoursStartMinute().observe(getViewLifecycleOwner(), m -> renderQuietHoursSchedule());
+        streakSettingsViewModel.getQuietHoursEndMinute().observe(getViewLifecycleOwner(), m -> renderQuietHoursSchedule());
         streakSettingsViewModel.getUpdateFailed().observe(getViewLifecycleOwner(), failed -> {
             if (Boolean.TRUE.equals(failed)) {
                 Snackbar.make(binding.getRoot(),
@@ -484,6 +511,72 @@ public final class ProfileFragment extends Fragment {
                 streakSettingsViewModel.onUpdateFailureShown();
             }
         });
+    }
+
+    private void renderPushMuteRow(@Nullable String mutedUntilIso) {
+        if (binding == null) return;
+        String value = getString(R.string.push_mute_off);
+        if (mutedUntilIso != null && !mutedUntilIso.isBlank()) {
+            try {
+                java.time.Instant until = java.time.Instant.parse(mutedUntilIso);
+                if (until.isAfter(java.time.Instant.now())) {
+                    java.time.LocalTime local = until.atZone(java.time.ZoneId.systemDefault()).toLocalTime();
+                    value = getString(R.string.push_mute_until_format,
+                            String.format(java.util.Locale.getDefault(), "%02d:%02d",
+                                    local.getHour(), local.getMinute()));
+                }
+            } catch (RuntimeException ignored) {
+                // Keep "Off" if server sends an unparseable timestamp.
+            }
+        }
+        binding.muteNotificationsRow.setTrailingValue(value);
+    }
+
+    private void showPushMuteDialog() {
+        CharSequence[] labels = {
+                getString(R.string.push_mute_off),
+                getString(R.string.push_mute_1h),
+                getString(R.string.push_mute_8h),
+                getString(R.string.push_mute_24h)
+        };
+        int[] hours = {0, 1, 8, 24};
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.push_mute_title)
+                .setItems(labels, (dialog, which) -> streakSettingsViewModel.mutePushForHours(hours[which]))
+                .show();
+    }
+
+    private void renderQuietHoursSchedule() {
+        if (binding == null) return;
+        Integer s = streakSettingsViewModel.getQuietHoursStartMinute().getValue();
+        Integer e = streakSettingsViewModel.getQuietHoursEndMinute().getValue();
+        int start = s == null ? 1380 : s;
+        int end = e == null ? 420 : e;
+        String text = String.format(java.util.Locale.getDefault(),
+                "%02d:%02d – %02d:%02d", start / 60, start % 60, end / 60, end % 60);
+        binding.quietHoursScheduleRow.setTrailingValue(text);
+    }
+
+    private void showQuietHoursStartPicker() {
+        Integer s = streakSettingsViewModel.getQuietHoursStartMinute().getValue();
+        Integer e = streakSettingsViewModel.getQuietHoursEndMinute().getValue();
+        int curStart = s == null ? 1380 : s;
+        int curEnd = e == null ? 420 : e;
+        new android.app.TimePickerDialog(
+                requireContext(),
+                (picker, hour, minute) -> {
+                    int newStart = hour * 60 + minute;
+                    new android.app.TimePickerDialog(
+                            requireContext(),
+                            (endPicker, endHour, endMinute) ->
+                                    streakSettingsViewModel.setQuietHours(true, newStart, endHour * 60 + endMinute),
+                            curEnd / 60,
+                            curEnd % 60,
+                            true).show();
+                },
+                curStart / 60,
+                curStart % 60,
+                true).show();
     }
 
     private void renderNoticesRow(@Nullable Integer unreadCount) {

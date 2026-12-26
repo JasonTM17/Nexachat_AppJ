@@ -1321,4 +1321,13 @@
     <string name="bot_discovery_unavailable_e2ee">加密聊天中无法使用机器人。</string>
     <string name="bot_discovery_admin_only">仅群管理员可启用或停用机器人。</string>
     <string name="bot_discovery_session_changed">你的会话已变更，请重新打开机器人。</string>
+    <string name="quiet_hours_title">免打扰时段</string>
+    <string name="quiet_hours_subtitle">在设定时段内静音消息和动态推送，来电仍会响铃。</string>
+    <string name="quiet_hours_schedule_title">免打扰时间</string>
+    <string name="push_mute_title">快捷静音</string>
+    <string name="push_mute_off">关闭</string>
+    <string name="push_mute_1h">1 小时</string>
+    <string name="push_mute_8h">8 小时</string>
+    <string name="push_mute_24h">24 小时</string>
+    <string name="push_mute_until_format">至 %1$s</string>
 </resources>

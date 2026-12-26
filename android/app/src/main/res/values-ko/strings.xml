@@ -1404,4 +1404,13 @@
     <string name="bot_discovery_unavailable_e2ee">암호화된 채팅에서는 봇을 사용할 수 없습니다.</string>
     <string name="bot_discovery_admin_only">그룹 관리자만 봇을 활성화하거나 비활성화할 수 있습니다.</string>
     <string name="bot_discovery_session_changed">세션이 변경되었습니다. 봇을 다시 여세요.</string>
+    <string name="quiet_hours_title">방해 금지 시간</string>
+    <string name="quiet_hours_subtitle">설정한 시간 동안 메시지 및 활동 알림을 무음으로 전환합니다. 통화 벨은 울립니다.</string>
+    <string name="quiet_hours_schedule_title">방해 금지 일정</string>
+    <string name="push_mute_title">알림 일시 중지</string>
+    <string name="push_mute_off">끄기</string>
+    <string name="push_mute_1h">1시간</string>
+    <string name="push_mute_8h">8시간</string>
+    <string name="push_mute_24h">24시간</string>
+    <string name="push_mute_until_format">%1$s까지</string>
 </resources>

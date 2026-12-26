@@ -1321,4 +1321,13 @@
     <string name="bot_discovery_unavailable_e2ee">暗号化されたチャットではボットを利用できません。</string>
     <string name="bot_discovery_admin_only">ボットの有効化・無効化はグループ管理者のみ実行できます。</string>
     <string name="bot_discovery_session_changed">セッションが変更されました。ボットを再度開いてください。</string>
+    <string name="quiet_hours_title">おやすみ時間</string>
+    <string name="quiet_hours_subtitle">指定した時間帯はメッセージとアクティビティの通知を停止します。通話は鳴ります。</string>
+    <string name="quiet_hours_schedule_title">おやすみ時間帯</string>
+    <string name="push_mute_title">通知を一時停止</string>
+    <string name="push_mute_off">オフ</string>
+    <string name="push_mute_1h">1時間</string>
+    <string name="push_mute_8h">8時間</string>
+    <string name="push_mute_24h">24時間</string>
+    <string name="push_mute_until_format">%1$s まで</string>
 </resources>

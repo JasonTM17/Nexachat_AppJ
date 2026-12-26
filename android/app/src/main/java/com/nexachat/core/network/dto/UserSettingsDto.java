@@ -17,44 +17,70 @@ public final class UserSettingsDto {
     @Nullable private final Boolean socialNotifications;
     /** Additive field; opt-in for non-essential email notifications. */
     @Nullable private final Boolean emailNotifications;
+    /** Additive field; scheduled quiet hours toggle (V107). */
+    @Nullable private final Boolean quietHoursEnabled;
+    @Nullable private final Integer quietHoursStartMinute;
+    @Nullable private final Integer quietHoursEndMinute;
+    @Nullable private final String quietHoursTimezone;
+    @Nullable private final String pushMutedUntil;
+    @Nullable private final String preferredLanguage;
 
     public UserSettingsDto() {
-        this(null, null, null, null, null, null);
+        this(null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     public UserSettingsDto(@Nullable Boolean showPresence) {
-        this(showPresence, null, null, null, null, null);
+        this(showPresence, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     public UserSettingsDto(@Nullable Boolean showPresence, @Nullable Boolean showSeen) {
-        this(showPresence, showSeen, null, null, null, null);
+        this(showPresence, showSeen, null, null, null, null, null, null, null, null, null, null);
     }
 
     public UserSettingsDto(@Nullable Boolean showPresence, @Nullable Boolean showSeen,
             @Nullable String translateTargetLang) {
-        this(showPresence, showSeen, translateTargetLang, null, null, null);
+        this(showPresence, showSeen, translateTargetLang, null, null, null,
+                null, null, null, null, null, null);
     }
 
     public UserSettingsDto(@Nullable Boolean showPresence, @Nullable Boolean showSeen,
             @Nullable String translateTargetLang, @Nullable Boolean streakReminders) {
-        this(showPresence, showSeen, translateTargetLang, streakReminders, null, null);
+        this(showPresence, showSeen, translateTargetLang, streakReminders, null, null,
+                null, null, null, null, null, null);
     }
 
     public UserSettingsDto(@Nullable Boolean showPresence, @Nullable Boolean showSeen,
             @Nullable String translateTargetLang, @Nullable Boolean streakReminders,
             @Nullable Boolean socialNotifications) {
-        this(showPresence, showSeen, translateTargetLang, streakReminders, socialNotifications, null);
+        this(showPresence, showSeen, translateTargetLang, streakReminders, socialNotifications, null,
+                null, null, null, null, null, null);
     }
 
     public UserSettingsDto(@Nullable Boolean showPresence, @Nullable Boolean showSeen,
             @Nullable String translateTargetLang, @Nullable Boolean streakReminders,
             @Nullable Boolean socialNotifications, @Nullable Boolean emailNotifications) {
+        this(showPresence, showSeen, translateTargetLang, streakReminders, socialNotifications,
+                emailNotifications, null, null, null, null, null, null);
+    }
+
+    public UserSettingsDto(@Nullable Boolean showPresence, @Nullable Boolean showSeen,
+            @Nullable String translateTargetLang, @Nullable Boolean streakReminders,
+            @Nullable Boolean socialNotifications, @Nullable Boolean emailNotifications,
+            @Nullable Boolean quietHoursEnabled, @Nullable Integer quietHoursStartMinute,
+            @Nullable Integer quietHoursEndMinute, @Nullable String quietHoursTimezone,
+            @Nullable String pushMutedUntil, @Nullable String preferredLanguage) {
         this.showPresence = showPresence;
         this.showSeen = showSeen;
         this.translateTargetLang = translateTargetLang;
         this.streakReminders = streakReminders;
         this.socialNotifications = socialNotifications;
         this.emailNotifications = emailNotifications;
+        this.quietHoursEnabled = quietHoursEnabled;
+        this.quietHoursStartMinute = quietHoursStartMinute;
+        this.quietHoursEndMinute = quietHoursEndMinute;
+        this.quietHoursTimezone = quietHoursTimezone;
+        this.pushMutedUntil = pushMutedUntil;
+        this.preferredLanguage = preferredLanguage;
     }
 
     @Nullable
@@ -70,6 +96,36 @@ public final class UserSettingsDto {
     @Nullable
     public Boolean getEmailNotifications() {
         return emailNotifications;
+    }
+
+    @Nullable
+    public Boolean getQuietHoursEnabled() {
+        return quietHoursEnabled;
+    }
+
+    @Nullable
+    public Integer getQuietHoursStartMinute() {
+        return quietHoursStartMinute;
+    }
+
+    @Nullable
+    public Integer getQuietHoursEndMinute() {
+        return quietHoursEndMinute;
+    }
+
+    @Nullable
+    public String getQuietHoursTimezone() {
+        return quietHoursTimezone;
+    }
+
+    @Nullable
+    public String getPushMutedUntil() {
+        return pushMutedUntil;
+    }
+
+    @Nullable
+    public String getPreferredLanguage() {
+        return preferredLanguage;
     }
 
     @Nullable

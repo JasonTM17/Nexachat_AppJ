@@ -1432,4 +1432,13 @@
     <string name="bot_discovery_unavailable_e2ee">Los bots no están disponibles en chats cifrados.</string>
     <string name="bot_discovery_admin_only">Solo los administradores del grupo pueden activar o desactivar bots.</string>
     <string name="bot_discovery_session_changed">Tu sesión cambió. Vuelve a abrir Bots.</string>
+    <string name="quiet_hours_title">Horas de silencio</string>
+    <string name="quiet_hours_subtitle">Silencia los avisos de mensajes y actividad durante este horario. Las llamadas siguen sonando.</string>
+    <string name="quiet_hours_schedule_title">Horario de silencio</string>
+    <string name="push_mute_title">Silenciar notificaciones</string>
+    <string name="push_mute_off">Desactivado</string>
+    <string name="push_mute_1h">Durante 1 hora</string>
+    <string name="push_mute_8h">Durante 8 horas</string>
+    <string name="push_mute_24h">Durante 24 horas</string>
+    <string name="push_mute_until_format">Hasta las %1$s</string>
 </resources>
