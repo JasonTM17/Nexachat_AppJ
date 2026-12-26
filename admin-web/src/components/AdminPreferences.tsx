@@ -3,8 +3,12 @@ import { useI18n } from '../i18n';
 import { ThemeToggle } from './ThemeToggle';
 
 const LANGUAGES = [
-  { code: 'vi', name: 'Tiếng Việt' },
-  { code: 'en', name: 'English' },
+  { code: 'vi', label: 'VI', name: 'Tiếng Việt' },
+  { code: 'en', label: 'EN', name: 'English' },
+  { code: 'ja', label: '日本語', name: '日本語' },
+  { code: 'ko', label: '한국어', name: '한국어' },
+  { code: 'zh', label: '中文', name: '简体中文' },
+  { code: 'es', label: 'ES', name: 'Español' },
 ] as const;
 
 export function AdminPreferences() {
@@ -15,7 +19,7 @@ export function AdminPreferences() {
     <div className="admin-preferences">
       <fieldset className="language-picker">
         <legend>{t('lang.label')}</legend>
-        {LANGUAGES.map(({ code, name }) => (
+        {LANGUAGES.map(({ code, label, name }) => (
           <label key={code} lang={code} title={name}>
             <input
               type="radio"
@@ -25,7 +29,7 @@ export function AdminPreferences() {
               checked={lang === code}
               onChange={() => setLang(code)}
             />
-            <span aria-hidden="true">{code.toUpperCase()}</span>
+            <span aria-hidden="true">{label}</span>
           </label>
         ))}
       </fieldset>

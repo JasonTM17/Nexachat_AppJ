@@ -12,23 +12,30 @@ import { setTimeLang } from './lib/locale';
 import { safeStorageGet, safeStorageSet } from './lib/storage';
 import { en, type StringKey } from './locales/en';
 import {
-  getLoadedViDictionary,
-  loadViDictionary,
+  getLoadedDictionary,
+  loadLocaleDictionary,
   type Dictionary,
+  type LazyLang,
 } from './locales/loader';
 
 export type { StringKey } from './locales/en';
 
-export type Lang = 'en' | 'vi';
+export type Lang = 'en' | LazyLang;
+
+const LAZY_LANGS = new Set<string>(['vi', 'ja', 'ko', 'zh', 'es']);
+
+function isLazyLang(value: string): value is LazyLang {
+  return LAZY_LANGS.has(value);
+}
 
 // English ships inline in the entry chunk as the default and fallback locale.
-// Vietnamese lives in its own chunk (locales/vi.ts) and is imported on demand
-// so first paint does not download and parse a second dictionary.
+// Non-English locales live in their own chunks (locales/<lang>.ts) and are
+// imported on demand so first paint does not download and parse unused dicts.
 const EN_DICTIONARY = en as unknown as Dictionary;
 
 // Server category enums are stable machine values; rendering them raw reads
-// like developer jargon, especially in Vietnamese. Unknown future values fall
-// back to the raw enum at the call site rather than being mislabeled.
+// like developer jargon, especially in non-English locales. Unknown future
+// values fall back to the raw enum at the call site rather than being mislabeled.
 export const ALERT_CATEGORY_KEYS: Partial<Record<string, StringKey>> = {
   SELF_HARM: 'category.selfHarm',
   THREAT_VIOLENCE: 'category.threatViolence',
@@ -100,14 +107,21 @@ const LangContext = createContext<I18nContextValue>({
   errorLang: null,
 });
 
+function normalizeLangTag(raw: string | null | undefined): Lang | null {
+  const base = String(raw || '').trim().toLowerCase().split(/[-_]/, 1)[0];
+  if (base === 'en' || isLazyLang(base)) return base;
+  return null;
+}
+
 // Explicit choice (admin.lang) wins; otherwise follow the browser's primary
 // language. Auto-detected values are not persisted — only setLang writes
 // localStorage.
 function initialLang(stored: string | null): Lang {
-  if (stored === 'vi' || stored === 'en') return stored;
+  const explicit = normalizeLangTag(stored);
+  if (explicit) return explicit;
   const primary =
     (navigator.languages && navigator.languages[0]) || navigator.language || '';
-  return primary.toLowerCase().startsWith('vi') ? 'vi' : 'en';
+  return normalizeLangTag(primary) ?? 'en';
 }
 
 type I18nState = {
@@ -124,25 +138,25 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<I18nState>(() => {
     const preferred = initialLang(safeStorageGet('local', 'admin.lang'));
     initialPreferenceRef.current = preferred;
-    if (preferred === 'vi') {
-      const cached = getLoadedViDictionary();
+    if (isLazyLang(preferred)) {
+      const cached = getLoadedDictionary(preferred);
       if (cached) {
-        setTimeLang('vi');
+        setTimeLang(preferred);
         return {
-          lang: 'vi',
+          lang: preferred,
           dictionary: cached,
           ready: true,
           pendingLang: null,
           errorLang: null,
         };
       }
-      // Hold the first render until the Vietnamese chunk resolves so a stored
-      // or browser-selected Vietnamese locale never flashes English first.
+      // Hold the first render until the locale chunk resolves so a stored
+      // or browser-selected locale never flashes English first.
       return {
         lang: 'en',
         dictionary: EN_DICTIONARY,
         ready: false,
-        pendingLang: 'vi',
+        pendingLang: preferred,
         errorLang: null,
       };
     }
@@ -156,17 +170,18 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     };
   });
 
-  // Load an auto-detected Vietnamese preference (not persisted until chosen).
+  // Load an auto-detected non-English preference (not persisted until chosen).
   useEffect(() => {
-    if (state.ready || initialPreferenceRef.current !== 'vi') return;
+    const target = initialPreferenceRef.current;
+    if (state.ready || !target || !isLazyLang(target)) return;
     let cancelled = false;
     const token = ++requestRef.current;
-    loadViDictionary()
+    loadLocaleDictionary(target)
       .then((dictionary) => {
         if (cancelled || requestRef.current !== token) return;
-        setTimeLang('vi');
+        setTimeLang(target);
         setState({
-          lang: 'vi',
+          lang: target,
           dictionary,
           ready: true,
           pendingLang: null,
@@ -181,7 +196,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
           dictionary: EN_DICTIONARY,
           ready: true,
           pendingLang: null,
-          errorLang: 'vi',
+          errorLang: target,
         });
       });
     return () => {
@@ -211,13 +226,13 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       });
       return;
     }
-    const loaded = getLoadedViDictionary();
+    const loaded = getLoadedDictionary(next);
     if (loaded) {
       requestRef.current += 1;
-      safeStorageSet('local', 'admin.lang', 'vi');
-      setTimeLang('vi');
+      safeStorageSet('local', 'admin.lang', next);
+      setTimeLang(next);
       setState({
-        lang: 'vi',
+        lang: next,
         dictionary: loaded,
         ready: true,
         pendingLang: null,
@@ -225,22 +240,22 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       });
       return;
     }
-    // Keep the current locale rendered while the Vietnamese chunk loads. The
+    // Keep the current locale rendered while the locale chunk loads. The
     // saved preference changes only once the dictionary is actually available,
     // so a failed fetch leaves the previous preference and locale intact.
     const token = ++requestRef.current;
     setState((current) => (
       current.ready
-        ? { ...current, pendingLang: 'vi', errorLang: null }
+        ? { ...current, pendingLang: next, errorLang: null }
         : current
     ));
-    loadViDictionary()
+    loadLocaleDictionary(next)
       .then((dictionary) => {
         if (requestRef.current !== token) return;
-        safeStorageSet('local', 'admin.lang', 'vi');
-        setTimeLang('vi');
+        safeStorageSet('local', 'admin.lang', next);
+        setTimeLang(next);
         setState({
-          lang: 'vi',
+          lang: next,
           dictionary,
           ready: true,
           pendingLang: null,
@@ -252,14 +267,14 @@ export function I18nProvider({ children }: { children: ReactNode }) {
         setState((current) => ({
           ...current,
           pendingLang: null,
-          errorLang: 'vi',
+          errorLang: next,
         }));
       });
   }, []);
 
   const t = useCallback(
     (key: StringKey, vars?: Record<string, string | number>) => {
-      let out: string = state.dictionary[key] ?? key;
+      let out: string = state.dictionary[key] ?? EN_DICTIONARY[key] ?? key;
       for (const [name, val] of Object.entries(vars ?? {})) {
         out = out.replaceAll(`{${name}}`, () => String(val));
       }

@@ -8,8 +8,13 @@ const loader = vi.hoisted(() => ({
 }));
 
 vi.mock('../../src/locales/loader', () => ({
+  getLoadedDictionary: () => loader.loaded,
+  loadLocaleDictionary: () => loader.load(),
   getLoadedViDictionary: () => loader.loaded,
   loadViDictionary: () => loader.load(),
+  resetLocaleDictionaryCacheForTest: () => {
+    loader.loaded = null;
+  },
   resetViDictionaryCacheForTest: () => {
     loader.loaded = null;
   },

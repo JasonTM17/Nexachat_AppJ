@@ -8,6 +8,10 @@ import {
 } from '../../src/locales/loader';
 import { en as EN_STRINGS } from '../../src/locales/en';
 import VI_STRINGS from '../../src/locales/vi';
+import JA_STRINGS from '../../src/locales/ja';
+import KO_STRINGS from '../../src/locales/ko';
+import ZH_STRINGS from '../../src/locales/zh';
+import ES_STRINGS from '../../src/locales/es';
 import { timeLocale } from '../../src/lib/locale';
 import type { ReactNode } from 'react';
 
@@ -197,16 +201,26 @@ describe('i18n', () => {
     expect(result.current.t('nonexistent.key' as never)).toBe('nonexistent.key');
   });
 
-  it('keeps the en and vi key sets identical and every value non-empty', () => {
+  it('keeps all 6 locale key sets identical with matching placeholders and non-empty values', () => {
     const enKeys = Object.keys(EN_STRINGS).sort();
-    const viKeys = Object.keys(VI_STRINGS).sort();
-    expect(viKeys).toEqual(enKeys);
-    for (const key of enKeys as (keyof typeof EN_STRINGS)[]) {
-      expect(EN_STRINGS[key].length).toBeGreaterThan(0);
-      expect(VI_STRINGS[key].length).toBeGreaterThan(0);
+    const placeholders = (text: string) =>
+      [...text.matchAll(/\{[A-Za-z0-9_]+\}/g)].map((m) => m[0]).sort();
+    for (const [code, dict] of [
+      ['vi', VI_STRINGS],
+      ['ja', JA_STRINGS],
+      ['ko', KO_STRINGS],
+      ['zh', ZH_STRINGS],
+      ['es', ES_STRINGS],
+    ] as const) {
+      expect(Object.keys(dict).sort(), `${code} keys`).toEqual(enKeys);
+      for (const key of enKeys as (keyof typeof EN_STRINGS)[]) {
+        expect(dict[key].length, `${code}.${key} non-empty`).toBeGreaterThan(0);
+        expect(placeholders(dict[key]), `${code}.${key} placeholders`).toEqual(
+          placeholders(EN_STRINGS[key]),
+        );
+      }
+      expect(dict['lang.loadFailed'], `${code}.lang.loadFailed`).toBeTruthy();
     }
-    expect(EN_STRINGS['lang.loadFailed']).toBeTruthy();
-    expect(VI_STRINGS['lang.loadFailed']).toBeTruthy();
   });
 
   it('falls back to en when localStorage contains an invalid admin.lang value', () => {
