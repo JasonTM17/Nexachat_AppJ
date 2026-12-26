@@ -29,7 +29,73 @@ const copy = {
     themeToLight: 'Switch to light theme',
     alternativesLabel: 'Other options',
   },
+  ja: {
+    heading: 'NexaChat に接続できません',
+    instruction: 'インターネット接続を確認し、「再試行」を選択してください。',
+    crashHeading: 'NexaChat が予期せず停止しました',
+    crashInstruction: 'セッションが異常終了しました。「再試行」で開き直してください。',
+    action: '再試行',
+    retrying: '再接続しています…',
+    stillOffline: 'まだオフラインです。接続を確認してもう一度お試しください。',
+    retrySlow: '再接続に時間がかかっています。接続を確認してもう一度お試しください。',
+    webLink: 'Web 版 NexaChat を開く',
+    downloadLink: 'デスクトップ版をダウンロード',
+    themeToDark: 'ダークテーマに切替',
+    themeToLight: 'ライトテーマに切替',
+    alternativesLabel: 'その他のオプション',
+  },
+  ko: {
+    heading: 'NexaChat에 연결할 수 없습니다',
+    instruction: '인터넷 연결을 확인한 후 다시 시도를 선택하세요.',
+    crashHeading: 'NexaChat이 예기치 않게 중지되었습니다',
+    crashInstruction: '앱 세션이 비정상 종료되었습니다. 다시 시도를 선택해 여세요.',
+    action: '다시 시도',
+    retrying: '다시 연결하는 중…',
+    stillOffline: '여전히 오프라인 상태입니다. 연결을 확인하고 다시 시도하세요.',
+    retrySlow: '다시 연결하는 데 예상보다 오래 걸립니다. 연결을 확인하고 다시 시도하세요.',
+    webLink: '웹에서 NexaChat 열기',
+    downloadLink: '데스크톱용 다운로드',
+    themeToDark: '다크 테마로 전환',
+    themeToLight: '라이트 테마로 전환',
+    alternativesLabel: '기타 옵션',
+  },
+  zh: {
+    heading: '无法连接到 NexaChat',
+    instruction: '请检查网络连接，然后点击“重试”。',
+    crashHeading: 'NexaChat 意外停止',
+    crashInstruction: '应用会话异常退出。点击“重试”重新打开。',
+    action: '重试',
+    retrying: '正在重新连接…',
+    stillOffline: '仍处于离线状态。请检查网络后重试。',
+    retrySlow: '重连耗时较长。请检查网络后重试。',
+    webLink: '在网页端打开 NexaChat',
+    downloadLink: '下载桌面版',
+    themeToDark: '切换到深色主题',
+    themeToLight: '切换到浅色主题',
+    alternativesLabel: '其他选项',
+  },
+  es: {
+    heading: 'No se puede conectar con NexaChat',
+    instruction: 'Comprueba tu conexión a internet y selecciona Reintentar.',
+    crashHeading: 'NexaChat se detuvo inesperadamente',
+    crashInstruction: 'La sesión se cerró inesperadamente. Selecciona Reintentar para recargar.',
+    action: 'Reintentar',
+    retrying: 'Intentando reconectar…',
+    stillOffline: 'Sigue sin conexión. Comprueba tu red y vuelve a intentarlo.',
+    retrySlow: 'La reconexión tarda más de lo esperado. Comprueba tu red y vuelve a intentarlo.',
+    webLink: 'Abrir NexaChat en la web',
+    downloadLink: 'Descargar para escritorio',
+    themeToDark: 'Cambiar a tema oscuro',
+    themeToLight: 'Cambiar a tema claro',
+    alternativesLabel: 'Otras opciones',
+  },
 };
+
+const SUPPORTED_LANGS = new Set(['vi', 'en', 'ja', 'ko', 'zh', 'es']);
+function normLang(value) {
+  const raw = String(value || '').trim().toLowerCase().split(/[-_]/, 1)[0];
+  return SUPPORTED_LANGS.has(raw) ? raw : null;
+}
 
 const RETRY_TIMEOUT_MS = 8000;
 const ONLINE_RETRY_DEBOUNCE_MS = 1500;
@@ -37,7 +103,7 @@ const LANG_KEY = 'nexachat-lang';
 const SOCIAL_LANG_KEY = 'social.language';
 const THEME_KEY = 'social.theme.v2';
 const search = window.location?.search || '';
-const languageFromQuery = /[?&]lang=(vi|en)(?:&|$)/i.exec(search)?.[1]?.toLowerCase() || null;
+const languageFromQuery = normLang(/[?&]lang=([a-z]{2}(?:-[a-z0-9]+)?)(?:&|$)/i.exec(search)?.[1]);
 const themeFromQuery = /[?&]theme=(light|dark)(?:&|$)/i.exec(search)?.[1]?.toLowerCase() || null;
 
 // file:// storage can be unavailable or read-only; every access degrades to
@@ -60,10 +126,7 @@ function writeStorage(key, value) {
 }
 
 function storedLanguage() {
-  const primary = readStorage(LANG_KEY);
-  if (primary === 'vi' || primary === 'en') return primary;
-  const shared = readStorage(SOCIAL_LANG_KEY);
-  return shared === 'vi' || shared === 'en' ? shared : null;
+  return normLang(readStorage(LANG_KEY)) || normLang(readStorage(SOCIAL_LANG_KEY));
 }
 
 function storedTheme() {
@@ -91,7 +154,8 @@ function setThemeAttribute(value) {
 
 let language = languageFromQuery
   || storedLanguage()
-  || (String(navigator?.language || '').toLowerCase().split('-')[0] === 'vi' ? 'vi' : 'en');
+  || normLang(navigator?.language)
+  || 'en';
 const isCrash = /[?&]reason=crash(?:&|$)/.test(search);
 const retryFailed = /[?&]retryFailed=1(?:&|$)/.test(search);
 const retryButton = document.getElementById('retry-btn');
@@ -161,12 +225,13 @@ function render() {
 }
 
 function selectLanguage(next) {
-  if (next !== 'vi' && next !== 'en') return;
-  if (next === language) {
+  const resolved = normLang(next);
+  if (!resolved) return;
+  if (resolved === language) {
     render();
     return;
   }
-  language = next;
+  language = resolved;
   writeStorage(LANG_KEY, language);
   writeStorage(SOCIAL_LANG_KEY, language);
   if (typeof window.nexachatDesktop?.setLanguage === 'function') {

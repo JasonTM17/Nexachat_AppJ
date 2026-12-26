@@ -17,28 +17,92 @@ function constantTimeEqual(a, b) {
 }
 
 function buildCallbackHtml(nonce, locale) {
-  const isVi = String(locale || '').toLowerCase().startsWith('vi');
-  const title = isVi ? 'Đăng nhập Google — NexaChat Desktop' : 'Google Sign-In — NexaChat Desktop';
-  const heading = isVi ? 'Đang hoàn tất đăng nhập…' : 'Completing sign-in…';
-  const doneHeading = isVi ? 'Đăng nhập hoàn tất' : 'Sign-in complete';
-  const failHeading = isVi ? 'Chưa hoàn tất đăng nhập' : 'Sign-in not completed';
-  const cancelledHeading = isVi ? 'Đăng nhập đã bị hủy' : 'Sign-in cancelled';
-  const doneMsg = isVi
-    ? 'Đã chuyển kết quả về NexaChat Desktop. Bạn có thể đóng tab trình duyệt này.'
-    : 'Sign-in handed back to NexaChat Desktop. You can close this browser tab.';
-  const failMsg = isVi
-    ? 'Không thể chuyển kết quả về NexaChat Desktop. Vui lòng đóng tab này và thử lại trong ứng dụng.'
-    : 'Could not complete handoff to NexaChat Desktop. Please close this tab and try again in the app.';
-  const cancelledMsg = isVi
-    ? 'Bạn đã hủy đăng nhập Google. Hãy quay lại NexaChat Desktop và thử lại.'
-    : 'Google sign-in was cancelled. Return to NexaChat Desktop and try again.';
-  const expiredHeading = isVi ? 'Yêu cầu đăng nhập đã hết hạn' : 'Sign-in request expired';
-  const expiredMsg = isVi
-    ? 'Phiên đăng nhập Google này đã hết hạn hoặc đã được hoàn tất. Hãy quay lại NexaChat Desktop và bắt đầu lại.'
-    : 'This Google sign-in request has expired or was already completed. Return to NexaChat Desktop and start again.';
+  const primary = String(locale || '').trim().toLowerCase().split(/[-_]/, 1)[0];
+  const CALLBACK_COPY = {
+    en: {
+      lang: 'en',
+      title: 'Google Sign-In — NexaChat Desktop',
+      heading: 'Completing sign-in…',
+      doneHeading: 'Sign-in complete',
+      failHeading: 'Sign-in not completed',
+      cancelledHeading: 'Sign-in cancelled',
+      doneMsg: 'Sign-in handed back to NexaChat Desktop. You can close this browser tab.',
+      failMsg: 'Could not complete handoff to NexaChat Desktop. Please close this tab and try again in the app.',
+      cancelledMsg: 'Google sign-in was cancelled. Return to NexaChat Desktop and try again.',
+      expiredHeading: 'Sign-in request expired',
+      expiredMsg: 'This Google sign-in request has expired or was already completed. Return to NexaChat Desktop and start again.',
+    },
+    vi: {
+      lang: 'vi',
+      title: 'Đăng nhập Google — NexaChat Desktop',
+      heading: 'Đang hoàn tất đăng nhập…',
+      doneHeading: 'Đăng nhập hoàn tất',
+      failHeading: 'Chưa hoàn tất đăng nhập',
+      cancelledHeading: 'Đăng nhập đã bị hủy',
+      doneMsg: 'Đã chuyển kết quả về NexaChat Desktop. Bạn có thể đóng tab trình duyệt này.',
+      failMsg: 'Không thể chuyển kết quả về NexaChat Desktop. Vui lòng đóng tab này và thử lại trong ứng dụng.',
+      cancelledMsg: 'Bạn đã hủy đăng nhập Google. Hãy quay lại NexaChat Desktop và thử lại.',
+      expiredHeading: 'Yêu cầu đăng nhập đã hết hạn',
+      expiredMsg: 'Phiên đăng nhập Google này đã hết hạn hoặc đã được hoàn tất. Hãy quay lại NexaChat Desktop và bắt đầu lại.',
+    },
+    ja: {
+      lang: 'ja',
+      title: 'Google でログイン — NexaChat Desktop',
+      heading: 'ログイン処理を完了しています…',
+      doneHeading: 'ログイン完了',
+      failHeading: 'ログインできませんでした',
+      cancelledHeading: 'ログインがキャンセルされました',
+      doneMsg: 'NexaChat Desktop に結果を送信しました。このタブは閉じて構いません。',
+      failMsg: 'NexaChat Desktop への引き継ぎに失敗しました。このタブを閉じてアプリからやり直してください。',
+      cancelledMsg: 'Google ログインがキャンセルされました。NexaChat Desktop に戻って再試行してください。',
+      expiredHeading: 'ログインリクエストの有効期限切れ',
+      expiredMsg: 'このリクエストは期限切れか、すでに完了しています。NexaChat Desktop に戻ってやり直してください。',
+    },
+    ko: {
+      lang: 'ko',
+      title: 'Google 로그인 — NexaChat Desktop',
+      heading: '로그인을 완료하는 중…',
+      doneHeading: '로그인 완료',
+      failHeading: '로그인이 완료되지 않았습니다',
+      cancelledHeading: '로그인이 취소되었습니다',
+      doneMsg: 'NexaChat Desktop으로 결과를 전달했습니다. 이 브라우저 탭을 닫으셔도 됩니다.',
+      failMsg: 'NexaChat Desktop으로 전달하지 못했습니다. 이 탭을 닫고 앱에서 다시 시도하세요.',
+      cancelledMsg: 'Google 로그인이 취소되었습니다. NexaChat Desktop으로 돌아가 다시 시도하세요.',
+      expiredHeading: '로그인 요청 만료',
+      expiredMsg: '이 Google 로그인 요청은 만료되었거나 이미 완료되었습니다. NexaChat Desktop에서 다시 시작하세요.',
+    },
+    zh: {
+      lang: 'zh-CN',
+      title: 'Google 登录 — NexaChat Desktop',
+      heading: '正在完成登录…',
+      doneHeading: '登录完成',
+      failHeading: '登录未完成',
+      cancelledHeading: '登录已取消',
+      doneMsg: '结果已传回 NexaChat Desktop。您可以关闭此浏览器标签页。',
+      failMsg: '无法将结果传回 NexaChat Desktop。请关闭此标签页并在应用中重试。',
+      cancelledMsg: '已取消 Google 登录。请返回 NexaChat Desktop 重试。',
+      expiredHeading: '登录请求已过期',
+      expiredMsg: '此 Google 登录请求已过期或已完成。请返回 NexaChat Desktop 重新开始。',
+    },
+    es: {
+      lang: 'es',
+      title: 'Iniciar sesión con Google — NexaChat Desktop',
+      heading: 'Completando inicio de sesión…',
+      doneHeading: 'Inicio de sesión completado',
+      failHeading: 'No se completó el inicio de sesión',
+      cancelledHeading: 'Inicio de sesión cancelado',
+      doneMsg: 'Inicio de sesión devuelto a NexaChat Desktop. Puedes cerrar esta pestaña.',
+      failMsg: 'No se pudo completar el retorno a NexaChat Desktop. Cierra esta pestaña y vuelve a intentarlo en la aplicación.',
+      cancelledMsg: 'Se canceló el inicio de sesión con Google. Vuelve a NexaChat Desktop e inténtalo de nuevo.',
+      expiredHeading: 'Solicitud de inicio de sesión caducada',
+      expiredMsg: 'Esta solicitud de Google ha caducado o ya se completó. Vuelve a NexaChat Desktop e inténtalo de nuevo.',
+    },
+  };
+  const c = CALLBACK_COPY[primary] || CALLBACK_COPY.en;
+  const { title, heading, doneHeading, failHeading, cancelledHeading, doneMsg, failMsg, cancelledMsg, expiredHeading, expiredMsg } = c;
 
   return `<!DOCTYPE html>
-<html lang="${isVi ? 'vi' : 'en'}">
+<html lang="${c.lang}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">

@@ -11,9 +11,13 @@ test('languageFromHash accepts only supported pane anchors', () => {
   assert.equal(languageFromHash(''), null);
 });
 
-test('preferredLanguage requires both a stored choice and a matching pane', () => {
+test('preferredLanguage requires both a stored choice and a matching pane, mapping app-only locales to en', () => {
   assert.equal(preferredLanguage('en', () => true), 'en');
   assert.equal(preferredLanguage('vi', () => true), 'vi');
+  assert.equal(preferredLanguage('ja', (lang) => lang === 'en'), 'en');
+  assert.equal(preferredLanguage('ko', (lang) => lang === 'en'), 'en');
+  assert.equal(preferredLanguage('zh-CN', (lang) => lang === 'en'), 'en');
+  assert.equal(preferredLanguage('es', (lang) => lang === 'en'), 'en');
   assert.equal(preferredLanguage('fr', () => true), null);
   assert.equal(preferredLanguage('en', () => false), null);
   assert.equal(preferredLanguage(null, () => true), null);
@@ -111,7 +115,7 @@ test('lang.js preserves non-language deep-link anchors and social-app.js syncs n
   assert.match(langJs, /titleVi/);
   assert.match(langJs, /href\.startsWith\('#lang-'\)/);
   const socialAppJs = readFileSync(new URL('../../site/social/social-app.js', import.meta.url), 'utf8');
-  assert.match(socialAppJs, /setItem\(SITE_LANGUAGE_KEY,\s*lang\)/);
+  assert.match(socialAppJs, /setItem\(SITE_LANGUAGE_KEY,\s*lang === 'vi' \? 'vi' : 'en'\)/);
   assert.match(langJs, /skip-link/);
 });
 

@@ -86,6 +86,19 @@ class WelcomeMailContentTest {
     }
 
     @Test
+    void buildsLocalizedWelcomeTemplatesForJapaneseKoreanChineseAndSpanish() {
+        WelcomeMailContent ja = WelcomeMailContent.forGoogleSignUp("Kenji", "k@example.com", CREATED_AT, Locale.JAPANESE);
+        WelcomeMailContent ko = WelcomeMailContent.forGoogleSignUp("Minji", "m@example.com", CREATED_AT, Locale.KOREAN);
+        WelcomeMailContent zh = WelcomeMailContent.forGoogleSignUp("Wei", "w@example.com", CREATED_AT, Locale.forLanguageTag("zh-Hans-CN"));
+        WelcomeMailContent es = WelcomeMailContent.forGoogleSignUp("Sofía", "s@example.com", CREATED_AT, Locale.forLanguageTag("es-ES"));
+
+        assertThat(ja.html()).contains("lang=\"ja\"").contains("Kenji さん").contains("2026-12-23 09:15 UTC");
+        assertThat(ko.html()).contains("lang=\"ko\"").contains("Minji님").contains("2026-12-23 09:15 UTC");
+        assertThat(zh.html()).contains("lang=\"zh-CN\"").contains("欢迎您，Wei").contains("2026-12-23 09:15 UTC");
+        assertThat(es.html()).contains("lang=\"es\"").contains("Sofía").contains("Dec 23, 2026 at 09:15 UTC");
+    }
+
+    @Test
     void welcomeEmailToStringOmitsRecipientAndDisplayName() {
         WelcomeEmail email = new WelcomeEmail(
                 "private@example.com", "Secret Name", CREATED_AT, VIETNAMESE, "welcome-google-1");

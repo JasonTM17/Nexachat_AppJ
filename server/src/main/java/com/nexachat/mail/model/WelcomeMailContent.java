@@ -28,6 +28,8 @@ public record WelcomeMailContent(String subject, String text, String html) {
             DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm 'UTC'").withZone(ZoneOffset.UTC);
     private static final DateTimeFormatter EN_TIME =
             DateTimeFormatter.ofPattern("MMM d, yyyy 'at' HH:mm 'UTC'", Locale.ENGLISH).withZone(ZoneOffset.UTC);
+    private static final DateTimeFormatter ISO_UTC_TIME =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'").withZone(ZoneOffset.UTC);
 
     private record FeatureItem(String title, String description) {
     }
@@ -116,18 +118,154 @@ public record WelcomeMailContent(String subject, String text, String html) {
             "This message was sent automatically, please do not reply."
     );
 
+    private static final Copy JAPANESE = new Copy(
+            "ja",
+            "NexaChat へようこそ",
+            "Google アカウントで NexaChat アカウントが作成されました。",
+            "Google OAuth · 認証済み",
+            "%s さん、NexaChat へようこそ！",
+            "NexaChat へようこそ！",
+            "Google でログインにより、NexaChat アカウントの作成と認証が完了しました。モバイル、Web、デスクトップですぐにチャットを始められます。",
+            "アカウントのメール",
+            "ログイン方法",
+            "Google OAuth（認証済み）",
+            "作成日時",
+            "すぐに使える主な機能",
+            new FeatureItem[] {
+                    new FeatureItem(
+                            "1対1・グループチャット",
+                            "プライベートな会話やグループ作成、写真・動画・ファイルの共有がすべての端末で同期されます。"),
+                    new FeatureItem(
+                            "音声通話・ビデオ通話",
+                            "WebRTC によるクリアな通話に加え、位置情報共有やチャット内アンケートも利用できます。"),
+                    new FeatureItem(
+                            "AI 要約とアカウント保護",
+                            "スマートな会話要約、多言語サポート、プロフィールからの細かなプライバシー設定に対応しています。")
+            },
+            "NexaChat を開く",
+            "ご自身での操作ではありませんか？",
+            "Google でこの NexaChat アカウントを作成していない場合は、Google アカウントのサードパーティアプリのアクセスを確認し、NexaChat の設定からアカウントを削除してください。",
+            "NexaChat · 高速で安全なメッセージング",
+            "このメールは自動送信されています。返信しないでください。"
+    );
+
+    private static final Copy KOREAN = new Copy(
+            "ko",
+            "NexaChat에 오신 것을 환영합니다",
+            "Google 계정으로 NexaChat 계정이 생성되었습니다.",
+            "Google OAuth · 인증됨",
+            "%s님, NexaChat에 오신 것을 환영합니다!",
+            "NexaChat에 오신 것을 환영합니다!",
+            "Google 로그인으로 NexaChat 계정 생성 및 인증이 완료되었습니다. 모바일, 웹, 데스크톱에서 바로 대화를 시작할 수 있습니다.",
+            "계정 이메일",
+            "로그인 방법",
+            "Google OAuth (인증됨)",
+            "생성 일시",
+            "바로 사용할 수 있는 기능",
+            new FeatureItem[] {
+                    new FeatureItem(
+                            "1:1 및 그룹 메시지",
+                            "모든 기기에서 동기화되는 개인 대화, 그룹 채팅, 사진·동영상·파일 공유를 지원합니다."),
+                    new FeatureItem(
+                            "음성 및 영상 통화",
+                            "WebRTC 기반의 선명한 통화와 함께 실시간 위치 공유, 채팅 투표 기능을 이용할 수 있습니다."),
+                    new FeatureItem(
+                            "AI 요약 및 계정 보안",
+                            "스마트 대화 요약, 다국어 지원, 프로필의 개인정보 보호 설정을 제공합니다.")
+            },
+            "NexaChat 열기",
+            "본인이 만든 계정이 아닌가요?",
+            "Google로 이 NexaChat 계정을 만들지 않으셨다면 Google 계정의 서드파티 앱 액세스 권한을 확인하고 NexaChat 설정에서 계정을 삭제하세요.",
+            "NexaChat · 빠르고 안전한 메시징",
+            "이 메일은 자동으로 발송되었습니다. 회신하지 마세요."
+    );
+
+    private static final Copy CHINESE = new Copy(
+            "zh-CN",
+            "欢迎使用 NexaChat",
+            "您的 NexaChat 账号已通过 Google 创建成功。",
+            "Google OAuth · 已验证",
+            "欢迎您，%s！",
+            "欢迎使用 NexaChat！",
+            "您的 NexaChat 账号已通过 Google 登录自动创建并完成验证。您现在可以在手机、网页和桌面端开始聊天。",
+            "账号邮箱",
+            "登录方式",
+            "Google OAuth（已验证）",
+            "创建时间",
+            "立即体验主要功能",
+            new FeatureItem[] {
+                    new FeatureItem(
+                            "即时私聊与群聊",
+                            "在所有设备上同步私密聊天、创建群组并分享照片、视频和文件。"),
+                    new FeatureItem(
+                            "语音与视频通话",
+                            "通过 WebRTC 进行清晰通话，并支持位置共享与群内投票。"),
+                    new FeatureItem(
+                            "AI 摘要与账号安全",
+                            "支持智能对话摘要、多语言界面以及完善的个人隐私控制。")
+            },
+            "打开 NexaChat",
+            "不是您本人操作？",
+            "如果您未使用 Google 创建此 NexaChat 账号，请在 Google 账号设置中检查第三方应用权限，并在 NexaChat 设置中删除该账号。",
+            "NexaChat · 快速、安全的即时通讯",
+            "此邮件为系统自动发送，请勿回复。"
+    );
+
+    private static final Copy SPANISH = new Copy(
+            "es",
+            "Te damos la bienvenida a NexaChat",
+            "Tu cuenta de NexaChat se ha creado con Google.",
+            "Google OAuth · Verificado",
+            "¡Te damos la bienvenida a NexaChat, %s!",
+            "¡Te damos la bienvenida a NexaChat!",
+            "Tu cuenta de NexaChat se ha creado y verificado con Iniciar sesión con Google. Ya puedes chatear en móvil, web y escritorio.",
+            "Correo de la cuenta",
+            "Método de acceso",
+            "Google OAuth (Verificado)",
+            "Creada",
+            "Lo que puedes hacer desde ahora",
+            new FeatureItem[] {
+                    new FeatureItem(
+                            "Mensajería 1:1 y en grupo",
+                            "Chatea en privado, crea grupos y comparte fotos, vídeos y archivos sincronizados en todos tus dispositivos."),
+                    new FeatureItem(
+                            "Llamadas de voz y vídeo",
+                            "Conéctate con claridad mediante WebRTC, comparte ubicación y crea encuestas en el chat."),
+                    new FeatureItem(
+                            "Resúmenes con IA y seguridad",
+                            "Ponte al día con resúmenes inteligentes, soporte multilingüe y controles de privacidad en tu perfil.")
+            },
+            "Abrir NexaChat",
+            "¿No creaste esta cuenta?",
+            "Si no te registraste en NexaChat con Google, revisa el acceso de aplicaciones de terceros en tu Cuenta de Google y elimina la cuenta en la configuración de NexaChat.",
+            "NexaChat · Mensajería rápida y privada",
+            "Este mensaje se envió automáticamente; no respondas."
+    );
+
     public static WelcomeMailContent forGoogleSignUp(
             String displayName,
             String email,
             Instant createdAt,
             Locale locale
     ) {
-        boolean vietnamese = locale != null && "vi".equalsIgnoreCase(locale.getLanguage());
-        Copy copy = vietnamese ? VIETNAMESE : ENGLISH;
+        String lang = locale == null ? "en" : locale.getLanguage().toLowerCase(Locale.ROOT);
+        Copy copy = switch (lang) {
+            case "vi" -> VIETNAMESE;
+            case "ja" -> JAPANESE;
+            case "ko" -> KOREAN;
+            case "zh" -> CHINESE;
+            case "es" -> SPANISH;
+            default -> ENGLISH;
+        };
+        DateTimeFormatter formatter = switch (lang) {
+            case "vi" -> VI_TIME;
+            case "ja", "ko", "zh" -> ISO_UTC_TIME;
+            default -> EN_TIME;
+        };
         String cleanName = sanitizeDisplayName(displayName);
         String cleanEmail = email == null ? "" : email.trim();
         Instant timestamp = createdAt == null ? Instant.now() : createdAt;
-        String formattedTime = (vietnamese ? VI_TIME : EN_TIME).format(timestamp);
+        String formattedTime = formatter.format(timestamp);
         String heading = cleanName.isEmpty()
                 ? copy.headingGeneric()
                 : copy.headingNamed().formatted(cleanName);

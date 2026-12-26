@@ -1,6 +1,7 @@
 const STORAGE_KEY = 'nexachat-lang';
 const SOCIAL_STORAGE_KEY = 'social.language';
 const LANGUAGES = new Set(['vi', 'en']);
+const APP_ONLY_LANGUAGES = new Set(['ja', 'ko', 'zh', 'es']);
 
 export function languageFromHash(hash) {
   const match = /^#lang-(vi|en)$/.exec(String(hash || ''));
@@ -8,7 +9,10 @@ export function languageFromHash(hash) {
 }
 
 export function preferredLanguage(stored, hasPane) {
-  return LANGUAGES.has(stored) && hasPane(stored) ? stored : null;
+  if (LANGUAGES.has(stored) && hasPane(stored)) return stored;
+  const primary = String(stored || '').trim().toLowerCase().split(/[-_]/, 1)[0];
+  if (APP_ONLY_LANGUAGES.has(primary) && hasPane('en')) return 'en';
+  return null;
 }
 
 function readStored() {
@@ -16,7 +20,9 @@ function readStored() {
     const primary = localStorage.getItem(STORAGE_KEY);
     if (LANGUAGES.has(primary)) return primary;
     const shared = localStorage.getItem(SOCIAL_STORAGE_KEY);
-    return LANGUAGES.has(shared) ? shared : null;
+    if (LANGUAGES.has(shared)) return shared;
+    const sharedBase = String(shared || '').trim().toLowerCase().split(/[-_]/, 1)[0];
+    return APP_ONLY_LANGUAGES.has(sharedBase) ? 'en' : null;
   } catch {
     return null;
   }
@@ -25,6 +31,11 @@ function readStored() {
 function store(language) {
   try {
     localStorage.setItem(STORAGE_KEY, language);
+    const shared = localStorage.getItem(SOCIAL_STORAGE_KEY);
+    const sharedBase = String(shared || '').trim().toLowerCase().split(/[-_]/, 1)[0];
+    // Preserve non-VI/EN app language selections (ja, ko, zh, es) when the
+    // public site falls back to English automatically.
+    if (language === 'en' && APP_ONLY_LANGUAGES.has(sharedBase)) return;
     localStorage.setItem(SOCIAL_STORAGE_KEY, language);
   } catch {
     // Storage can be unavailable in private browsing; the page still works.

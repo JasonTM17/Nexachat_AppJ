@@ -19,6 +19,11 @@ test('preference normalizers accept only supported languages and themes', () => 
   assert.equal(normalizeLanguage('vi-VN'), 'vi');
   assert.equal(normalizeLanguage(' EN '), 'en');
   assert.equal(normalizeLanguage('en_US'), 'en');
+  assert.equal(normalizeLanguage('ja-JP'), 'ja');
+  assert.equal(normalizeLanguage('ko'), 'ko');
+  assert.equal(normalizeLanguage('zh-CN'), 'zh');
+  assert.equal(normalizeLanguage('zh_Hans'), 'zh');
+  assert.equal(normalizeLanguage('es-ES'), 'es');
   for (const bad of ['', 'fr', 'fr-FR', null, undefined, 42]) {
     assert.equal(normalizeLanguage(bad), null, String(bad));
   }

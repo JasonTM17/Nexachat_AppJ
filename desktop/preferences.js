@@ -3,12 +3,13 @@ const path = require('node:path');
 const PREFERENCES_FILE = 'preferences.json';
 const MAX_PREFERENCES_BYTES = 4096;
 
+const SUPPORTED_LANGUAGES = new Set(['vi', 'en', 'ja', 'ko', 'zh', 'es']);
+
 function normalizeLanguage(value) {
   const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
   if (!raw) return null;
-  if (raw === 'vi' || raw.startsWith('vi-') || raw.startsWith('vi_')) return 'vi';
-  if (raw === 'en' || raw.startsWith('en-') || raw.startsWith('en_')) return 'en';
-  return null;
+  const primary = raw.split(/[-_]/, 1)[0];
+  return SUPPORTED_LANGUAGES.has(primary) ? primary : null;
 }
 
 function normalizeTheme(value) {

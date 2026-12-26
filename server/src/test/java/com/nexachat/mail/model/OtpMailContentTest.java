@@ -9,9 +9,17 @@ public class OtpMailContentTest {
     private static final Locale VIETNAMESE = Locale.forLanguageTag("vi");
 
     @Test
-    public void everyPurposeCarriesTheCodeInSubjectFreeTextAndHtmlInBothLanguages() {
+    public void everyPurposeCarriesTheCodeInSubjectFreeTextAndHtmlInAllSupportedLanguages() {
+        Locale[] locales = {
+                Locale.ENGLISH,
+                VIETNAMESE,
+                Locale.JAPANESE,
+                Locale.KOREAN,
+                Locale.SIMPLIFIED_CHINESE,
+                Locale.forLanguageTag("es")
+        };
         for (OtpPurpose purpose : OtpPurpose.values()) {
-            for (Locale locale : new Locale[] {Locale.ENGLISH, VIETNAMESE}) {
+            for (Locale locale : locales) {
                 OtpMailContent content = OtpMailContent.forCode(purpose, "482916", locale);
 
                 assertThat(content.subject()).isNotBlank().doesNotContain("482916");
@@ -21,6 +29,23 @@ public class OtpMailContentTest {
                 assertThat(content.html()).doesNotContain("http", "<a ", "<img");
             }
         }
+    }
+
+    @Test
+    public void newLocalesRenderDistinctLocalizedCopyAndHtmlLang() {
+        OtpMailContent ja = OtpMailContent.forCode(OtpPurpose.RESET_PASSWORD, "482916", Locale.JAPANESE);
+        OtpMailContent ko = OtpMailContent.forCode(OtpPurpose.RESET_PASSWORD, "482916", Locale.KOREAN);
+        OtpMailContent zh = OtpMailContent.forCode(OtpPurpose.RESET_PASSWORD, "482916", Locale.forLanguageTag("zh-CN"));
+        OtpMailContent es = OtpMailContent.forCode(OtpPurpose.RESET_PASSWORD, "482916", Locale.forLanguageTag("es-ES"));
+
+        assertThat(ja.html()).contains("lang=\"ja\"");
+        assertThat(ja.subject()).contains("パスワード");
+        assertThat(ko.html()).contains("lang=\"ko\"");
+        assertThat(ko.subject()).contains("비밀번호");
+        assertThat(zh.html()).contains("lang=\"zh-CN\"");
+        assertThat(zh.subject()).contains("密码");
+        assertThat(es.html()).contains("lang=\"es\"");
+        assertThat(es.subject()).contains("contraseña");
     }
 
     @Test
