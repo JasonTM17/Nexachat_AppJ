@@ -1,6 +1,7 @@
 package com.nexachat.feature.streak.viewmodel;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
@@ -186,6 +187,12 @@ public final class StreakSettingsViewModel extends ViewModel {
                             }
                         },
                         error -> updateFailed.postValue(true)));
+    }
+
+    public void setPreferredLanguage(@Nullable String lang) {
+        disposables.add(settings.setPreferredLanguage(lang)
+                .subscribeOn(Schedulers.io())
+                .subscribe(ignored -> { }, ignored -> { }));
     }
 
     /** Re-reads the server value, for example when the profile opens. */
