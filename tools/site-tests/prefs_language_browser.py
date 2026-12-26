@@ -53,6 +53,7 @@ class PrefsLanguageFixture(HomeFixture):
             "showSeen": True,
             "socialNotifications": False,
             "streakReminders": False,
+            "emailNotifications": False,
             "aiSummaryConsent": False,
         }
         self.calls = []

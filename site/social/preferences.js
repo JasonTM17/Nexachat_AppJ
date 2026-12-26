@@ -10,6 +10,8 @@ const copy = {
     push: 'Thông báo trên điện thoại', social: 'Hoạt động trên Social',
     activity: 'Nhận thông báo về lượt thích và bình luận.',
     streak: 'Nhắc giữ chuỗi', reminders: 'Nhắc bạn nhắn tin trước khi chuỗi trò chuyện kết thúc.',
+    email: 'Thông báo qua email',
+    emailHint: 'Nhận cập nhật ứng dụng và tin quan trọng qua email. Mã bảo mật vẫn luôn được gửi.',
     browser: 'Thông báo trên trình duyệt', browserEnable: 'Bật thông báo',
     browserDefault: 'Chưa bật trên trình duyệt này.',
     browserGranted: 'Đã bật trên trình duyệt này.',
@@ -26,6 +28,8 @@ const copy = {
     seen: 'Read receipts', receipts: 'Turn this off to hide read receipts in both directions.',
     push: 'Mobile notifications', social: 'Social activity', activity: 'Get notified about likes and comments.',
     streak: 'Streak reminders', reminders: 'Get a reminder to send a message before a chat streak ends.',
+    email: 'Email notifications',
+    emailHint: 'Receive app updates and announcements by email. Security codes are always sent.',
     browser: 'Browser notifications', browserEnable: 'Enable notifications',
     browserDefault: 'Not enabled on this browser.',
     browserGranted: 'Enabled on this browser.',
@@ -55,7 +59,7 @@ export function initPreferences({ $, client, expireSession, win = globalThis.win
   const browserLabel = maybeGet('browser');
   const browserState = maybeGet('browser-state');
   const browserEnable = maybeGet('browser-enable');
-  const fields = ['showPresence', 'showSeen', 'socialNotifications', 'streakReminders'];
+  const fields = ['showPresence', 'showSeen', 'socialNotifications', 'streakReminders', 'emailNotifications'];
   let text = copy.vi;
   let statusKey = '';
   let controller;
@@ -119,7 +123,7 @@ export function initPreferences({ $, client, expireSession, win = globalThis.win
     text = resolveCopy(copy, lang, 'preferences');
     get('label').textContent = text.title;
     for (const key of ['title', 'scope', 'privacy', 'presence', 'online', 'seen', 'receipts',
-      'push', 'social', 'activity', 'streak', 'reminders']) get(key).textContent = text[key];
+      'push', 'social', 'activity', 'streak', 'reminders', 'email', 'emailHint']) get(key).textContent = text[key];
     if (browserLabel) browserLabel.textContent = text.browser;
     updateBrowser();
     if (dialog.open) update(statusKey);

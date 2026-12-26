@@ -693,7 +693,7 @@ test('requestFile replays once after a 401 refresh and throws SocialSessionError
 });
 
 test('communication settings isolate valid booleans and confirm changes in the original session', async () => {
-  const values = { showPresence: true, showSeen: true, streakReminders: false, socialNotifications: false };
+  const values = { showPresence: true, showSeen: true, streakReminders: false, socialNotifications: false, emailNotifications: false };
   const writes = [];
   const client = createSocialClient(async (url, init) => {
     if (url.endsWith('/session/login')) return jsonResponse(200, authPayload('acct', 'refresh'));

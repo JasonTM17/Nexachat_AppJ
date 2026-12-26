@@ -11,9 +11,9 @@ import { initPreferences } from '../../site/social/preferences.js';
  * can switch the language while a load or save is still in flight.
  */
 
-const FIELDS = ['showPresence', 'showSeen', 'socialNotifications', 'streakReminders'];
+const FIELDS = ['showPresence', 'showSeen', 'socialNotifications', 'streakReminders', 'emailNotifications'];
 const STATIC_IDS = ['scope', 'privacy', 'presence', 'online', 'seen', 'receipts',
-  'push', 'social', 'activity', 'streak', 'reminders'];
+  'push', 'social', 'activity', 'streak', 'reminders', 'email', 'emailHint'];
 
 const COPY = {
   vi: {
@@ -24,6 +24,8 @@ const COPY = {
     push: 'Thông báo trên điện thoại', social: 'Hoạt động trên Social',
     activity: 'Nhận thông báo về lượt thích và bình luận.',
     streak: 'Nhắc giữ chuỗi', reminders: 'Nhắc bạn nhắn tin trước khi chuỗi trò chuyện kết thúc.',
+    email: 'Thông báo qua email',
+    emailHint: 'Nhận cập nhật ứng dụng và tin quan trọng qua email. Mã bảo mật vẫn luôn được gửi.',
     close: 'Đóng', cancel: 'Hủy', save: 'Lưu thay đổi', loading: 'Đang tải cài đặt…',
     saving: 'Đang lưu…', saved: 'Đã lưu thay đổi.', retry: 'Tải lại',
     failed: 'Chưa tải được cài đặt.', uncertain: 'Chưa xác nhận được thay đổi. Tải lại để kiểm tra.',
@@ -34,6 +36,8 @@ const COPY = {
     seen: 'Read receipts', receipts: 'Turn this off to hide read receipts in both directions.',
     push: 'Mobile notifications', social: 'Social activity', activity: 'Get notified about likes and comments.',
     streak: 'Streak reminders', reminders: 'Get a reminder to send a message before a chat streak ends.',
+    email: 'Email notifications',
+    emailHint: 'Receive app updates and announcements by email. Security codes are always sent.',
     close: 'Close', cancel: 'Cancel', save: 'Save changes', loading: 'Loading settings…',
     saving: 'Saving…', saved: 'Changes saved.', retry: 'Reload',
     failed: 'Could not load settings.', uncertain: 'Changes unconfirmed. Reload to check your settings.',
@@ -41,7 +45,7 @@ const COPY = {
 };
 
 function settings() {
-  return { showPresence: true, showSeen: true, socialNotifications: false, streakReminders: false };
+  return { showPresence: true, showSeen: true, socialNotifications: false, streakReminders: false, emailNotifications: false };
 }
 
 function deferred() {

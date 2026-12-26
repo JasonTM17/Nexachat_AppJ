@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { createDocument } from './dom-shim.mjs';
 import { initPreferences } from '../../site/social/preferences.js';
 
-const FIELDS = ['showPresence', 'showSeen', 'socialNotifications', 'streakReminders'];
+const FIELDS = ['showPresence', 'showSeen', 'socialNotifications', 'streakReminders', 'emailNotifications'];
 const STATIC_IDS = ['scope', 'privacy', 'presence', 'online', 'seen', 'receipts',
-  'push', 'social', 'activity', 'streak', 'reminders', 'browser'];
+  'push', 'social', 'activity', 'streak', 'reminders', 'email', 'emailHint', 'browser'];
 
 function mount({ Notification }) {
   const document = createDocument();
@@ -46,7 +46,7 @@ function mount({ Notification }) {
     dialog.open = false;
     dialog.dispatchEvent({ type: 'close' });
   };
-  const values = { showPresence: true, showSeen: true, socialNotifications: false, streakReminders: false };
+  const values = { showPresence: true, showSeen: true, socialNotifications: false, streakReminders: false, emailNotifications: false };
   const client = {
     getCommunicationSettings: async () => ({ values, save: async patch => ({ ...values, ...patch }) }),
   };
