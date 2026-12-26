@@ -6,6 +6,34 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.121] - 2026-12-26
+
+- **End-to-end encrypted calls (Call E2EE v1)**:
+  - **Server**: added call E2EE handshake signaling and accept-time enforcement,
+    re-checking required call E2EE policy when a call is accepted.
+  - **Web & Desktop**: added end-to-end encryption for 1-to-1 and group calls,
+    hardened group call key timing, and surfaced verification codes.
+  - **Android**: added native call E2EE, failed closed for E2EE chats, and
+    deferred push-accept handling until the encrypted session is ready.
+  - **Docs**: documented Call E2EE v1 protocol, trust model, and limits aligned
+    with review hardening.
+- **Visual design refresh across all 5 surfaces**:
+  - **Android**: refreshed the visual system with neutral porcelain/graphite
+    surfaces and refined chat bubbles; extended it to feed, contacts, bots,
+    sheets, and calls; resolved design QA items for separate group receipt
+    rows, accessible dark chat-color swatches, sender-name hues, skeleton
+    avatar ring, and BotFather item padding.
+  - **Web Social & Messenger**: refreshed Social and Messenger with the neutral
+    design system, unified motion, focus rings, and state feedback, plus QA
+    fixes on Social and the download page.
+  - **Admin Console**: refreshed console design system and login, fixed audit
+    squeeze, overview KPI hierarchy, narrow-desktop tables, and audit IPv6
+    wrapping in card mode.
+  - **Public site & Desktop offline**: refreshed public site and Desktop
+    offline design and updated light/dark hero, auth, and summary showcase
+    preview captures.
+  - **E2E tests**: aligned design-token contract checks with the refreshed
+    neutral palette.
 - **Observability & container release identity**:
   - **Container / CI**: `server/Dockerfile` accepts build-time
     `NEXACHAT_BUILD_SHA`, `NEXACHAT_BUILD_VERSION`, and
@@ -19,16 +47,25 @@ All notable changes to NexaChat are documented here. The format follows
     increments `nexachat.ws.sessions.rejected` (`reason=total_limit|per_user_limit`),
     and emits PII-free warning logs on admission rejection. Added
     `nexachat-realtime` alert rules to `tools/observability/prometheus-alerts.yml`.
-- **Android lifecycle & lint hardening**:
-  - `LabelEditorDialogFragment` handles dismissal via `onDismiss()` instead of
-    `setOnDismissListener()` in `onCreateDialog()`.
-  - `FeedMediaCache` holds its pending prefetch application `Context` via
-    `WeakReference` to avoid static-field leaks.
-  - `GroupCallForegroundService` gates microphone/camera foreground-service
-    type flags at API 30 (`Build.VERSION_CODES.R`) and matches the test matrix.
-  - `GroupCallAlertLedger` and `SocialActivityAlertLedger` retain their
-    `SessionEvents` RxJava `Disposable`; `AuthInterceptorTokenCacheTest` and
-    `TokenStoreAccessCacheTest` assert returned session epochs.
+- **Cross-surface audit, reliability & lint hardening**:
+  - **Server**: isolated announcement mail sending, ordered step-up checks,
+    locked admin roles, canonicalized idempotency handling, fixed scheduler
+    pool usage, and isolated scheduler pool-lock and user-activity rate-limit
+    integration tests from background pool traffic and minute boundaries.
+  - **Android**: added night accent roles, cleared queued drafts, mirrored call
+    theme, handled `LabelEditorDialogFragment` dismissal via `onDismiss()`,
+    held `FeedMediaCache` prefetch context via `WeakReference`, gated
+    `GroupCallForegroundService` FGS type flags at API 30, retained
+    `GroupCallAlertLedger`/`SocialActivityAlertLedger` RxJava `Disposable`s,
+    and tightened auth/token cache epoch tests.
+  - **Web Social**: unstuck bot loading lanes, drained delta sync cursors,
+    fixed notification clicks, and repaired anchor deep links.
+  - **Admin Web**: preserved sessions across token refresh, guarded unsaved
+    changes (closing quick-Back and typing races), merged Ops conflicts, and
+    fixed admin UX bugs.
+  - **Docs, Ops & CI**: synced migration history, made the release notification
+    webhook retryable, fixed documentation paths/gates, and repaired the
+    desktop package test.
 
 ## [1.2.120] - 2026-12-25
 
