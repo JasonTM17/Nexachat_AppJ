@@ -3,7 +3,9 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import Layout from '../../src/components/Layout';
-import { I18nProvider, STRINGS } from '../../src/i18n';
+import { I18nProvider } from '../../src/i18n';
+import { en as EN_STRINGS } from '../../src/locales/en';
+import VI_STRINGS from '../../src/locales/vi';
 import { SessionProvider } from '../../src/auth';
 import { ADMIN_NAV, ROUTE_BLURBS, ROUTE_TITLES } from '../../src/lib/navigation';
 
@@ -48,12 +50,12 @@ describe('new staff pages navigation', () => {
     expect(ROUTE_TITLES['/ops']).toBe('nav.ops');
     expect(ROUTE_BLURBS['/moderation']).toBe('page.moderation');
     expect(ROUTE_BLURBS['/ops']).toBe('page.ops');
-    expect(STRINGS.en['nav.moderation']).toBe('Moderation');
-    expect(STRINGS.en['nav.ops']).toBe('Ops');
-    expect(STRINGS.vi['nav.moderation']).toBe('Kiểm duyệt');
-    expect(STRINGS.vi['nav.ops']).toBe('Vận hành');
-    expect(STRINGS.vi['page.moderation']).toBeTruthy();
-    expect(STRINGS.vi['page.ops']).toBeTruthy();
+    expect(EN_STRINGS['nav.moderation']).toBe('Moderation');
+    expect(EN_STRINGS['nav.ops']).toBe('Ops');
+    expect(VI_STRINGS['nav.moderation']).toBe('Kiểm duyệt');
+    expect(VI_STRINGS['nav.ops']).toBe('Vận hành');
+    expect(VI_STRINGS['page.moderation']).toBeTruthy();
+    expect(VI_STRINGS['page.ops']).toBeTruthy();
   });
 
   it('shows Moderation and Ops links to moderators and sets per-route titles', async () => {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, renderHook, screen } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { I18nProvider, useI18n } from '../../src/i18n';
 import LoginPage from '../../src/pages/LoginPage';
@@ -57,7 +57,7 @@ describe('storage-restricted browsers', () => {
     expect(() => persistTheme('dark')).not.toThrow();
   });
 
-  it('boots i18n and switches language when localStorage throws', () => {
+  it('boots i18n and switches language when localStorage throws', async () => {
     blockStorage();
     const wrapper = ({ children }: { children: ReactNode }) => (
       <I18nProvider>{children}</I18nProvider>
@@ -65,7 +65,7 @@ describe('storage-restricted browsers', () => {
     const { result } = renderHook(() => useI18n(), { wrapper });
     expect(result.current.t('nav.users')).toBe('Users');
     act(() => result.current.setLang('vi'));
-    expect(result.current.lang).toBe('vi');
+    await waitFor(() => expect(result.current.lang).toBe('vi'));
     expect(result.current.t('nav.users')).toBe('Tài khoản');
   });
 

@@ -1,0 +1,1 @@
+import{r as a}from"./vendor-react-D_azCwbu.js";import{aK as o}from"./index-CO2yyp7O.js";function u(e){a.useEffect(()=>{if(!e)return;const n=r=>{r.preventDefault(),r.returnValue=""};return window.addEventListener("beforeunload",n),()=>window.removeEventListener("beforeunload",n)},[e]),o(e)}export{u};
