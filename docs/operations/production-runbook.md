@@ -54,7 +54,7 @@ The primary release is an immutable-image rollout on `nexachat-vm`; follow
    - JVM flags configure cgroup memory allocation: the `render.yaml` `JAVA_OPTS` block (`render.yaml:58-68`) is the source of truth for the Render backup service (`-XX:MaxRAMPercentage=50.0`, `-XX:+UseSerialGC`, `-Xss512k`, `-XX:MaxMetaspaceSize=192m`, `-XX:TieredStopAtLevel=1`, `-XX:+ExitOnOutOfMemoryError`, and AppCDS archive `-XX:SharedArchiveFile=/app/application.jsa`), overriding the container image default at `server/Dockerfile:113`. Readiness is locally measured at 120–185 s with the archive and 167–328 s without, at 0.1 CPU / 512 MB (readiness on Render not yet measured).
    - `ProductionDataSourceConfiguration` validates that required credentials (`spring.datasource.url`, `spring.datasource.username`, `spring.datasource.password`, and `STORAGE_ROOT` when provider is `local`) are present and non-empty (`server/src/main/java/com/nexachat/config/ProductionDataSourceConfiguration.java:18-30`).
    - `ProductionJwtSecretGuard` validates that `JWT_SECRET` is not the development default and has at least 8 distinct characters (`server/src/main/java/com/nexachat/config/ProductionJwtSecretGuard.java:48`).
-   - Flyway executes forward migrations present in the deployed commit (`V1`-`V107`; gaps for reserved versions such as `V21` and `V23` are expected) with validation enabled (`validate-on-migrate: true`, `server/src/main/resources/application-prod.yml:71`).
+   - Flyway executes forward migrations present in the deployed commit (`V1`-`V108`; gaps for reserved versions such as `V21` and `V23` are expected) with validation enabled (`validate-on-migrate: true`, `server/src/main/resources/application-prod.yml:71`).
 4. **Health Probe**: Render probes `/actuator/health/readiness` (`render.yaml:37`), which covers `db`, `flyway`, `diskSpace` and `refreshReplay` (Flyway validates at most once per 30 s cache TTL). The Dockerfile `HEALTHCHECK` (`server/Dockerfile:115-116`) and Compose health check probe `/actuator/health/liveness` (`ping` only) and are used by Azure/compose, not Render.
 5. **Post-Deploy Smoke Check**: Run `tools/ops/prod-smoke.sh` immediately after deployment completes.
 
@@ -386,3 +386,15 @@ is optional/standalone only (see
   - Static site assets are cached globally at Vercel Edge; asset links JSON is ~1 KB.
 - **Upgrade Path**:
   - Vercel **Pro** plan ($20/user/month).
+
+### 6. Web Push (VAPID), Alert Webhook & VM Health Audit (`v1.2.127`)
+
+- **Browser Web Push (`V108`, optional)**:
+  - Enabled automatically once `NEXACHAT_WEBPUSH_VAPID_PUBLIC_KEY` and `NEXACHAT_WEBPUSH_VAPID_PRIVATE_KEY` (base64url P-256 public key + raw 32-byte scalar or PKCS#8 private key) are configured on the server. When unset, `GET /api/social/v1/config` omits `webPushPublicKey` and push dispatch safely no-ops.
+  - Optional operator contact: `NEXACHAT_WEBPUSH_SUBJECT` (default `mailto:security@nexachat.io.vn`).
+  - Generate keys locally with any P-256 VAPID generator (e.g. `npx web-push generate-vapid-keys --json`) and place values directly into `/opt/nexachat/.env` on Azure and the Render environment — never commit them.
+- **External Readiness Alert Webhook (optional)**:
+  - `.github/workflows/keep-warm.yml` continues opening/closing deduplicated `ops-alert` GitHub Issues. Set repository secret `OPS_ALERT_WEBHOOK_URL` (Discord, Slack, or Telegram webhook bridge) to also emit JSON failure/recovery notifications without exposing the URL in logs.
+- **Azure VM Capacity & Health Audit**:
+  - Run `tools/ops/vm-health-audit.sh` over SSH to verify container health/restarts, disk %, RAM/swap pressure (warns when available RAM < 256 MiB or swap used >= 256 MiB — consider upgrading the VM to >= 2 GiB RAM), Flyway version, 24h slow-query summary, and Caddy error count. Never reads `.env`.
+  - Offline validation: `bash tools/ops/vm-health-audit.sh --self-test`.

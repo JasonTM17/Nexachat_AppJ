@@ -67,6 +67,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           READINESS_DIAGNOSTIC: ${{ steps.readiness.outputs.diagnostic }}
+          OPS_ALERT_WEBHOOK_URL: ${{ secrets.OPS_ALERT_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           # Dedup: don't open a new issue every 10 min while prod stays down.
@@ -80,16 +82,26 @@ jobs:
               --title "prod liveness failing (keep-warm)" \
               --label ops-alert \
               --body "Keep-warm readiness probe failed in ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Readiness: ${READINESS_DIAGNOSTIC:-diagnostics unavailable}. Provider logs are required to establish root cause."
+            if [ -n "${OPS_ALERT_WEBHOOK_URL:-}" ]; then
+              payload="$(python3 -c 'import json, os; print(json.dumps({"event":"prod_readiness_failed","content":"[NexaChat] Production readiness FAILED: " + os.environ.get("READINESS_DIAGNOSTIC", "unknown"),"text":"[NexaChat] Production readiness FAILED: " + os.environ.get("READINESS_DIAGNOSTIC", "unknown"),"run_url":os.environ["RUN_URL"]}))')"
+              curl -sS --max-time 10 -H "Content-Type: application/json" -d "$payload" "$OPS_ALERT_WEBHOOK_URL" >/dev/null || echo "::warning::Optional ops webhook delivery failed."
+            fi
           fi
       - name: Close alert on recovery
         if: success()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          OPS_ALERT_WEBHOOK_URL: ${{ secrets.OPS_ALERT_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           open_number=$(gh issue list --state open --label ops-alert --search "prod liveness failing (keep-warm) in:title" --limit 1 --json number -q '.[0].number // empty')
           if [ -n "$open_number" ]; then
             gh issue close "$open_number" \
               --comment "Prod liveness recovered (HTTP 200) in ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}."
+            if [ -n "${OPS_ALERT_WEBHOOK_URL:-}" ]; then
+              payload="$(python3 -c 'import json, os; print(json.dumps({"event":"prod_readiness_recovered","content":"[NexaChat] Production readiness RECOVERED (HTTP 200).","text":"[NexaChat] Production readiness RECOVERED (HTTP 200).","run_url":os.environ["RUN_URL"]}))')"
+              curl -sS --max-time 10 -H "Content-Type: application/json" -d "$payload" "$OPS_ALERT_WEBHOOK_URL" >/dev/null || echo "::warning::Optional recovery webhook delivery failed."
+            fi
           fi

@@ -14,9 +14,36 @@ permissions:
   contents: read
 
 jobs:
-  server-test:
+  server-unit:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 15
+    steps:
+      # Full commit SHA pins are paired with the upstream release tags.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Maven unit tests
+        working-directory: server
+        run: mvn -B test
+      - name: Upload server unit test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server-unit-reports
+          path: server/target/surefire-reports/**
+          if-no-files-found: ignore
+          retention-days: 7
+
+  server-it:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     services:
       postgres:
         image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
@@ -47,24 +74,52 @@ jobs:
             sleep 5
           done
           exit 1
-      - name: Maven verify
-        working-directory: server
-        run: mvn -B verify
+      - name: Compute IT shard class list
+        id: shard
         env:
-          # Integration tests use this job-local Postgres service on :5432.
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_COUNT: '3'
+        run: |
+          python3 - <<'PY'
+          import os, pathlib
+          shard = int(os.environ["SHARD_INDEX"])
+          total = int(os.environ["SHARD_COUNT"])
+          root = pathlib.Path("server/src/test/java")
+          classes = sorted(
+              p.stem for p in root.rglob("*IT.java")
+              if "abstract class " not in p.read_text(encoding="utf-8")
+          )
+          selected = [c for i, c in enumerate(classes) if i % total == (shard - 1)]
+          if not selected:
+              raise SystemExit(f"Empty IT shard {shard}/{total}")
+          print(f"Shard {shard}/{total}: {len(selected)}/{len(classes)} IT classes")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"classes={','.join(selected)}\n")
+          PY
+      - name: Maven integration tests (shard ${{ matrix.shard }}/3)
+        working-directory: server
+        run: mvn -B verify -DskipUTs -Dsurefire.skip=true "-Dit.test=${SHARD_CLASSES}" -DfailIfNoTests=true
+        env:
+          SHARD_CLASSES: ${{ steps.shard.outputs.classes }}
           IT_DB_URL: jdbc:postgresql://localhost:5432/nexachat
           IT_DB_USER: nexachat
           IT_DB_PASSWORD: nexachat-ci-password
-      - name: Upload server test reports on failure
+      - name: Upload server IT shard reports on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: server-test-reports
-          path: |
-            server/target/surefire-reports/**
-            server/target/failsafe-reports/**
+          name: server-it-shard-${{ matrix.shard }}-reports
+          path: server/target/failsafe-reports/**
           if-no-files-found: ignore
           retention-days: 7
+
+  server-test:
+    needs: [server-unit, server-it]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Confirm all server unit and IT shards passed
+        run: echo "server-unit and all 3 server-it shards passed"
 
   android-test:
     runs-on: ubuntu-latest
