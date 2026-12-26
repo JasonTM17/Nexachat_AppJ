@@ -155,26 +155,26 @@ test('public fonts use fallback display, metric-adjusted fallbacks, and landing 
   }
 });
 
-test('public pages use Tonal Plum tokens, restrained corners, shared typography, and accessible links', () => {
-  // Dark tokens
-  assert.match(SITE_CSS, /--bg-color:\s*#151316;/);
-  assert.match(SITE_CSS, /--card-bg:\s*#1d1b1e;/);
-  assert.match(SITE_CSS, /--text-main:\s*#e8e0e5;/);
-  assert.match(SITE_CSS, /--text-muted:\s*#d2c2cb;/);
+test('public pages use Quiet Confidence neutral tokens with plum accent, restrained corners, shared typography, and accessible links', () => {
+  // Dark tokens: graphite canvas (no plum/brown wash) with the plum accent kept for links.
+  assert.match(SITE_CSS, /--bg-color:\s*#0e0f12;/);
+  assert.match(SITE_CSS, /--card-bg:\s*#16171b;/);
+  assert.match(SITE_CSS, /--text-main:\s*#f1f2f4;/);
+  assert.match(SITE_CSS, /--text-muted:\s*#a9adb7;/);
   assert.match(SITE_CSS, /--primary:\s*#f4b2e2;/);
   assert.match(SITE_CSS, /--btn-bg:\s*#733f68;/);
-  assert.match(SITE_CSS, /--input-border:\s*#9b8d95;/);
+  assert.match(SITE_CSS, /--input-border:\s*#8b8e99;/);
   assert.match(SITE_CSS, /--error:\s*#ffb4ab;/);
   assert.match(SITE_CSS, /--radius:\s*12px;/);
   assert.match(SITE_CSS, /--control-radius:\s*8px;/);
 
-  // Light tokens
-  assert.match(SITE_CSS, /--bg-color:\s*#f7f3f7;/);
-  assert.match(SITE_CSS, /--card-bg:\s*#fffcff;/);
-  assert.match(SITE_CSS, /--text-main:\s*#1d1b1e;/);
-  assert.match(SITE_CSS, /--text-muted:\s*#4f434b;/);
+  // Light tokens: porcelain canvas and white sheets with neutral hairlines.
+  assert.match(SITE_CSS, /--bg-color:\s*#f6f6f7;/);
+  assert.match(SITE_CSS, /--card-bg:\s*#ffffff;/);
+  assert.match(SITE_CSS, /--text-main:\s*#141317;/);
+  assert.match(SITE_CSS, /--text-muted:\s*#55555e;/);
   assert.match(SITE_CSS, /--primary:\s*#733f68;/);
-  assert.match(SITE_CSS, /--input-border:\s*#81737b;/);
+  assert.match(SITE_CSS, /--input-border:\s*#77777f;/);
   assert.match(SITE_CSS, /--error:\s*#ba1a1a;/);
 
   // Shapes, typography, and zero-specificity link baseline rules
