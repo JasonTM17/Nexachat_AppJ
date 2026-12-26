@@ -41,6 +41,7 @@ public final class ShortVideoResumeInPlaceContractTest {
         assertFalse("onResume must not fetch the post directly", resume.contains("getPost("));
 
         String decision = methodBody(fragment, "private boolean canResumePlaybackInPlace()");
+        assertTrue("hidden fragment must not resume playback off-screen", decision.contains("isHidden()"));
         assertTrue(decision.contains("pool.isActivePrepared(post.id(), url)"));
         assertTrue(decision.contains("pausedFeedEpoch == feedEpoch.current()"));
         assertTrue(decision.contains("ShortVideoResumePolicy.canResumeInPlace("));

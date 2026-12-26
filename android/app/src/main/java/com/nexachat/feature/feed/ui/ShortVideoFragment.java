@@ -1019,7 +1019,7 @@ public final class ShortVideoFragment extends Fragment {
      * validated {@link #load()} path.
      */
     private boolean canResumePlaybackInPlace() {
-        if (!signedIn || binding == null || pool == null || visible == null) return false;
+        if (!signedIn || isHidden() || binding == null || pool == null || visible == null) return false;
         FeedRepository.Post post = visible;
         if (!post.id().equals(selected)) return false;
         String url = post.video() == null ? null : AppConfig.absoluteMediaUrl(post.video().url());
