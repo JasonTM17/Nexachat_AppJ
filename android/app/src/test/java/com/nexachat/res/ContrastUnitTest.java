@@ -282,8 +282,8 @@ public final class ContrastUnitTest {
     public void darkModeFallsBackToBaseResources() throws Exception {
         Map<String, String> day = loadTheme(false);
         Map<String, String> night = loadTheme(true);
-        assertEquals("#FFFFFFFF", day.get("colorBackground"));
-        assertEquals("#FF151316", night.get("colorBackground"));
+        assertEquals("#FFF6F6F8", day.get("colorBackground"));
+        assertEquals("#FF0B0C0F", night.get("colorBackground"));
         assertEquals("#FFFCF8FC", day.get("ic_launcher_background"));
         assertEquals("Launcher plate stays porcelain when night does not override it",
                 day.get("ic_launcher_background"), night.get("ic_launcher_background"));

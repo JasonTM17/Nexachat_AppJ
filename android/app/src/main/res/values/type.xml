@@ -38,7 +38,7 @@
         <item name="android:textSize">16sp</item>
         <item name="lineHeight">24sp</item>
         <item name="android:textStyle">bold</item>
-        <item name="android:letterSpacing">0.01</item>
+        <item name="android:letterSpacing">0</item>
         <item name="android:includeFontPadding">true</item>
     </style>
     <style name="TextAppearance.NexaChat.TitleSmall" parent="TextAppearance.Material3.TitleSmall">
@@ -46,7 +46,7 @@
         <item name="android:textSize">14sp</item>
         <item name="lineHeight">20sp</item>
         <item name="android:textStyle">bold</item>
-        <item name="android:letterSpacing">0</item>
+        <item name="android:letterSpacing">0.005</item>
         <item name="android:includeFontPadding">true</item>
     </style>
     <style name="TextAppearance.NexaChat.BodyLarge" parent="TextAppearance.Material3.BodyLarge">
@@ -54,7 +54,7 @@
         <item name="android:textSize">16sp</item>
         <item name="lineHeight">24sp</item>
         <item name="android:textStyle">normal</item>
-        <item name="android:letterSpacing">0.03</item>
+        <item name="android:letterSpacing">0.006</item>
         <item name="android:includeFontPadding">true</item>
     </style>
     <style name="TextAppearance.NexaChat.BodyMedium" parent="TextAppearance.Material3.BodyMedium">
@@ -62,7 +62,7 @@
         <item name="android:textSize">14sp</item>
         <item name="lineHeight">20sp</item>
         <item name="android:textStyle">normal</item>
-        <item name="android:letterSpacing">0.02</item>
+        <item name="android:letterSpacing">0.004</item>
         <item name="android:includeFontPadding">true</item>
     </style>
     <style name="TextAppearance.NexaChat.BodySmall" parent="TextAppearance.Material3.BodySmall">
@@ -70,7 +70,7 @@
         <item name="android:textSize">12sp</item>
         <item name="lineHeight">16sp</item>
         <item name="android:textStyle">normal</item>
-        <item name="android:letterSpacing">0.03</item>
+        <item name="android:letterSpacing">0.008</item>
         <item name="android:includeFontPadding">true</item>
     </style>
     <style name="TextAppearance.NexaChat.LabelLarge" parent="TextAppearance.Material3.LabelLarge">
@@ -86,7 +86,7 @@
         <item name="android:textSize">12sp</item>
         <item name="lineHeight">16sp</item>
         <item name="android:textStyle">bold</item>
-        <item name="android:letterSpacing">0.01</item>
+        <item name="android:letterSpacing">0.03</item>
         <item name="android:includeFontPadding">true</item>
     </style>
     <style name="TextAppearance.NexaChat.LabelSmall" parent="TextAppearance.Material3.LabelSmall">
@@ -94,7 +94,7 @@
         <item name="android:textSize">11sp</item>
         <item name="lineHeight">16sp</item>
         <item name="android:textStyle">bold</item>
-        <item name="android:letterSpacing">0.01</item>
+        <item name="android:letterSpacing">0.05</item>
         <item name="android:includeFontPadding">true</item>
     </style>
     <style name="TextAppearance.NexaChat.InboxTitle" parent="TextAppearance.Material3.BodyLarge">

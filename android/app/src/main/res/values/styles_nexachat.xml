@@ -198,6 +198,8 @@
     <style name="Widget.NexaChat.FloatingActionButton" parent="Widget.Material3.FloatingActionButton.Primary">
         <item name="shapeAppearance">@style/ShapeAppearance.NexaChat.Button</item>
         <item name="shapeAppearanceOverlay">@style/ShapeAppearance.NexaChat.Button</item>
+        <item name="elevation">3dp</item>
+        <item name="pressedTranslationZ">4dp</item>
     </style>
 
     <style name="Widget.NexaChat.Toolbar.Button.Navigation" parent="Widget.AppCompat.Toolbar.Button.Navigation">

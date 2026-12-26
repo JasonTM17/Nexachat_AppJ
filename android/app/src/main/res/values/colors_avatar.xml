@@ -1,36 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Fixed avatar pairs. AvatarColors selects _dark itself; no night overlay. -->
-    <color name="avatar_indigo_container">#FFE0E4FF</color>
-    <color name="avatar_indigo_on">#FF313D8A</color>
-    <color name="avatar_blue_container">#FFD8ECFF</color>
-    <color name="avatar_blue_on">#FF144E82</color>
-    <color name="avatar_cyan_container">#FFD2F1F5</color>
-    <color name="avatar_cyan_on">#FF0E5461</color>
-    <color name="avatar_teal_container">#FFAAD3CA</color>
-    <color name="avatar_teal_on">#FF0A4339</color>
-    <color name="avatar_emerald_container">#FFD4F0DF</color>
-    <color name="avatar_emerald_on">#FF155436</color>
-    <color name="avatar_amber_container">#FFFFE6C4</color>
-    <color name="avatar_amber_on">#FF784300</color>
-    <color name="avatar_rose_container">#FFFFDCE6</color>
-    <color name="avatar_rose_on">#FF8A2246</color>
-    <color name="avatar_purple_container">#FFF0DDFF</color>
-    <color name="avatar_purple_on">#FF5B2C82</color>
-    <color name="avatar_indigo_container_dark">#FF2B3263</color>
-    <color name="avatar_indigo_on_dark">#FFDCE1FF</color>
-    <color name="avatar_blue_container_dark">#FF1C3F60</color>
-    <color name="avatar_blue_on_dark">#FFD2EBFF</color>
-    <color name="avatar_cyan_container_dark">#FF16424B</color>
-    <color name="avatar_cyan_on_dark">#FFC8F0F6</color>
-    <color name="avatar_teal_container_dark">#FF1A463E</color>
-    <color name="avatar_teal_on_dark">#FFC5EFE6</color>
-    <color name="avatar_emerald_container_dark">#FF1C4730</color>
-    <color name="avatar_emerald_on_dark">#FFCAF2D9</color>
-    <color name="avatar_amber_container_dark">#FF543612</color>
-    <color name="avatar_amber_on_dark">#FFFFE3BF</color>
-    <color name="avatar_rose_container_dark">#FF5C2338</color>
-    <color name="avatar_rose_on_dark">#FFFFD9E4</color>
-    <color name="avatar_purple_container_dark">#FF45285E</color>
-    <color name="avatar_purple_on_dark">#FFEDD9FF</color>
+    <!-- Fixed avatar pairs. AvatarColors selects _dark itself; no night overlay.
+         Muted multi-hue tonal initials: soft porcelain tints in light, deep graphite tints in dark.
+         Every pair keeps >= 4.5:1 text contrast (design-v2-contrast-pairs.json). -->
+    <color name="avatar_indigo_container">#FFDDE2FA</color>
+    <color name="avatar_indigo_on">#FF2B3A8C</color>
+    <color name="avatar_blue_container">#FFD6E8FB</color>
+    <color name="avatar_blue_on">#FF164E82</color>
+    <color name="avatar_cyan_container">#FFCFEDF2</color>
+    <color name="avatar_cyan_on">#FF0D5663</color>
+    <color name="avatar_teal_container">#FFA8D3C8</color>
+    <color name="avatar_teal_on">#FF0B4A3E</color>
+    <color name="avatar_emerald_container">#FFCDEBD6</color>
+    <color name="avatar_emerald_on">#FF145A36</color>
+    <color name="avatar_amber_container">#FFFBE3BE</color>
+    <color name="avatar_amber_on">#FF7A4700</color>
+    <color name="avatar_rose_container">#FFFAD7E0</color>
+    <color name="avatar_rose_on">#FF8E2548</color>
+    <color name="avatar_purple_container">#FFEBDCF7</color>
+    <color name="avatar_purple_on">#FF5E2F86</color>
+    <color name="avatar_indigo_container_dark">#FF2A3263</color>
+    <color name="avatar_indigo_on_dark">#FFD6DDFF</color>
+    <color name="avatar_blue_container_dark">#FF1B3D5E</color>
+    <color name="avatar_blue_on_dark">#FFCDE6FF</color>
+    <color name="avatar_cyan_container_dark">#FF153F48</color>
+    <color name="avatar_cyan_on_dark">#FFC2EFF5</color>
+    <color name="avatar_teal_container_dark">#FF18443C</color>
+    <color name="avatar_teal_on_dark">#FFC0ECE2</color>
+    <color name="avatar_emerald_container_dark">#FF1A452E</color>
+    <color name="avatar_emerald_on_dark">#FFC6EFD5</color>
+    <color name="avatar_amber_container_dark">#FF4E3414</color>
+    <color name="avatar_amber_on_dark">#FFFFE0BA</color>
+    <color name="avatar_rose_container_dark">#FF552235</color>
+    <color name="avatar_rose_on_dark">#FFFFD5E0</color>
+    <color name="avatar_purple_container_dark">#FF42265B</color>
+    <color name="avatar_purple_on_dark">#FFEAD5FA</color>
 </resources>

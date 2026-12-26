@@ -50,7 +50,7 @@
         android:paddingHorizontal="@dimen/space_sm"
         android:paddingVertical="0dp"
         android:minHeight="@dimen/dock_height"
-        app:elevation="5dp"
+        app:elevation="4dp"
         app:itemHorizontalTranslationEnabled="false"
         app:itemIconSize="@dimen/dock_icon"
         android:visibility="gone"
