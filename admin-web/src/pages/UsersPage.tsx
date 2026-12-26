@@ -46,6 +46,7 @@ import {
   Toast,
   fmtNum,
   fmtTime,
+  fmtTimeGrouped,
   useApiErrorMessage,
   useToast,
 } from '../components/ui';
@@ -165,8 +166,8 @@ function UserContact({ phone, email }: { phone: string | null; email: string | n
   if (!phone && !email) return <div className="muted mono">—</div>;
   return (
     <>
-      {phone && <div className="muted mono">{phone}</div>}
-      {email && <div className="muted" style={{ overflowWrap: 'anywhere' }}>{email}</div>}
+      {phone && <div className="muted mono user-phone">{phone}</div>}
+      {email && <div className="muted user-email">{email}</div>}
     </>
   );
 }
@@ -699,7 +700,7 @@ export default function UsersPage() {
           <Empty />
         ) : (
           <div className="table-wrap responsive-cards">
-            <table>
+            <table className="users-table">
               <thead>
                 <tr>
                   <th scope="col">{t('users.col.user')}</th>
@@ -714,7 +715,7 @@ export default function UsersPage() {
                       <div>{u.displayName ?? '—'}</div>
                       <UserContact phone={u.phone} email={u.email} />
                     </td>
-                    <td data-label={t('users.col.joined')} className="col-time">{fmtTime(u.createdAt)}</td>
+                    <td data-label={t('users.col.joined')} className="col-time">{fmtTimeGrouped(u.createdAt)}</td>
                     <td data-label={t('users.col.status')}>
                       <Chip tone="low">{t('users.status.deleted')}</Chip>
                     </td>
@@ -744,7 +745,7 @@ export default function UsersPage() {
       ) : (
         <>
           <div className={`table-wrap responsive-cards${canBulk ? ' select-cards' : ''}`} aria-busy={refreshing || undefined}>
-            <table>
+            <table className="users-table">
               <thead>
                 <tr>
                   {canBulk && (
@@ -795,7 +796,7 @@ export default function UsersPage() {
                         </label>
                       </td>
                     )}
-                    <td data-label={t('users.col.user')}>
+                    <td data-label={t('users.col.user')} className="col-user">
                       <div>
                         <div>{u.displayName ?? '—'}</div>
                         <UserContact phone={u.phone} email={u.email} />
@@ -823,8 +824,8 @@ export default function UsersPage() {
                         {t(statusOf(u))}
                       </Chip>
                     </td>
-                    <td data-label={t('users.col.joined')}>{fmtTime(u.createdAt)}</td>
-                    <td data-label={t('users.col.lastSeen')}>{fmtTime(u.lastSeenAt)}</td>
+                    <td data-label={t('users.col.joined')} className="col-joined">{fmtTimeGrouped(u.createdAt)}</td>
+                    <td data-label={t('users.col.lastSeen')} className="col-seen">{fmtTimeGrouped(u.lastSeenAt)}</td>
                   </tr>
                 ))}
               </tbody>

@@ -115,6 +115,56 @@ describe('OverviewPage', () => {
     expect(container.textContent).not.toMatch(/\b(kpi|chart|common)\.[a-z]/);
   });
 
+  it('groups four headline KPIs above the compact counter strip while keeping all 16 metrics', async () => {
+    apiMock.mockResolvedValue(overview());
+    const { container } = renderPage();
+
+    expect(await screen.findByText('Signups today')).toBeInTheDocument();
+    const headline = container.querySelector('.overview-headline') as HTMLElement;
+    const counters = container.querySelector('.overview-counters') as HTMLElement;
+    expect(headline).not.toBeNull();
+    expect(counters).not.toBeNull();
+    expect(headline.querySelectorAll(':scope > .kpi')).toHaveLength(4);
+    expect(counters.querySelectorAll(':scope > .kpi')).toHaveLength(12);
+    for (const label of ['Signups today', 'Active today', 'Messages today', 'Open alerts']) {
+      expect(headline).toHaveTextContent(label);
+    }
+    expect(headline).not.toHaveTextContent('Active 7 days');
+    for (const label of ['Active 7 days', 'Database', 'Content safety queue']) {
+      expect(counters).toHaveTextContent(label);
+    }
+    // Every tile is still rendered exactly once, with the intended weight class.
+    expect(container.querySelectorAll('.overview-metrics .kpi')).toHaveLength(16);
+    for (const tileEl of Array.from(headline.querySelectorAll(':scope > .kpi'))) {
+      expect(tileEl).toHaveClass('kpi-hero');
+      expect(tileEl).not.toHaveClass('kpi-compact');
+    }
+    for (const tileEl of Array.from(counters.querySelectorAll(':scope > .kpi'))) {
+      expect(tileEl).toHaveClass('kpi-compact');
+      expect(tileEl).not.toHaveClass('kpi-hero');
+    }
+    // Linked tiles keep their deep links inside whichever group they land in.
+    expect(tile('Open alerts').closest('a')).toHaveAttribute('href', '/alerts');
+    expect(tile('Open safety reports').closest('a')).toHaveAttribute('href', '/reports');
+    expect(tile('Open safety reports')).toHaveClass('kpi-compact', 'kpi-link');
+  });
+
+  it('keeps the four headline KPIs and a shorter counter strip on older servers without optional metrics', async () => {
+    const legacy = overview();
+    delete legacy.kpis.openSafetyReports;
+    delete legacy.kpis.openFeedReports;
+    delete legacy.kpis.overdueReports;
+    delete legacy.kpis.activeContentSignals;
+    delete legacy.kpis.activeSafetySignals;
+    apiMock.mockResolvedValue(legacy);
+    const { container } = renderPage();
+
+    expect(await screen.findByText('Signups today')).toBeInTheDocument();
+    expect(container.querySelectorAll('.overview-headline > .kpi')).toHaveLength(4);
+    expect(container.querySelectorAll('.overview-counters > .kpi')).toHaveLength(7);
+    expect(container.querySelectorAll('.overview-metrics .kpi')).toHaveLength(11);
+  });
+
   it('omits the workload KPI tiles when an older server does not return them', async () => {
     const legacy = overview();
     delete legacy.kpis.openSafetyReports;

@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { truncateJson } from '../../src/components/ui';
+import { afterEach, describe, expect, it } from 'vitest';
+import { fmtTime, fmtTimeGrouped, truncateJson } from '../../src/components/ui';
+import { setTimeLang } from '../../src/lib/locale';
 
 describe('truncateJson', () => {
   it('returns values at or under the limit unchanged', () => {
@@ -20,6 +21,35 @@ describe('truncateJson', () => {
     const out = truncateJson(detail, 36);
     expect(out.endsWith(' …')).toBe(true);
     expect(out.length).toBe(38);
+  });
+});
+
+describe('fmtTimeGrouped', () => {
+  afterEach(() => setTimeLang('en'));
+
+  it('glues the clock and zone with no-break spaces in en-US while the date stays breakable', () => {
+    setTimeLang('en');
+    const plain = fmtTime('2026-12-25T07:15:00Z');
+    const grouped = fmtTimeGrouped('2026-12-25T07:15:00Z');
+    // Same characters as fmtTime once no-break spaces are normalized.
+    expect(grouped.replace(/\u00a0/g, ' ')).toBe(plain);
+    expect(grouped).toMatch(/\d{2}:\d{2}:\d{2}\u00a0[AP]M\u00a0\S+/);
+    // The date prefix keeps ordinary spaces so the stamp can still wrap.
+    expect(grouped.split(',')[0]).toBe(plain.split(',')[0]);
+    expect(grouped.split(',')[0]).not.toContain('\u00a0');
+  });
+
+  it('glues the leading clock and zone in vi-VN and leaves the date breakable', () => {
+    setTimeLang('vi');
+    const plain = fmtTime('2026-12-25T07:15:00Z');
+    const grouped = fmtTimeGrouped('2026-12-25T07:15:00Z');
+    expect(grouped.replace(/\u00a0/g, ' ')).toBe(plain);
+    expect(grouped).toMatch(/^\d{2}:\d{2}:\d{2}\u00a0\S+ /);
+  });
+
+  it('passes through missing and invalid timestamps', () => {
+    expect(fmtTimeGrouped(null)).toBe('-');
+    expect(fmtTimeGrouped('not-a-date')).toBe('not-a-date');
   });
 });
 

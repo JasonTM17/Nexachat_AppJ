@@ -87,6 +87,30 @@ const auditEntries = [
   },
 ];
 
+const usersRows = [
+  {
+    id: '11111111-1111-4111-8111-111111111111', phone: '+84901234567', displayName: 'Nguyễn Minh Anh',
+    avatarUrl: null, email: 'minhanh@example.test', role: 'USER', suspendedAt: null, suspendedReason: null,
+    createdAt: '2026-11-02T08:15:00Z', lastSeenAt: '2026-12-25T08:10:00Z', deletedAt: null,
+  },
+  {
+    id: '22222222-2222-4222-8222-222222222222', phone: null, displayName: 'Trần Linh QA',
+    avatarUrl: null, email: 'linh.qa@example.test', role: 'MODERATOR', suspendedAt: null, suspendedReason: null,
+    createdAt: '2026-10-19T03:40:00Z', lastSeenAt: '2026-12-25T07:55:00Z', deletedAt: null,
+  },
+  {
+    id: '33333333-3333-4333-8333-333333333333', phone: '+84987654321', displayName: 'Lê Quốc Bảo',
+    avatarUrl: null, email: null, role: 'USER', suspendedAt: '2026-12-21T09:00:00Z',
+    suspendedReason: 'Repeated spam links', createdAt: '2026-09-05T12:00:00Z',
+    lastSeenAt: '2026-12-21T08:30:00Z', deletedAt: null,
+  },
+  {
+    id: '44444444-4444-4444-8444-444444444444', phone: '+84911112222', displayName: 'Phạm Thu Hà',
+    avatarUrl: null, email: 'thuha@example.test', role: 'ADMIN', suspendedAt: null, suspendedReason: null,
+    createdAt: '2026-08-11T05:30:00Z', lastSeenAt: '2026-12-25T08:29:00Z', deletedAt: null,
+  },
+];
+
 const pageOf = <T,>(items: T[]) => ({ items, page: 0, size: 25, total: items.length, hasMore: false });
 
 const feedReportRows = [
@@ -231,6 +255,15 @@ async function mockAdmin(page: Page) {
 
     if (tail === 'me') return json(route, ME);
     if (tail === 'overview') return json(route, overview);
+    if (tail === 'users') {
+      return json(route, { ...pageOf(usersRows), summary: { total: 4, active: 3, suspended: 1, deleted: 0 } });
+    }
+    if (tail === 'users/deleted') return json(route, []);
+    if (/^users\/[0-9a-f-]+$/.test(tail)) {
+      return json(route, {
+        user: usersRows[0], deviceCount: 3, e2eeDeviceCount: 2, sessionCount: 2, conversationCount: 14, alertCount: 1,
+      });
+    }
     if (tail === 'e2ee') return json(route, e2eeSnapshot);
     if (tail === 'e2ee/conversations') return json(route, pageOf(e2eeConversationRows));
     if (tail === 'e2ee/devices') return json(route, pageOf(e2eeDeviceRows));
@@ -421,32 +454,248 @@ test('command palette options never overlap on a 320px phone', async ({ page }) 
   expect(layout.listScrollHeight).toBeGreaterThan(layout.listClientHeight);
 });
 
-test('overview KPI grid balances all 16 tiles and keeps link arrows attached', async ({ page }) => {
+test('overview leads with four headline KPIs, groups the 12 counters compactly and keeps charts above the fold', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockAdmin(page);
   await page.goto('/overview');
   const grid = page.locator('.overview-metrics');
-  await expect(grid.locator(':scope > .kpi')).toHaveCount(16);
+  // Every metric is still rendered exactly once: 4 headline + 12 counters.
+  await expect(grid.locator('.kpi')).toHaveCount(16);
+  await expect(page.locator('.overview-headline > .kpi')).toHaveCount(4);
+  await expect(page.locator('.overview-counters > .kpi')).toHaveCount(12);
+  for (const label of ['Signups today', 'Active today', 'Messages today', 'Open alerts']) {
+    await expect(page.locator('.overview-headline')).toContainText(label);
+  }
+  for (const label of ['Active 7 days', 'Calls now', 'Database', 'Content safety queue']) {
+    await expect(page.locator('.overview-counters')).toContainText(label);
+    await expect(page.locator('.overview-headline')).not.toContainText(label);
+  }
 
-  // 16 tiles previously auto-fit into 5+5+5+1, stranding the content-safety
-  // queue tile alone on its own row at laptop widths.
-  expect(await gridShape(page, '.overview-metrics')).toEqual({
-    columns: 4, rows: 4, lastRowCount: 4, tileCount: 16,
+  // The headline row spans the width once; the counter strip forms two even
+  // rows of six instead of four identical rows of KPI cards.
+  expect(await gridShape(page, '.overview-headline')).toEqual({
+    columns: 4, rows: 1, lastRowCount: 4, tileCount: 4,
+  });
+  expect(await gridShape(page, '.overview-counters')).toEqual({
+    columns: 6, rows: 2, lastRowCount: 6, tileCount: 12,
   });
 
-  const arrow = page.locator('.overview-metrics a.kpi .label span[aria-hidden="true"]').first();
+  const arrow = page.locator('.overview-headline a.kpi .label span[aria-hidden="true"]').first();
   const arrowText = await arrow.textContent();
   expect(arrowText).toBe('\u00A0→');
 
+  // Headline numbers are materially larger than the compact counters, and
+  // both trend chart cards sit fully above the fold at 1440x900.
+  const fold = await page.evaluate(() => {
+    const valueSize = (selector: string) =>
+      parseFloat(getComputedStyle(document.querySelector(selector) as Element).fontSize);
+    const charts = Array.from(document.querySelectorAll('.chart-row .chart-card')) as HTMLElement[];
+    return {
+      heroValue: valueSize('.overview-headline .kpi .value'),
+      compactValue: valueSize('.overview-counters .kpi .value'),
+      chartTops: charts.map((chart) => Math.round(chart.getBoundingClientRect().top)),
+      chartBottoms: charts.map((chart) => Math.round(chart.getBoundingClientRect().bottom)),
+      sparks: charts.map((chart) => Math.round((chart.querySelector('svg.spark') as Element).getBoundingClientRect().top)),
+    };
+  });
+  expect(fold.heroValue).toBeGreaterThanOrEqual(fold.compactValue * 1.5);
+  expect(fold.chartTops.every((top) => top < 650), `chart tops ${fold.chartTops}`).toBe(true);
+  expect(fold.chartBottoms.every((bottom) => bottom <= 900), `chart bottoms ${fold.chartBottoms}`).toBe(true);
+
+  // 1366x768 laptops still see the chart headings and sparklines start in view.
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const laptop = await page.evaluate(() => {
+    const charts = Array.from(document.querySelectorAll('.chart-row .chart-card')) as HTMLElement[];
+    return {
+      tops: charts.map((chart) => Math.round(chart.getBoundingClientRect().top)),
+      sparks: charts.map((chart) => Math.round((chart.querySelector('svg.spark') as Element).getBoundingClientRect().top)),
+    };
+  });
+  expect(laptop.tops.every((top) => top < 700), `1366 chart tops ${laptop.tops}`).toBe(true);
+  expect(laptop.sparks.every((top) => top < 768), `1366 spark tops ${laptop.sparks}`).toBe(true);
+
+  // Wide monitors keep the same calm two-tier hierarchy.
   await page.setViewportSize({ width: 1920, height: 1080 });
-  expect(await gridShape(page, '.overview-metrics')).toEqual({
-    columns: 8, rows: 2, lastRowCount: 8, tileCount: 16,
+  expect(await gridShape(page, '.overview-headline')).toEqual({
+    columns: 4, rows: 1, lastRowCount: 4, tileCount: 4,
+  });
+  expect(await gridShape(page, '.overview-counters')).toEqual({
+    columns: 6, rows: 2, lastRowCount: 6, tileCount: 12,
   });
 
-  await page.setViewportSize({ width: 390, height: 844 });
-  expect(await gridShape(page, '.overview-metrics')).toEqual({
-    columns: 2, rows: 8, lastRowCount: 2, tileCount: 16,
+  // Narrow desktops reflow the counter strip to 4 x 3 instead of overflowing.
+  await page.setViewportSize({ width: 1025, height: 768 });
+  expect(await gridShape(page, '.overview-counters')).toEqual({
+    columns: 4, rows: 3, lastRowCount: 4, tileCount: 12,
   });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1025);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await gridShape(page, '.overview-headline')).toEqual({
+    columns: 2, rows: 2, lastRowCount: 2, tileCount: 4,
+  });
+  expect(await gridShape(page, '.overview-counters')).toEqual({
+    columns: 2, rows: 6, lastRowCount: 2, tileCount: 12,
+  });
+});
+
+test('audit table fits 1025-1440px without sideways scroll, keeps IPv6 readable and never splits Show full', async ({ page }) => {
+  await mockAdmin(page);
+  const measure = () => page.evaluate(() => {
+    const wrap = document.querySelector('.table-wrap.responsive-cards') as HTMLElement;
+    const rows = Array.from(wrap.querySelectorAll('tbody tr')) as HTMLElement[];
+    const first = rows[0];
+    const detail = first.querySelector('td.audit-detail-col') as HTMLElement;
+    const ipCell = first.querySelector('td.audit-ip-col') as HTMLElement;
+    const toggle = detail.querySelector('.btn') as HTMLElement | null;
+    const lineTops = (el: Element | null) => {
+      if (!el) return [] as number[];
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return Array.from(new Set(
+        Array.from(range.getClientRects())
+          .filter((r) => r.width > 0 && r.height > 0)
+          .map((r) => Math.round(r.top)),
+      ));
+    };
+    return {
+      wrapOverflow: wrap.scrollWidth - wrap.clientWidth,
+      docWidth: document.documentElement.scrollWidth,
+      maxRowH: Math.max(...rows.map((r) => Math.round(r.getBoundingClientRect().height))),
+      ipVisible: getComputedStyle(ipCell).display !== 'none',
+      ipLines: lineTops(ipCell).length,
+      ipOverflow: ipCell.scrollWidth - ipCell.clientWidth,
+      detailVisible: getComputedStyle(detail).display !== 'none',
+      toggle: toggle
+        ? {
+            lines: lineTops(toggle).length,
+            height: Math.round(toggle.getBoundingClientRect().height),
+            right: toggle.getBoundingClientRect().right,
+            cellRight: detail.getBoundingClientRect().right,
+          }
+        : null,
+    };
+  });
+
+  for (const width of [1025, 1100, 1180, 1280, 1366, 1440]) {
+    await page.setViewportSize({ width, height: 768 });
+    await page.goto('/audit');
+    await expect(page.getByText('ALERT_RESOLVE', { exact: true })).toBeVisible();
+    const m = await measure();
+    expect(m.wrapOverflow, `audit table scrolls sideways at ${width}px`).toBeLessThanOrEqual(1);
+    expect(m.docWidth, `audit page overflows at ${width}px`).toBeLessThanOrEqual(width);
+    expect(m.maxRowH, `audit row height at ${width}px`).toBeLessThan(160);
+    expect(m.ipVisible, `IP column hidden at ${width}px`).toBe(true);
+    // IPv6 wraps only at colon boundaries (2-4 readable chunks), never as a
+    // near-vertical character stack and never wider than its cell.
+    expect(m.ipLines, `IPv6 chunk lines at ${width}px`).toBeLessThanOrEqual(width <= 1100 ? 4 : width < 1280 ? 2 : 3);
+    expect(m.ipOverflow).toBeLessThanOrEqual(1);
+    if (width < 1280) {
+      // Narrow desktops fold away the wide JSON detail column; cards at
+      // <=1024 still show it and 1440 restores it.
+      await expect(page.getByRole('columnheader', { name: 'Detail', exact: true })).toBeHidden();
+      expect(m.detailVisible, `Detail still shown at ${width}px`).toBe(false);
+    } else {
+      await expect(page.getByRole('columnheader', { name: 'Detail', exact: true })).toBeVisible();
+      expect(m.detailVisible, `Detail hidden at ${width}px`).toBe(true);
+      expect(m.toggle, `Show full missing at ${width}px`).not.toBeNull();
+      expect(m.toggle!.lines, `Show full wrapped mid-token at ${width}px`).toBe(1);
+      expect(m.toggle!.height).toBeLessThanOrEqual(40);
+      expect(m.toggle!.right).toBeLessThanOrEqual(m.toggle!.cellRight + 1);
+    }
+  }
+
+  // Every audit column, including Detail and IP, stays visible on 1440.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/audit');
+  for (const name of ['Time', 'Actor', 'Action', 'Target', 'Reason', 'IP', 'Detail']) {
+    await expect(page.getByRole('columnheader', { name, exact: true })).toBeVisible();
+  }
+
+  // Phone cards surface the folded IP and Detail cells in full.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/audit');
+  const card = page.locator('.table-wrap.responsive-cards tbody tr').first();
+  await expect(card.locator('td[data-label="IP"]')).toBeVisible();
+  await expect(card.locator('td[data-label="Detail"]')).toBeVisible();
+  await expect(card.locator('td[data-label="IP"]')).toContainText('2001:db8:1234:5678:9abc:def0:1234:5678');
+});
+
+test('reports summary balances 3x2 at 1025 and users keeps emails whole with grouped timestamps', async ({ page }) => {
+  await mockAdmin(page);
+  await page.setViewportSize({ width: 1025, height: 768 });
+  await page.goto('/reports');
+  await expect(page.locator('.summary-grid')).toBeVisible();
+  // Six counters previously wrapped 5 + 1, stranding "Total" on its own row.
+  expect(await gridShape(page, '.summary-grid')).toEqual({
+    columns: 3, rows: 2, lastRowCount: 3, tileCount: 6,
+  });
+  const reportWrap = await page.locator('.table-wrap').first().evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(reportWrap).toBeLessThanOrEqual(1);
+
+  await page.setViewportSize({ width: 1180, height: 768 });
+  await page.goto('/reports');
+  await expect(page.locator('.summary-grid')).toBeVisible();
+  expect(await gridShape(page, '.summary-grid')).toEqual({
+    columns: 6, rows: 1, lastRowCount: 6, tileCount: 6,
+  });
+
+  await page.setViewportSize({ width: 1025, height: 768 });
+  await page.goto('/users');
+  await expect(page.getByText('Nguyễn Minh Anh')).toBeVisible();
+  const users = await page.evaluate(() => {
+    const linesOf = (el: Element) => {
+      const node = el.firstChild;
+      if (!node || node.nodeType !== Node.TEXT_NODE) return [] as string[];
+      const text = node.textContent ?? '';
+      const range = document.createRange();
+      const lines: string[] = [];
+      let top: number | null = null;
+      let current = '';
+      for (let i = 0; i < text.length; i += 1) {
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const t = Math.round(range.getBoundingClientRect().top);
+        if (top === null || Math.abs(t - top) > 2) {
+          if (current) lines.push(current);
+          current = text[i];
+          top = t;
+        } else {
+          current += text[i];
+        }
+      }
+      if (current) lines.push(current);
+      return lines;
+    };
+    const wrap = document.querySelector('.table-wrap.responsive-cards') as HTMLElement;
+    const rows = Array.from(wrap.querySelectorAll('tbody tr')) as HTMLElement[];
+    return {
+      wrapOverflow: wrap.scrollWidth - wrap.clientWidth,
+      maxRowH: Math.max(...rows.map((r) => Math.round(r.getBoundingClientRect().height))),
+      emails: Array.from(wrap.querySelectorAll('.user-email')).map((el) => linesOf(el)),
+      times: Array.from(wrap.querySelectorAll('td.col-joined, td.col-seen')).map((el) => linesOf(el)),
+    };
+  });
+  expect(users.wrapOverflow).toBeLessThanOrEqual(1);
+  expect(users.maxRowH).toBeLessThan(120);
+  expect(users.emails.length).toBeGreaterThan(0);
+  for (const email of users.emails) {
+    expect(email.length, `email "${email.join('')}" splits mid-token`).toBe(1);
+  }
+  // Timestamps may wrap after the date at 1025px, but the clock and zone stay
+  // together: no line may start with the AM/PM marker or the zone name.
+  for (const lines of users.times) {
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) {
+      expect(line.trim(), `timestamp fragment "${line.trim()}" stranded`).not.toMatch(/^(AM|PM|GMT|UTC)/);
+    }
+  }
+
+  // Phone cards still surface every cell for the same accounts.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/users');
+  await expect(page.locator('.users-table .user-email').first()).toBeVisible();
+  await expect(page.locator('.users-table .user-email').first()).toHaveText('minhanh@example.test');
 });
 
 test('short laptop viewports keep every destination and Sign out on screen', async ({ page }) => {
@@ -717,7 +966,7 @@ test('inline row links in tables and cards keep a 24px pointer target', async ({
 
 test('wide queues fit without sideways scroll from 1025px and keep every column at 1440px', async ({ page }) => {
   await mockAdmin(page);
-  const routes = ['/feed', '/reports', '/moderation', '/e2ee', '/bots'];
+  const routes = ['/feed', '/reports', '/moderation', '/e2ee', '/bots', '/audit'];
 
   for (const width of [1440, 1366, 1280, 1180, 1025]) {
     await page.setViewportSize({ width, height: 900 });
