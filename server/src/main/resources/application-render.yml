@@ -18,6 +18,12 @@ server:
     max-connections: 200
 
 spring:
+  task:
+    scheduling:
+      pool:
+        # Same bound and caveat as application-prod.yml (normally inherited
+        # from prod); explicit so the 0.1 CPU / 512 MB profile is self-contained.
+        size: 2
   datasource:
     hikari:
       # Production shares an Azure Database for PostgreSQL Flexible Server 18.7
@@ -50,6 +56,10 @@ nexachat:
     audit:
       # Coarse sweep so Neon Free can suspend between async export polls.
       export-poll-interval-ms: 1800000
+      # 256 MB heap: bound one export's CSV copies and reject oversized
+      # requests at validation instead of failing them mid-export.
+      export-max-rows: 25000
+      export-max-content-bytes: 8388608
   reminders:
     # Keep the idle safety recheck infrequent while still noticing work created elsewhere.
     max-idle-ms: 1800000

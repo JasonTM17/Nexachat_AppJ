@@ -102,7 +102,7 @@ public class BotWebhookWorker {
                             Environment environment,
                             @Value("${nexachat.bot.delivery.worker.auto-schedule:true}")
                             boolean autoSchedule,
-                            @Value("${nexachat.bot.delivery.worker.tick-ms:250}")
+                            @Value("${nexachat.bot.delivery.worker.tick-ms:1000}")
                             long tickMs) {
         this.properties = properties.validate();
         this.globalConcurrency = this.properties.getHttp().getGlobalConcurrency();

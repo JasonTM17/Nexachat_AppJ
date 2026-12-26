@@ -39,9 +39,15 @@ public final class AdminAuditCsv {
         return out.toString();
     }
 
-    /** Appends the header (when the buffer is empty) followed by each row. */
-    public static void appendRows(StringBuilder out, List<AdminAuditService.Entry> entries,
+    /**
+     * Appends the header (when the buffer is empty) followed by each row.
+     *
+     * @return UTF-8 byte length of the appended text, so chunked exports can
+     *         enforce the content budget without allocating an encoded copy
+     */
+    public static long appendRows(StringBuilder out, List<AdminAuditService.Entry> entries,
                                   ObjectMapper objectMapper) {
+        int start = out.length();
         if (out.isEmpty()) {
             appendRow(out, HEADERS, false);
         }
@@ -59,6 +65,42 @@ public final class AdminAuditCsv {
                     nullToEmpty(entry.ip()),
                     detailJson(entry.detail(), objectMapper)), true);
         }
+        return utf8Length(out, start, out.length());
+    }
+
+    /** UTF-8 encoded length of {@code value} without allocating an encoded copy. */
+    public static long utf8Length(CharSequence value) {
+        return utf8Length(value, 0, value.length());
+    }
+
+    /**
+     * UTF-8 encoded length of the {@code [start, end)} slice, matching
+     * {@code value.subSequence(start, end).toString().getBytes(UTF_8).length}
+     * including the encoder's replacement of unpaired surrogates.
+     */
+    public static long utf8Length(CharSequence value, int start, int end) {
+        long bytes = 0;
+        int index = start;
+        while (index < end) {
+            char current = value.charAt(index);
+            if (current < 0x80) {
+                bytes += 1;
+            } else if (current < 0x800) {
+                bytes += 2;
+            } else if (Character.isHighSurrogate(current)
+                    && index + 1 < end
+                    && Character.isLowSurrogate(value.charAt(index + 1))) {
+                bytes += 4;
+                index++;
+            } else if (Character.isSurrogate(current)) {
+                // Malformed surrogate: the JDK UTF-8 encoder emits one '?' byte.
+                bytes += 1;
+            } else {
+                bytes += 3;
+            }
+            index++;
+        }
+        return bytes;
     }
 
     private static void appendRow(StringBuilder out, List<String> cells, boolean neutralize) {
