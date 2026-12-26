@@ -1,7 +1,7 @@
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useSession } from '../auth';
-import { ROLE_KEYS, labelFromMap, useI18n } from '../i18n';
+import { ROLE_KEYS, labelFromMap, useI18n, type StringKey } from '../i18n';
 import { tokenStore } from '../api';
 import { ADMIN_NAV, ROUTE_BLURBS, ROUTE_TITLES } from '../lib/navigation';
 import { NavIcon } from './NavIcon';
@@ -12,6 +12,16 @@ import { SessionCountdown } from './SessionCountdown';
 import { CommandPalette } from './CommandPalette';
 import { useConfirmDiscard } from './UnsavedChangesGuard';
 import { Loading } from './ui';
+
+// Grouped rail sections. Route order inside a group follows ADMIN_NAV; the
+// labels are decorative (aria-hidden) so link names and the nav landmark
+// stay unchanged for assistive tech.
+const NAV_GROUPS: { key: StringKey; routes: string[] }[] = [
+  { key: 'nav.group.workspace', routes: ['/overview', '/users', '/bots'] },
+  { key: 'nav.group.moderation', routes: ['/alerts', '/feed', '/reports', '/moderation'] },
+  { key: 'nav.group.trust', routes: ['/rules', '/social', '/e2ee', '/security'] },
+  { key: 'nav.group.operations', routes: ['/audit', '/system', '/ops'] },
+];
 
 export default function Layout() {
   const { t } = useI18n();
@@ -106,18 +116,29 @@ export default function Layout() {
       <aside className="sidebar">
         <AdminBrand />
         <nav ref={navRef} aria-label={t('nav.primary')}>
-          {ADMIN_NAV.filter((item) => !item.adminOnly || isAdmin).map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              title={t(item.key)}
-              aria-label={t(item.key)}
-              className={({ isActive }) => `navlink${isActive ? ' active' : ''}`}
-            >
-              <NavIcon name={item.icon} />
-              <span className="label">{t(item.key)}</span>
-            </NavLink>
-          ))}
+          {NAV_GROUPS.map((group) => {
+            const items = ADMIN_NAV.filter(
+              (item) => group.routes.includes(item.to) && (!item.adminOnly || isAdmin),
+            );
+            if (items.length === 0) return null;
+            return (
+              <div className="nav-group" key={group.key}>
+                <span className="nav-group-label" aria-hidden="true">{t(group.key)}</span>
+                {items.map((item) => (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    title={t(item.key)}
+                    aria-label={t(item.key)}
+                    className={({ isActive }) => `navlink${isActive ? ' active' : ''}`}
+                  >
+                    <NavIcon name={item.icon} />
+                    <span className="label">{t(item.key)}</span>
+                  </NavLink>
+                ))}
+              </div>
+            );
+          })}
         </nav>
         <button
           className="navlink"
@@ -146,7 +167,10 @@ export default function Layout() {
               title={t('palette.trigger')}
               onClick={() => setPaletteOpen(true)}
             >
-              <span aria-hidden="true">⌕</span>
+              <svg className="palette-trigger-ico" viewBox="0 0 20 20" aria-hidden="true">
+                <circle cx="8.75" cy="8.75" r="5.25" />
+                <path d="m12.75 12.75 3.75 3.75" />
+              </svg>
               <span className="palette-trigger-label">{t('palette.trigger')}</span>
               <kbd aria-hidden="true">{shortcut}</kbd>
             </button>

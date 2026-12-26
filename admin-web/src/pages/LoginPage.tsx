@@ -4,7 +4,7 @@ import { useI18n } from '../i18n';
 import { IDLE_SIGNED_OUT_KEY, SESSION_EXPIRED_KEY } from '../api';
 import { safeStorageGet, safeStorageRemove } from '../lib/storage';
 import { AdminPreferences } from '../components/AdminPreferences';
-import { AdminBrand } from '../components/AdminBrand';
+import { AdminBrand, AdminBrandMark } from '../components/AdminBrand';
 import { useApiErrorMessage } from '../components/ui';
 
 export default function LoginPage() {
@@ -50,6 +50,40 @@ export default function LoginPage() {
 
   return (
     <main className="login-page">
+      <aside className="login-brand">
+        <div className="login-brand-head">
+          <AdminBrandMark size={34} />
+          <span className="login-brand-eyebrow">{t('login.eyebrow')}</span>
+        </div>
+        <div className="login-brand-copy">
+          <p className="login-brand-headline">{t('login.headline')}</p>
+          <p className="login-brand-hint">{t('login.hint')}</p>
+        </div>
+        <div className="login-brand-preview" aria-hidden="true">
+          <div className="lbp-top">
+            <span className="lbp-bar w30" />
+            <span className="lbp-pill" />
+          </div>
+          <div className="lbp-tiles">
+            <div className="lbp-tile"><span className="lbp-cap" /><span className="lbp-num" /></div>
+            <div className="lbp-tile"><span className="lbp-cap short" /><span className="lbp-num" /></div>
+            <div className="lbp-tile"><span className="lbp-cap" /><span className="lbp-num" /></div>
+          </div>
+          <div className="lbp-chart">
+            <span className="lbp-gridline g1" />
+            <span className="lbp-gridline g2" />
+            <svg viewBox="0 0 320 88" preserveAspectRatio="none">
+              <polyline points="0,72 46,62 92,66 138,48 184,54 230,34 276,30 320,14" />
+            </svg>
+          </div>
+          <div className="lbp-rows">
+            <div className="lbp-row"><span className="lbp-dot" /><span className="lbp-bar" /><span className="lbp-pill" /></div>
+            <div className="lbp-row"><span className="lbp-dot" /><span className="lbp-bar mid" /><span className="lbp-pill warn" /></div>
+            <div className="lbp-row"><span className="lbp-dot" /><span className="lbp-bar short" /><span className="lbp-pill ok" /></div>
+          </div>
+        </div>
+        <p className="login-brand-foot">{t('login.restricted')}</p>
+      </aside>
       <div className="login-stage">
         <div className="login-stage-header">
           <AdminBrand />
