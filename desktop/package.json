@@ -34,6 +34,7 @@
       "menu-labels.js",
       "window-state.js",
       "preferences.js",
+      "updater.js",
       "offline.html",
       "offline.css",
       "offline-init.js",

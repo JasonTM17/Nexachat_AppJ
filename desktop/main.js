@@ -30,6 +30,13 @@ const {
   normalizeTheme,
   savePreferences,
 } = require('./preferences');
+const {
+  checkForUpdates,
+  downloadAndVerifyUpdate,
+  isAllowedReleaseUrl,
+  recordUpdateCheck,
+  shouldRunScheduledCheck,
+} = require('./updater');
 
 let mainWindow = null;
 let tray = null;
@@ -387,6 +394,102 @@ function buildContextMenuTemplate(params, labels, webContents, actions = {}) {
   return template;
 }
 
+function formatText(template, vars) {
+  let out = String(template || '');
+  for (const [k, v] of Object.entries(vars || {})) {
+    out = out.replaceAll(`{${k}}`, String(v));
+  }
+  return out;
+}
+
+let updateCheckInFlight = false;
+
+async function runUpdateCheck({ silent = false } = {}) {
+  if (updateCheckInFlight) return { status: 'busy' };
+  updateCheckInFlight = true;
+  const labels = menuLabels(activeLocale());
+  const currentVersion = typeof app.getVersion === 'function' ? app.getVersion() : '1.0.0';
+  try {
+    const result = await checkForUpdates({ currentVersion });
+    recordUpdateCheck({ app, fsModule: fs });
+    if (result.status === 'error') {
+      if (!silent) {
+        await dialog.showMessageBox(mainWindow || undefined, {
+          type: 'warning',
+          title: labels.updateErrorTitle,
+          message: labels.updateErrorMessage,
+          buttons: [labels.close],
+        });
+      }
+      return result;
+    }
+    if (result.status === 'up-to-date') {
+      if (!silent) {
+        await dialog.showMessageBox(mainWindow || undefined, {
+          type: 'info',
+          title: labels.updateUpToDateTitle,
+          message: formatText(labels.updateUpToDateMessage, { current: currentVersion }),
+          buttons: [labels.close],
+        });
+      }
+      return result;
+    }
+    const canDownload = Boolean(result.installerAsset && result.sha256Asset);
+    const buttons = canDownload
+      ? [labels.updateDownloadVerify, labels.updateOpenRelease, labels.updateLater]
+      : [labels.updateOpenRelease, labels.updateLater];
+    const choice = await dialog.showMessageBox(mainWindow || undefined, {
+      type: 'info',
+      title: labels.updateAvailableTitle,
+      message: formatText(labels.updateAvailableMessage, {
+        current: currentVersion,
+        latest: result.latestVersion,
+      }),
+      buttons,
+      defaultId: 0,
+      cancelId: buttons.length - 1,
+    });
+    if (canDownload && choice.response === 0) {
+      const downloadDir = app.getPath('downloads');
+      try {
+        const verified = await downloadAndVerifyUpdate({
+          installerAsset: result.installerAsset,
+          sha256Asset: result.sha256Asset,
+          downloadDir,
+        });
+        await dialog.showMessageBox(mainWindow || undefined, {
+          type: 'info',
+          title: labels.updateVerifiedTitle,
+          message: formatText(labels.updateVerifiedMessage, { path: verified.verifiedPath }),
+          buttons: [labels.close],
+        });
+        if (typeof shell.showItemInFolder === 'function') {
+          shell.showItemInFolder(verified.verifiedPath);
+        }
+      } catch {
+        await dialog.showMessageBox(mainWindow || undefined, {
+          type: 'error',
+          title: labels.updateErrorTitle,
+          message: labels.updateVerifyFailedMessage,
+          buttons: [labels.close],
+        });
+      }
+    } else if (choice.response === (canDownload ? 1 : 0)) {
+      if (isAllowedReleaseUrl(result.releaseUrl)) {
+        await shell.openExternal(result.releaseUrl).catch(() => {});
+      }
+    }
+    return {
+      status: result.status,
+      currentVersion: result.currentVersion,
+      latestVersion: result.latestVersion,
+      releaseUrl: result.releaseUrl,
+    };
+  } finally {
+    updateCheckInFlight = false;
+  }
+}
+
 function createApplicationMenu() {
   const isMac = process.platform === 'darwin';
   const labels = menuLabels(activeLocale());
@@ -396,6 +499,7 @@ function createApplicationMenu() {
           label: app.name,
           submenu: [
             { role: 'about', label: labels.about },
+            { label: labels.checkUpdates, click: () => { void runUpdateCheck({ silent: false }); } },
             { type: 'separator' },
             { role: 'hide', label: labels.hide },
             { role: 'hideOthers', label: labels.hideOthers },
@@ -463,6 +567,14 @@ function createApplicationMenu() {
           : [{ role: 'close', label: labels.close }]),
       ],
     },
+    ...(!isMac
+      ? [{
+          label: labels.help,
+          submenu: [
+            { label: labels.checkUpdates, click: () => { void runUpdateCheck({ silent: false }); } },
+          ],
+        }]
+      : []),
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -478,6 +590,12 @@ function buildTrayMenu() {
         } else {
           createMainWindow();
         }
+      },
+    },
+    {
+      label: labels.checkUpdates,
+      click: () => {
+        void runUpdateCheck({ silent: false });
       },
     },
     { type: 'separator' },
@@ -934,9 +1052,26 @@ if (!singleLock) {
       if (isQuitting) return;
       retryMainWindow(mainWindow);
     });
+    ipcMain.handle('nexachat:check-updates', async (event) => {
+      if (!isTrustedAppFrame(event)) return { status: 'error', reason: 'UNTRUSTED' };
+      const currentVersion = typeof app.getVersion === 'function' ? app.getVersion() : '1.0.0';
+      const result = await checkForUpdates({ currentVersion });
+      return {
+        status: result.status,
+        currentVersion,
+        ...(result.latestVersion ? { latestVersion: result.latestVersion } : {}),
+        ...(result.releaseUrl ? { releaseUrl: result.releaseUrl } : {}),
+      };
+    });
 
     createMainWindow();
     createTray();
+    if (app.isPackaged && shouldRunScheduledCheck({ app, fsModule: fs })) {
+      const updateTimer = setTimeout(() => {
+        if (!isQuitting) void runUpdateCheck({ silent: true });
+      }, 8000);
+      if (typeof updateTimer.unref === 'function') updateTimer.unref();
+    }
 
     app.on('activate', () => {
       if (mainWindow && !mainWindow.isDestroyed()) {

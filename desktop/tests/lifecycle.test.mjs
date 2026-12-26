@@ -941,7 +941,7 @@ test('language changes relabel the application menu and tray together', async ()
     assert.equal(reload.accelerator, 'CmdOrCtrl+R');
     assert.deepEqual(
       tray.contextMenus.at(-1).map((item) => item.label || item.type),
-      ['Mở NexaChat', 'separator', 'Thoát'],
+      ['Mở NexaChat', 'Kiểm tra cập nhật…', 'separator', 'Thoát'],
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

@@ -29,4 +29,5 @@ contextBridge.exposeInMainWorld('nexachatDesktop', Object.freeze({
   setTheme: (theme) => {
     ipcRenderer.send('nexachat:theme', String(theme || ''));
   },
+  checkForUpdates: () => ipcRenderer.invoke('nexachat:check-updates'),
 }));
