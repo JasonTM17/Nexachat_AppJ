@@ -385,13 +385,28 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
 
   async function getCommunicationSettings({ signal } = {}) {
     const ownerGeneration = generation;
-    const fields = ['showPresence', 'showSeen', 'socialNotifications', 'streakReminders', 'emailNotifications'];
+    const boolFields = ['showPresence', 'showSeen', 'socialNotifications', 'streakReminders', 'emailNotifications'];
+    const writableBooleans = [...boolFields, 'quietHoursEnabled', 'clearPushMute'];
+    const writableMinutes = ['quietHoursStartMinute', 'quietHoursEndMinute'];
+    const writableStrings = ['quietHoursTimezone', 'pushMutedUntil', 'preferredLanguage'];
     function read(settings) {
       assertFresh(ownerGeneration);
-      return Object.fromEntries(fields.map(key => {
+      const out = Object.fromEntries(boolFields.map(key => {
         if (typeof settings?.[key] !== 'boolean') throw new TypeError('Missing preference');
         return [key, settings[key]];
       }));
+      out.quietHoursEnabled = typeof settings?.quietHoursEnabled === 'boolean' ? settings.quietHoursEnabled : false;
+      out.quietHoursStartMinute = Number.isInteger(settings?.quietHoursStartMinute)
+        && settings.quietHoursStartMinute >= 0 && settings.quietHoursStartMinute <= 1439
+        ? settings.quietHoursStartMinute : 1380;
+      out.quietHoursEndMinute = Number.isInteger(settings?.quietHoursEndMinute)
+        && settings.quietHoursEndMinute >= 0 && settings.quietHoursEndMinute <= 1439
+        ? settings.quietHoursEndMinute : 420;
+      out.quietHoursTimezone = typeof settings?.quietHoursTimezone === 'string' && settings.quietHoursTimezone.trim()
+        ? settings.quietHoursTimezone.trim() : 'UTC';
+      out.pushMutedUntil = typeof settings?.pushMutedUntil === 'string' && settings.pushMutedUntil.trim()
+        ? settings.pushMutedUntil.trim() : null;
+      return out;
     }
     const path = '/account/settings';
     return {
@@ -399,14 +414,35 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
       async save(changes, { signal } = {}) {
         assertFresh(ownerGeneration);
         const entries = Object.entries(changes ?? {});
-        if (!entries.length || entries.some(([key, value]) => !fields.includes(key) || typeof value !== 'boolean')) {
+        if (!entries.length || entries.some(([key, value]) => {
+          if (writableBooleans.includes(key)) return typeof value !== 'boolean';
+          if (writableMinutes.includes(key)) return !Number.isInteger(value) || value < 0 || value > 1439;
+          if (writableStrings.includes(key)) return typeof value !== 'string' || !value.trim();
+          return true;
+        })) {
           throw new TypeError('Invalid preferences');
         }
         const saved = read(await request(path, { method: 'PATCH', body: Object.fromEntries(entries), signal }));
-        if (entries.some(([key, value]) => saved[key] !== value)) throw new Error('Preferences not confirmed');
+        if (entries.some(([key, value]) => {
+          if (key === 'clearPushMute') return value === true && saved.pushMutedUntil !== null;
+          if (key === 'preferredLanguage' || key === 'pushMutedUntil') return false;
+          return saved[key] !== value;
+        })) throw new Error('Preferences not confirmed');
         return saved;
       },
     };
+  }
+
+  async function syncPreferredLanguage(lang) {
+    if (!session || typeof lang !== 'string' || !lang.trim()) return;
+    try {
+      await request('/account/settings', {
+        method: 'PATCH',
+        body: { preferredLanguage: lang.trim() },
+      });
+    } catch {
+      // Best-effort sync for localized emails; UI language switching must never fail.
+    }
   }
 
   async function getChatAiExclusion(conversationId, { signal } = {}) {
@@ -1215,6 +1251,7 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     getMyProfile,
     getAiPrivacy,
     getCommunicationSettings,
+    syncPreferredLanguage,
     getChatAiExclusion,
     updateMyProfile,
     listActivity,

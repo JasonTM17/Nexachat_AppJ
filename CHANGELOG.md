@@ -6,6 +6,14 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.126] - 2026-12-26
+
+- **Quiet hours, quick push mute, RFC 8058 1-click unsubscribe, 6-language localized emails & production DB/pool tuning (`V107`)**:
+  - **Database & Pool Tuning (`V107__notification_controls_locale_and_indexes.sql`, `application-prod.yml`)**: added `users` columns `quiet_hours_enabled`, `quiet_hours_start_minute`, `quiet_hours_end_minute`, `quiet_hours_timezone`, `push_muted_until`, and `preferred_language` with check constraints (`0..1439`). Added four additive partial indexes targeting slow queries observed in production (`idx_refresh_tokens_replay_scrub`, `idx_users_email_notifications_opt_in`, `idx_bots_external_active_webhook`, `idx_users_active_human_phone`). Lowered Hikari `keepalive-time` from `300000` to `120000` ms to prevent idle Postgres socket drops.
+  - **Server Push Silencing (`NotificationQuietPolicy`)**: enforced quiet hours (including overnight windows and timezone handling) and quick push mute across `NEW_MESSAGE`, `SOCIAL_ACTIVITY`, and `STREAK_REMINDER` pushes while keeping calls and group-removal safety notices deliverable.
+  - **RFC 8058 1-Click Unsubscribe & 6-Language Emails**: added stateless HMAC-SHA256 `EmailUnsubscribeTokenService` and public `GET/POST /api/v1/mail/unsubscribe` (`GET` never mutates; `POST` disables non-essential email notifications idempotently; `Cache-Control: no-store`, `Referrer-Policy: no-referrer`). Attached `List-Unsubscribe` + `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers in `ResendMailSender` and `SmtpMailSender` for welcome and announcement mail only (never OTP). Added single-language chrome in `vi`, `en`, `ja`, `ko`, `zh-CN`, and `es` to `AnnouncementMailContent` (preserving bilingual VI+EN fallback when unset) and localized unsubscribe footers to `WelcomeMailContent` and `AnnouncementMailContent`.
+  - **Web Social & Android (6 languages)**: added Quiet hours toggle + schedule picker, Quick mute (`Off` / `1h` / `8h` / `24h`), and automatic `preferredLanguage` sync when switching languages on both Web Social and Android (`fragment_profile.xml`, `ProfileFragment`, `LanguageSettingsFragment`, `StreakSettingsViewModel`, `SettingsRepository`, `preferences.js`, `social-client.js`, `social-app.js`).
+
 ## [1.2.125] - 2026-12-26
 
 - **Opt-in email notifications (OFF by default for all users, `V106`)**:
