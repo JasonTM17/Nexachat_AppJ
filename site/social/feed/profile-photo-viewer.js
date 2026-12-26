@@ -1,3 +1,4 @@
+import { resolveCopy } from '../i18n/registry.js';
 // Fullscreen photo viewer for the author profile cover and avatar.
 //
 // The module owns the hero triggers inside #author-dialog and the dedicated
@@ -67,7 +68,7 @@ const IDS = {
 };
 
 export function profilePhotoCopy(language) {
-  return PROFILE_PHOTO_COPY[language === 'en' ? 'en' : 'vi'];
+  return resolveCopy(PROFILE_PHOTO_COPY, language, 'profilePhotoViewer');
 }
 
 function format(template, values) {

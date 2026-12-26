@@ -1,3 +1,4 @@
+import { resolveCopy } from './i18n/registry.js';
 import { SocialApiError, SocialSessionError } from './social-client.js';
 import { svgNamespace } from './chat/people/group-info-copy.js';
 
@@ -630,7 +631,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
   let detailSeq = 0;
   let deliverySeq = 0;
 
-  const t = (key, vars) => formatText(COPY[lang] || COPY.vi, key, vars);
+  const t = (key, vars) => formatText(resolveCopy(COPY, lang, 'bots'), key, vars);
 
   function h(tag, className, text) {
     const node = doc.createElement(tag);

@@ -1,3 +1,4 @@
+import { resolveCopy } from './i18n/registry.js';
 import { SocialApiError, SocialSessionError } from './social-client.js';
 import { acquireGoogleOidcToken, extractAuthApiError, formatAuthCopy, readGoogleWebClientId } from './social-auth.js';
 
@@ -314,7 +315,7 @@ export function initSocialAccount({
   };
 
   const t = (key, values = {}) => {
-    const dict = ACCOUNT_TEXT[lang] || ACCOUNT_TEXT.vi;
+    const dict = resolveCopy(ACCOUNT_TEXT, lang, 'account');
     let out = dict[key] || ACCOUNT_TEXT.vi[key];
     if (!out) return formatAuthCopy(lang, key, values) ?? formatAuthCopy(lang, 'errGeneric');
     for (const [k, v] of Object.entries(values)) {

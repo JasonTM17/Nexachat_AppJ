@@ -1,3 +1,4 @@
+import { resolveCopy } from './i18n/registry.js';
 const CALL_RING_TIMEOUT_MS = 45_000;
 const CALL_SETUP_TIMEOUT_MS = 25_000;
 const STATUS_TOAST_MS = 4_000;
@@ -235,7 +236,7 @@ export function initSocialCall({
 
   function tr(key, vars = {}) {
     const lang = getLang() === 'en' ? 'en' : 'vi';
-    const dict = CALL_LABELS[lang] || CALL_LABELS.vi;
+    const dict = resolveCopy(CALL_LABELS, lang, 'call');
     const raw = dict[key] || CALL_LABELS.en[key] || key;
     return String(raw).replace(/\{(\w+)\}/g, (_, k) => (vars[k] ?? ''));
   }

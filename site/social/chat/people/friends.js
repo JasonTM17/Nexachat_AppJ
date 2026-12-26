@@ -1,3 +1,4 @@
+import { resolveCopy } from '../../i18n/registry.js';
 import { fold } from '../../home.js';
 
 const labels = {
@@ -390,7 +391,7 @@ export function initFriends({
   return {
     open, close, contactsChanged,
     setLanguage(lang) {
-      copy = labels[lang];
+      copy = resolveCopy(labels, lang, 'friends');
       if (!active || busy) return;
       if (list.querySelector('.friend-alias-form')) {
         get('close').setAttribute('aria-label', copy.close);

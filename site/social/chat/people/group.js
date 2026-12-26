@@ -1,3 +1,4 @@
+import { resolveCopy } from '../../i18n/registry.js';
 // Keep the picker independent of the inbox, transport and conversation cache.
 const labels = {
   vi: {
@@ -139,7 +140,7 @@ export function initGroupPicker({ $, el, avatar, tr, client, getUser, onError, o
   }
 
   function setLanguage(lang) {
-    if (lang) copy = labels[lang];
+    if (lang) copy = resolveCopy(labels, lang, 'group');
     if (!active) return;
     get('close').setAttribute('aria-label', copy.close);
     search.placeholder = tr('newSearchPlaceholder');

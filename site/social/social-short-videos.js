@@ -1,3 +1,4 @@
+import { resolveCopy } from './i18n/registry.js';
 import { bindReactionTray } from './reaction-tray.js';
 import { addVideoBackdrop } from './social-media.js';
 import { clipShareUrl, shortVideo } from './short-video-meta.js';
@@ -201,7 +202,7 @@ export function initShortVideos({
   const commentsButton = byId('shorts-comments');
   const commentsDrawer = byId('shorts-comments-drawer');
   function renderCommentsButton() {
-    const words = labels[language] || labels.vi;
+    const words = resolveCopy(labels, language, 'shortVideos');
     if (!clipComments) {
       // Drawer chrome stays closed until the lazy controller loads.
       dialog.setAttribute?.('data-comments-open', 'false');
@@ -222,7 +223,7 @@ export function initShortVideos({
         if (!clipComments) {
           clipComments = createClipComments({
             byId, document, window, dialog, client, renderAvatarInto, setButtonLabel, onError, onCommentsChanged, confirmAction,
-            language: () => language, copy: () => labels[language],
+            language: () => language, copy: () => resolveCopy(labels, language, 'shortVideos'),
             currentClip: () => visibleClip, generation: () => clipGeneration,
             isActive: () => active, isPending: () => Boolean(pending), render,
             openAuthorProfile: openAuthorProfile && ((...args) => {
@@ -349,8 +350,8 @@ export function initShortVideos({
     const paused = hasMedia && Boolean(player.paused);
     stage.setAttribute('data-paused', paused ? 'true' : 'false');
     playIndicator.hidden = !paused || Boolean(pending);
-    stage.setAttribute('aria-label', paused ? labels[language].playAction : labels[language].pauseAction);
-    progressBar.setAttribute('aria-label', labels[language].seek);
+    stage.setAttribute('aria-label', paused ? resolveCopy(labels, language, 'shortVideos').playAction : resolveCopy(labels, language, 'shortVideos').pauseAction);
+    progressBar.setAttribute('aria-label', resolveCopy(labels, language, 'shortVideos').seek);
     loadingRing.hidden = !pending;
     if (!hasMedia) {
       progressBar.hidden = true;
@@ -377,7 +378,7 @@ export function initShortVideos({
   }
 
   function render() {
-    const words = labels[language];
+    const words = resolveCopy(labels, language, 'shortVideos');
     entry.textContent = words.title;
     entry.hidden = !enabled;
     byId('shorts-title').textContent = words.title;
@@ -1283,7 +1284,7 @@ export function initShortVideos({
     measuredCaptionKey = key;
     details.setAttribute('data-expanded', String(captionExpanded));
     captionToggle.setAttribute('aria-expanded', String(captionExpanded));
-    captionToggle.textContent = captionExpanded ? labels[language].less : labels[language].more;
+    captionToggle.textContent = captionExpanded ? resolveCopy(labels, language, 'shortVideos').less : resolveCopy(labels, language, 'shortVideos').more;
     // Measure both full lines before reserving space for the localized action.
     captionNode.removeAttribute?.('data-more');
     captionToggle.hidden = !visibleClip?.caption ||

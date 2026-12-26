@@ -1,3 +1,4 @@
+import { resolveCopy } from './i18n/registry.js';
 import { formatAbsoluteTime, formatRelativeTime } from './relative-time.js';
 
 /** UUID-shaped client id for CreateCommentRequest even where crypto.randomUUID is absent. */
@@ -102,7 +103,7 @@ export function createClipComments({
   let deletedDuringLoad = null;
 
   function extraWords() {
-    return drawerCopy[language() === 'en' ? 'en' : 'vi'];
+    return resolveCopy(drawerCopy, language(), 'clipComments');
   }
 
   function renderDrawer() {

@@ -1,3 +1,4 @@
+import { resolveCopy } from './i18n/registry.js';
 import { SocialSessionError } from './social-client.js';
 import { ALLOWED_IMAGE_MIME_TYPES } from './social-media.js';
 
@@ -215,7 +216,8 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
   const pendingPhotos = new Map();
 
   function t(key, values = {}) {
-    let result = labels[lang]?.[key] ?? labels.vi?.[key] ?? key;
+    const dict = resolveCopy(labels, lang, 'notes');
+  let result = dict?.[key] ?? labels.en?.[key] ?? labels.vi?.[key] ?? key;
     for (const [name, value] of Object.entries(values)) {
       result = result.replaceAll('{' + name + '}', () => String(value));
     }

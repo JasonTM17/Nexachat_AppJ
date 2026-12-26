@@ -22,16 +22,54 @@ const COPY = {
     daysAgo: (count) => `${count}d ago`,
     yesterdayAt: (clock) => `Yesterday at ${clock}`,
   },
+  ja: {
+    justNow: 'たった今',
+    minutesAgo: (count) => `${count}分前`,
+    hoursAgo: (count) => `${count}時間前`,
+    daysAgo: (count) => `${count}日前`,
+    yesterdayAt: (clock) => `昨日 ${clock}`,
+  },
+  ko: {
+    justNow: '방금 전',
+    minutesAgo: (count) => `${count}분 전`,
+    hoursAgo: (count) => `${count}시간 전`,
+    daysAgo: (count) => `${count}일 전`,
+    yesterdayAt: (clock) => `어제 ${clock}`,
+  },
+  zh: {
+    justNow: '刚刚',
+    minutesAgo: (count) => `${count} 分钟前`,
+    hoursAgo: (count) => `${count} 小时前`,
+    daysAgo: (count) => `${count} 天前`,
+    yesterdayAt: (clock) => `昨天 ${clock}`,
+  },
+  es: {
+    justNow: 'Ahora mismo',
+    minutesAgo: (count) => `Hace ${count} min`,
+    hoursAgo: (count) => `Hace ${count} h`,
+    daysAgo: (count) => `Hace ${count} d`,
+    yesterdayAt: (clock) => `Ayer a las ${clock}`,
+  },
+};
+
+const LOCALE_MAP = {
+  vi: 'vi-VN',
+  en: 'en-US',
+  ja: 'ja-JP',
+  ko: 'ko-KR',
+  zh: 'zh-CN',
+  es: 'es-ES',
 };
 
 const formatters = new Map();
 
 function langKey(lang) {
-  return String(lang ?? '').trim().toLowerCase().startsWith('en') ? 'en' : 'vi';
+  const base = String(lang ?? '').trim().toLowerCase().split(/[-_]/, 1)[0];
+  return COPY[base] ? base : 'vi';
 }
 
 function localeFor(lang) {
-  return langKey(lang) === 'en' ? 'en-US' : 'vi-VN';
+  return LOCALE_MAP[langKey(lang)] || 'vi-VN';
 }
 
 function formatter(locale, options) {

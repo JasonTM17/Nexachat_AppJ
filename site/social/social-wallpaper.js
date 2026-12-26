@@ -1,3 +1,4 @@
+import { resolveCopy } from './i18n/registry.js';
 const PHOTO_PREFIX = 'photo:';
 const MAX_DIM_UI = 80;
 const PHOTO_CACHE_LIMIT = 12;
@@ -107,7 +108,7 @@ export function initChatWallpaper({
   let swatchBuilt = false;
   const swatchButtons = [];
 
-  const t = (key) => (COPY[lang] || COPY.vi)[key] || COPY.vi[key] || key;
+  const t = (key) => resolveCopy(COPY, lang, 'wallpaper')[key] || COPY.en[key] || COPY.vi[key] || key;
 
   function revokeAllPhotos() {
     const revoke = win?.URL?.revokeObjectURL || globalThis.URL?.revokeObjectURL;

@@ -1,3 +1,4 @@
+import { resolveCopy } from './i18n/registry.js';
 import { SocialSessionError } from './social-client.js';
 
 const batchSize = 24;
@@ -278,7 +279,7 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, bots = nul
   }
 
   function translate(lang) {
-    copy = labels[lang] || labels.vi;
+    copy = resolveCopy(labels, lang, 'home');
     get('nav').setAttribute('aria-label', copy.nav);
     rail.setAttribute('aria-label', copy.friends);
     $('context-panel').setAttribute('aria-label', copy.aside);

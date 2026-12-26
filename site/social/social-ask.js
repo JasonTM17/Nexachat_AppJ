@@ -1,3 +1,4 @@
+import { resolveCopy } from './i18n/registry.js';
 import { formatAbsoluteTime, formatRelativeTime } from './relative-time.js';
 import { ASK_CHROME } from './chat/ui/ask-chrome.js';
 
@@ -549,7 +550,7 @@ export function initChatAsk({
 
   let chromeSynced = false;
   function sync(language) {
-    const next = copy[language] || copy.vi;
+    const next = resolveCopy(copy, language, 'ask');
     const chat = currentChat();
     const languageChanged = next !== text;
     if (languageChanged) clearRetryWait();

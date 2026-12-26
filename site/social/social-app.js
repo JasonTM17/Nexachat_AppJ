@@ -22,6 +22,12 @@ import {
   readPrefetchSignals,
   resolvePrefetchPolicy,
 } from './prefetch-policy.js';
+import {
+  LAZY_LANGUAGES,
+  loadSocialLocale,
+  normalizeLanguage,
+  resolveCopy,
+} from './i18n/registry.js';
 
 export { avatarPaletteIndex };
 
@@ -767,7 +773,8 @@ function $(id) {
 }
 
 function t(key, values = {}) {
-  let value = (TEXT[lang] && TEXT[lang][key]) || TEXT.vi[key] || key;
+  const dict = resolveCopy(TEXT, lang, 'app');
+  let value = (dict && dict[key]) || TEXT.en[key] || TEXT.vi[key] || key;
   for (const [name, replacement] of Object.entries(values)) {
     value = value.replaceAll(`{${name}}`, String(replacement));
   }
@@ -1587,9 +1594,12 @@ function applyLanguage() {
   if (els.reportDetails) {
     els.reportDetails.placeholder = t('reportDetailsPlaceholder');
   }
-  els.homeLink.href = lang === 'en' ? '/#lang-en' : '/';
+  els.homeLink.href = lang === 'vi' ? '/' : '/#lang-en';
   els.viButton.setAttribute('aria-pressed', String(lang === 'vi'));
   els.enButton.setAttribute('aria-pressed', String(lang === 'en'));
+  for (const [code, btn] of [['ja', els.jaButton], ['ko', els.koButton], ['zh', els.zhButton], ['es', els.esButton]]) {
+    btn?.setAttribute?.('aria-pressed', String(lang === code));
+  }
   if (els.settingsTrigger) {
     els.settingsTrigger.setAttribute('aria-label', t('basicSettingsTitle'));
   }
@@ -1631,9 +1641,8 @@ function applyLanguage() {
 }
 
 function languageFromHash(hash) {
-  if (hash === '#lang-en') return 'en';
-  if (hash === '#lang-vi') return 'vi';
-  return null;
+  const match = /^#lang-(vi|en|ja|ko|zh|es)$/.exec(String(hash || ''));
+  return match ? match[1] : null;
 }
 
 function preferredLanguage(hash, fallback = 'vi') {
@@ -1641,28 +1650,50 @@ function preferredLanguage(hash, fallback = 'vi') {
   if (explicit) return explicit;
   try {
     const stored = env.localStorage?.getItem(LANGUAGE_KEY) || env.localStorage?.getItem(SITE_LANGUAGE_KEY);
-    if (stored === 'en') return 'en';
-    if (stored === 'vi') return 'vi';
+    if (stored) {
+      const normalized = normalizeLanguage(stored, null);
+      if (normalized) return normalized;
+    }
   } catch {
     // Storage can be unavailable in privacy mode.
   }
   return fallback;
 }
 
-function setLanguage(next) {
-  lang = next === 'en' ? 'en' : 'vi';
+let langRequestSeq = 0;
+
+function commitLanguage(next) {
+  lang = normalizeLanguage(next, 'vi');
   try {
     env.localStorage?.setItem(LANGUAGE_KEY, lang);
-    env.localStorage?.setItem(SITE_LANGUAGE_KEY, lang);
+    env.localStorage?.setItem(SITE_LANGUAGE_KEY, lang === 'vi' ? 'vi' : 'en');
   } catch {
     // Still update the current view when the preference cannot be saved.
   }
   const location = env.window?.location;
   if (location && (!location.hash || languageFromHash(location.hash))) {
-    const hash = lang === 'en' ? '#lang-en' : '';
+    const hash = lang === 'vi' ? '' : `#lang-${lang}`;
     env.history?.replaceState?.(null, '', `${location.pathname}${location.search || ''}${hash}`);
   }
   applyLanguage();
+}
+
+function setLanguage(next) {
+  const target = normalizeLanguage(next, 'vi');
+  const seq = ++langRequestSeq;
+  if (LAZY_LANGUAGES.has(target)) {
+    void loadSocialLocale(target)
+      .then(() => {
+        if (seq !== langRequestSeq) return;
+        commitLanguage(target);
+      })
+      .catch(() => {
+        if (seq !== langRequestSeq) return;
+        commitLanguage('en');
+      });
+    return;
+  }
+  commitLanguage(target);
 }
 
 function el(tag, className, text) {
@@ -3051,6 +3082,10 @@ function getElements() {
     settingsDeleteAccount: $('settings-delete-account'),
     viButton: $('lang-vi-button'),
     enButton: $('lang-en-button'),
+    jaButton: $('lang-ja-button'),
+    koButton: $('lang-ko-button'),
+    zhButton: $('lang-zh-button'),
+    esButton: $('lang-es-button'),
     themeToggle: $('theme-toggle'),
     themeToggleLabel: $('theme-toggle-label'),
     themeIconMoon: $('theme-icon-moon'),
@@ -3918,6 +3953,18 @@ export function initSocialApp(overrides = {}) {
 
   els.viButton.addEventListener('click', () => setLanguage('vi'));
   els.enButton.addEventListener('click', () => setLanguage('en'));
+  els.jaButton?.addEventListener?.('click', () => setLanguage('ja'));
+  els.koButton?.addEventListener?.('click', () => setLanguage('ko'));
+  els.zhButton?.addEventListener?.('click', () => setLanguage('zh'));
+  els.esButton?.addEventListener?.('click', () => setLanguage('es'));
+  if (LAZY_LANGUAGES.has(lang)) {
+    const initialLang = lang;
+    void loadSocialLocale(initialLang).then(() => {
+      if (lang === initialLang) applyLanguage();
+    }).catch(() => {
+      if (lang === initialLang) commitLanguage('en');
+    });
+  }
   if (els.themeToggle) {
     els.themeToggle.addEventListener('click', toggleTheme);
     env.window?.addEventListener?.('storage', (event) => {

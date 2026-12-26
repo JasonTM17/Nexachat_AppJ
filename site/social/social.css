@@ -705,7 +705,9 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
 
 .lang-switch-group {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 2px;
   padding: 2px;
   border-radius: var(--control-radius);
   background: var(--surface-container);
@@ -713,10 +715,10 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
 }
 
 .settings-panel .lang-button {
-  min-inline-size: 48px;
-  min-height: 48px;
-  padding: 6px 10px;
-  font-size: 0.8125rem;
+  min-inline-size: 44px;
+  min-height: 44px;
+  padding: 6px 8px;
+  font-size: 0.75rem;
 }
 
 .lang-button, .icon-text-button, .theme-toggle {

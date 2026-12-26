@@ -1,3 +1,4 @@
+import { resolveCopy } from './i18n/registry.js';
 import { SocialApiError } from './social-client.js';
 
 const utf8Encoder = new TextEncoder();
@@ -182,7 +183,8 @@ function isLikelyEmail(value) {
 }
 
 export function formatAuthCopy(language, key, values = {}) {
-  let output = AUTH_TEXT[language]?.[key] ?? AUTH_TEXT.vi[key];
+  const dict = resolveCopy(AUTH_TEXT, language, 'auth');
+  let output = dict?.[key] ?? AUTH_TEXT.en[key] ?? AUTH_TEXT.vi[key];
   if (typeof output !== 'string') return null;
   for (const [name, value] of Object.entries(values)) {
     output = output.replaceAll(`{${name}}`, String(value));

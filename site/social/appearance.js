@@ -1,3 +1,4 @@
+import { resolveCopy } from './i18n/registry.js';
 import { createBackground } from './personal-background.js';
 import { safeAvatarFilePath } from './social-media.js';
 import { WALLPAPER_PRESETS } from './social-wallpaper.js';
@@ -102,7 +103,7 @@ export function initAppearance({ $, document, client, updateProfile, openProfile
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && !dialog.open) void refreshBackground(false);
   });
-  const t = key => copy[language][key];
+  const t = key => resolveCopy(copy, language, 'appearance')[key];
   const urls = new Map();
 
   function paint(node, value) {

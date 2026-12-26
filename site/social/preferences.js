@@ -1,3 +1,4 @@
+import { resolveCopy } from './i18n/registry.js';
 import { SocialSessionError } from './social-client.js';
 
 const copy = {
@@ -115,7 +116,7 @@ export function initPreferences({ $, client, expireSession, win = globalThis.win
   }
 
   function translate(lang) {
-    text = copy[lang] || copy.vi;
+    text = resolveCopy(copy, lang, 'preferences');
     get('label').textContent = text.title;
     for (const key of ['title', 'scope', 'privacy', 'presence', 'online', 'seen', 'receipts',
       'push', 'social', 'activity', 'streak', 'reminders']) get(key).textContent = text[key];

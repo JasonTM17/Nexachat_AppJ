@@ -1,3 +1,4 @@
+import { resolveCopy } from './i18n/registry.js';
 import { emojis, emojiName } from './chat/domain/emojis.js';
 
 const EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -162,7 +163,7 @@ function bindAnchor({
   let activePoint = null;
   let mineAtOpen = new Set();
   let rendering = false;
-  const words = () => labels[language()] || labels.vi;
+  const words = () => resolveCopy(labels, language(), 'reactionTray');
   const owns = (node) => Boolean(tray && (node === tray || tray.contains?.(node)));
   const viewport = pane || doc.scrollingElement;
   let scrollTop;

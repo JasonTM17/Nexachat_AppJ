@@ -1,3 +1,4 @@
+import { resolveCopy } from '../../i18n/registry.js';
 import { canEditAvatar, CHAT_COLORS } from '../data/preferences.js';
 import { prepareGroupAvatar } from '../compose/images.js';
 
@@ -36,7 +37,7 @@ export function createConversationSettings({
   const thread = $('chat-thread-active');
   if (!dialog || !open || !thread) return { sync() {}, close() {} };
   const current = () => state.conversations.find(c => c.id === state.activeConversationId);
-  const labels = () => settingsCopy[state.lang] || settingsCopy.vi;
+  const labels = () => resolveCopy(settingsCopy, state.lang, 'conversationSettings');
   const groupInfoBtn = $('chat-settings-group-info');
   const groupInfoLabel = $('chat-settings-group-info-label');
   const botsBtn = $('chat-bots-btn');

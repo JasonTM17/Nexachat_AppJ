@@ -1,3 +1,4 @@
+import { resolveCopy } from './i18n/registry.js';
 // Shared by Social and the bundled, origin-locked Android call screen.
 import {
   attachCallE2eeStream,
@@ -600,7 +601,7 @@ function normalizeIceServers(raw) {
 // Each member owns a single connection to each other member. Compare opaque
 // session ids, not user names, so both ends select exactly one offerer.
 export function startGroupCall({ conversationId, video, client, doc, win, lang, groupName, onClose, onEnded, e2eeHelloTimeoutMs }) {
-  const t = labels[lang] || labels.en;
+  const t = resolveCopy(labels, lang, 'groupCall');
   const ui = makeRoom(doc, t, video, groupName);
   const peers = new Map();
   const base = '/chat/conversations/' + encodeURIComponent(conversationId) + '/group-call/';

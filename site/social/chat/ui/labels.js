@@ -1,3 +1,4 @@
+import { resolveCopy } from '../../i18n/registry.js';
 const LABELS = {
   vi: {
     reportChat: 'Báo cáo', reportedChat: 'Đã gửi báo cáo.',
@@ -458,6 +459,6 @@ function formatTemplate(template, vars = {}) {
 }
 
 export function translate(lang, key, vars) {
-  const dict = LABELS[lang] || LABELS.vi;
+  const dict = resolveCopy(LABELS, lang, 'labels');
   return formatTemplate(dict[key] || LABELS.en[key] || key, vars);
 }

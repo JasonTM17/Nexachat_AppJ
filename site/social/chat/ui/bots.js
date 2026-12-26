@@ -1,3 +1,4 @@
+import { resolveCopy } from '../../i18n/registry.js';
 const COPY = {
   vi: {
     title: 'Bot & lệnh',
@@ -131,7 +132,7 @@ export function createConversationBots({
   const cache = new Map(); // `${epoch}:${convId}` -> ConversationBotsDto
   const inFlightPrefetch = new Set();
 
-  const dict = () => COPY[state.lang] || COPY.vi;
+  const dict = () => resolveCopy(COPY, state.lang, 'chatBots');
   const currentConv = () => state.conversations.find((c) => c.id === state.activeConversationId) || null;
   const cacheKey = (convId, epoch = state.sessionEpoch) => `${epoch}:${convId}`;
 
