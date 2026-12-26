@@ -6,6 +6,17 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.124] - 2026-12-26
+
+- **Android design QA consolidation (`fix/design-androidqafix-261225`)**:
+  - Aligned the 8 group sender-name colors with the avatar palette (`sender_indigo`..`sender_purple`, referencing `@color/avatar_*_on` / `@color/avatar_*_on_dark`) and updated `MessageBubbleSenderPaletteTest`, `ContrastUnitTest`, and `design-v2-contrast-pairs.json`.
+  - Refined outgoing group receipt metadata styling (`bubbleMetaStatusRow`, `metaLabelAlpha`, `maxLines="3"`, `ellipsize="end"`, `@dimen/space_xxs` top spacing) and kept `item_bot.xml` padding refinements from `main`.
+  - Standardized the skeleton avatar placeholder to `@dimen/avatar_sm` (`40dp` oval) using `bg_skeleton_avatar`, and added `AppPaletteSwatchTest` and `QuietConfidenceDesignContractTest` coverage alongside all existing `FinalPolishLayoutContractTest` and `QuietConfidenceRound2ContractTest` checks.
+- **Android defensive lifecycle guard**:
+  - Added `!isHidden()` to `ShortVideoFragment.canResumePlaybackInPlace()` with contract test coverage in `ShortVideoResumeInPlaceContractTest` so hidden fragments never resume playback off-screen if hosted in show/hide containers.
+- **Admin Web 6-language polish**:
+  - Updated `'lang.loadFailed'` across all 6 locales (`en`, `vi`, `ja`, `ko`, `zh`, `es`) and `tests/e2e/i18n-lazy.spec.ts` to use a language-neutral fallback error message instead of naming Vietnamese, and rebuilt `site/admin/`.
+
 ## [1.2.123] - 2026-12-26
 
 - **6-language localization (`vi`, `en`, `ja`, `ko`, `zh`/`zh-CN`, `es`)**:

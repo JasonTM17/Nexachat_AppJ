@@ -706,16 +706,16 @@ let chatViewRequest = null;
 // both the static core order and the lazily injected order match.
 const LAZY_STYLES = {
   shorts: [
-    ['/social/v/86009c57f790/social/styles/shorts.css', '/social/v/86009c57f790/social/styles/feed.css'],
+    ['/social/v/a0c8af90dbef/social/styles/shorts.css', '/social/v/a0c8af90dbef/social/styles/feed.css'],
   ],
   chat: [
-    ['/social/v/86009c57f790/social/styles/thread.css', '/social/v/86009c57f790/social/styles/compact.css'],
-    ['/social/v/86009c57f790/social/styles/emoji-picker.css', '/social/v/86009c57f790/social/styles/media.css'],
-    ['/social/v/86009c57f790/social/styles/emoji-shortcuts.css', '/social/v/86009c57f790/social/styles/media.css'],
-    ['/social/v/86009c57f790/social/styles/groups.css', '/social/v/86009c57f790/social/home.css'],
-    ['/social/v/86009c57f790/social/group-info.css', '/social/v/86009c57f790/assets/app-color.css'],
-    ['/social/v/86009c57f790/social/group-call.css', '/social/v/86009c57f790/assets/app-color.css'],
-    ['/social/v/86009c57f790/social/chat-settings.css', null],
+    ['/social/v/a0c8af90dbef/social/styles/thread.css', '/social/v/a0c8af90dbef/social/styles/compact.css'],
+    ['/social/v/a0c8af90dbef/social/styles/emoji-picker.css', '/social/v/a0c8af90dbef/social/styles/media.css'],
+    ['/social/v/a0c8af90dbef/social/styles/emoji-shortcuts.css', '/social/v/a0c8af90dbef/social/styles/media.css'],
+    ['/social/v/a0c8af90dbef/social/styles/groups.css', '/social/v/a0c8af90dbef/social/home.css'],
+    ['/social/v/a0c8af90dbef/social/group-info.css', '/social/v/a0c8af90dbef/assets/app-color.css'],
+    ['/social/v/a0c8af90dbef/social/group-call.css', '/social/v/a0c8af90dbef/assets/app-color.css'],
+    ['/social/v/a0c8af90dbef/social/chat-settings.css', null],
   ],
 };
 let stylePromises = Object.create(null);
@@ -1399,7 +1399,7 @@ function updateWelcomePreviewImage() {
   }
   const localePart = lang === 'en' ? 'en' : 'vi';
   const themePart = isDarkActive() ? 'dark' : 'light';
-  const base = `/social/v/86009c57f790/assets/social-preview-${localePart}-${themePart}`;
+  const base = `/social/v/a0c8af90dbef/assets/social-preview-${localePart}-${themePart}`;
   const nextSrc = `${base}.webp`;
   const nextSrcset = `${base}-640.webp 640w, ${base}-960.webp 960w, ${nextSrc} 1600w`;
   if (els.welcomeSocialPreview.getAttribute('src') !== nextSrc) {
