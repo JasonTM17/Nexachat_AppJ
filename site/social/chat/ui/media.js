@@ -1,5 +1,4 @@
-import { coordinates, formatCoordinate } from '../../social-location.js';
-import { tileFor } from '../../social-map.js';
+import { coordinates, formatCoordinate, tileFor } from '../domain/shared-content.js';
 import { attachmentMediaKind, resolveAttachmentPath, formatBytes } from '../domain/attachments.js';
 
 const LOCATION_TILE_CACHE_LIMIT = 40;

@@ -1,5 +1,5 @@
 import { assessSafety } from '../domain/safety.js';
-import { isStructuredWireToken } from '../../social-location.js';
+import { isStructuredWireToken } from '../domain/shared-content.js';
 import { isEncryptedConversation } from '../domain/messages.js';
 import { createStickerPicker } from './stickers.js';
 import { formatBytes } from '../domain/attachments.js';
@@ -379,7 +379,12 @@ export function createEditor({
   }
 
   function setComposeActionsDisabled(disabled) {
-    els.messagesList?.querySelectorAll('[data-compose-action]').forEach((button) => { button.disabled = disabled; });
+    // Only buttons in the open message menu are reachable; sweeping every
+    // closed row's actions would invalidate styles across the whole thread.
+    for (const options of els.messagesList?.querySelectorAll('.chat-msg-options') || []) {
+      if (!options.open) continue;
+      for (const button of options.querySelectorAll('[data-compose-action]')) button.disabled = disabled;
+    }
   }
 
   function getDraft(convId) {
@@ -1062,7 +1067,7 @@ export function createEditor({
     closeStickers: closeComposerPopovers,
     clearStoredDrafts, flushDraft: flushScheduledDraft, startReply, startEdit, clearContextBar, toggleAttachMenu, applyComposerAvailability,
     setComposerStatus, setThreadStatus, setComposeActionsDisabled, getDraft, setDraft, restoreDraft,
-    insertDraftText,
+    insertDraftText, refreshSlashSuggestions,
     context: () => contextMode, status: () => composerStatusKey, translate, clear,
   };
 }

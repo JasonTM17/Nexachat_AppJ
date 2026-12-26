@@ -53,6 +53,9 @@ test('tilePath builds an authenticated same-origin path', () => {
 test('social-chat and social-client wire the tile thumbnail path', () => {
   assert.match(CLIENT, /fetchMapTileBlob/);
   assert.match(CLIENT, /mapsEnabled/);
-  assert.match(CHAT, /from '\.\.\/\.\.\/social-map\.js'/);
+  assert.match(CHAT, /import \{[^}]*\btileFor\b[^}]*\} from '\.\.\/domain\/shared-content\.js'/,
+    'chat media reads the pure tile helper from the shared module without pulling the social-map wrapper');
+  assert.match(readFileSync(new URL('../../site/social/social-map.js', import.meta.url), 'utf8'),
+    /export \{ tileFor, tilePath \} from '\.\/chat\/domain\/shared-content\.js'/);
   assert.match(CHAT, /function buildLocationCard|chat-msg-location-thumb/);
 });

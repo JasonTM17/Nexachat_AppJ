@@ -1,5 +1,4 @@
 import { SocialApiError, SocialSessionError } from './social-client.js';
-import { buildQrSvg } from './social-qr.js';
 import { acquireGoogleOidcToken, extractAuthApiError, formatAuthCopy, readGoogleWebClientId } from './social-auth.js';
 
 function formatPhoneDisplay(raw) {
@@ -335,14 +334,34 @@ export function initSocialAccount({
     el.classList.toggle('info', Boolean(key && !isSuccess && isInfo));
   };
 
+  let qrModuleLoad = null;
+  let qrRenderSeq = 0;
+  const renderAndroidQr = () => {
+    if (!els.companionQrSlot) return;
+    // The QR encoder is a separate lazy chunk: the idle-prefetched account
+    // shell must not pull it until the Account dialog (its only home) opens.
+    const url = 'https://nexachat.io.vn/download.html#lang-' + lang;
+    const aria = t('qrAria');
+    const seq = ++qrRenderSeq;
+    if (!qrModuleLoad) {
+      qrModuleLoad = import('./social-qr.js')
+        .then(({ buildQrSvg }) => buildQrSvg)
+        .catch((error) => { qrModuleLoad = null; throw error; });
+    }
+    void qrModuleLoad.then((buildQrSvg) => {
+      if (seq !== qrRenderSeq || !els.companionQrSlot) return;
+      try {
+        els.companionQrSlot.replaceChildren(buildQrSvg(doc, url, aria));
+      } catch {
+        // The download URL is a fixed same-origin path within the QR limit.
+      }
+    }).catch(() => {});
+  };
   const renderAndroidDownload = () => {
     const href = '/download.html#lang-' + lang;
     if (els.companionDownloadBtn) els.companionDownloadBtn.href = href;
     if (els.deleteAccountLink) els.deleteAccountLink.href = '/delete-account.html#lang-' + lang;
-    if (els.companionQrSlot) {
-      const url = 'https://nexachat.io.vn' + href;
-      els.companionQrSlot.replaceChildren(buildQrSvg(doc, url, t('qrAria')));
-    }
+    if (els.dialog?.open) renderAndroidQr();
   };
 
   // Unconditionally re-enable every submit button whose saving flag is false,
@@ -573,6 +592,7 @@ export function initSocialAccount({
       els.dialog.setAttribute('open', '');
     }
     els.dialog.scrollTop = 0;
+    renderAndroidQr();
     els.dialogClose?.focus({ preventScroll: true });
     void fetchProfile();
   };

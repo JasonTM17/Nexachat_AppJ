@@ -1,4 +1,3 @@
-import { createClipComments } from './clip-comments.js';
 import { bindReactionTray } from './reaction-tray.js';
 import { addVideoBackdrop } from './social-media.js';
 import { clipShareUrl, shortVideo } from './short-video-meta.js';
@@ -194,22 +193,101 @@ export function initShortVideos({
 
   let captionExpanded = false;
 
-  const comments = createClipComments({
-    byId, document, window, dialog, client, renderAvatarInto, setButtonLabel, onError, onCommentsChanged, confirmAction,
-    language: () => language, copy: () => labels[language],
-    currentClip: () => visibleClip, generation: () => clipGeneration,
-    isActive: () => active, isPending: () => Boolean(pending), render,
-    openAuthorProfile: openAuthorProfile && ((...args) => {
-      if (player && !player.paused) player.pause?.();
-      syncPlaybackUi();
-      return openAuthorProfile(...args);
-    }),
-    openReport: typeof openReport === 'function'
-      ? (commentId, trigger, onSent) => {
-          if (!active || !visibleClip || !commentId) return undefined;
-          return openReport(commentId, trigger, onSent);
+  // Clip comments (and the reaction helpers it imports) load lazily on the
+  // first open of the comments drawer; browsing Shorts never pulls the module.
+  let clipComments = null;
+  let clipCommentsLoad = null;
+  let visibleCommentCount = 0;
+  const commentsButton = byId('shorts-comments');
+  const commentsDrawer = byId('shorts-comments-drawer');
+  function renderCommentsButton() {
+    const words = labels[language] || labels.vi;
+    if (!clipComments) {
+      // Drawer chrome stays closed until the lazy controller loads.
+      dialog.setAttribute?.('data-comments-open', 'false');
+      if (commentsDrawer) commentsDrawer.hidden = true;
+    }
+    if (!commentsButton) return;
+    const open = Boolean(clipComments?.isOpen());
+    commentsButton.disabled = !visibleClip || Boolean(pending);
+    commentsButton.classList?.toggle('is-active', open && Boolean(visibleClip));
+    commentsButton.setAttribute('aria-expanded', String(open && Boolean(visibleClip)));
+    commentsButton.setAttribute('aria-label', open ? words.closeComments : words.openComments);
+    setButtonLabel(commentsButton, String(visibleCommentCount));
+  }
+  function ensureClipComments() {
+    if (clipComments) return Promise.resolve(clipComments);
+    if (!clipCommentsLoad) {
+      clipCommentsLoad = import('./clip-comments.js').then(({ createClipComments }) => {
+        if (!clipComments) {
+          clipComments = createClipComments({
+            byId, document, window, dialog, client, renderAvatarInto, setButtonLabel, onError, onCommentsChanged, confirmAction,
+            language: () => language, copy: () => labels[language],
+            currentClip: () => visibleClip, generation: () => clipGeneration,
+            isActive: () => active, isPending: () => Boolean(pending), render,
+            openAuthorProfile: openAuthorProfile && ((...args) => {
+              if (player && !player.paused) player.pause?.();
+              syncPlaybackUi();
+              return openAuthorProfile(...args);
+            }),
+            openReport: typeof openReport === 'function'
+              ? (commentId, trigger, onSent) => {
+                  if (!active || !visibleClip || !commentId) return undefined;
+                  return openReport(commentId, trigger, onSent);
+                }
+              : undefined,
+          });
+          clipComments.setClip(visibleCommentCount);
+          clipComments.render();
         }
-      : undefined,
+        return clipComments;
+      }).catch((error) => {
+        clipCommentsLoad = null;
+        throw error;
+      });
+    }
+    return clipCommentsLoad;
+  }
+  const comments = {
+    isOpen: () => Boolean(clipComments?.isOpen()),
+    ownsTarget: target => Boolean(clipComments?.ownsTarget(target)),
+    render() {
+      if (clipComments) clipComments.render();
+      else renderCommentsButton();
+    },
+    translate() {
+      if (clipComments) clipComments.translate();
+      else renderCommentsButton();
+    },
+    close() { clipComments?.close(); },
+    clear() {
+      visibleCommentCount = 0;
+      if (clipComments) clipComments.clear();
+      else renderCommentsButton();
+    },
+    setClip(count) {
+      visibleCommentCount = Number.isInteger(count) && count >= 0 ? count : 0;
+      if (clipComments) clipComments.setClip(count);
+      else renderCommentsButton();
+    },
+    discardDraft() {
+      if (clipComments) {
+        clipComments.discardDraft();
+        return;
+      }
+      const input = byId('shorts-comment-input');
+      if (input) input.value = '';
+    },
+  };
+  commentsButton?.addEventListener('click', () => {
+    if (clipComments) return;
+    void ensureClipComments().then((impl) => {
+      impl.render();
+      if (!impl.isOpen()) {
+        const EventCtor = window?.Event || globalThis.Event;
+        commentsButton.dispatchEvent(new EventCtor('click', { bubbles: true }));
+      }
+    }).catch((error) => { onError?.(error); });
   });
 
   function renderAvatarInto(container, authorObj, sizeClass = '') {

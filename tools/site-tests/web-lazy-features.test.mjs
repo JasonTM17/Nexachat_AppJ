@@ -180,6 +180,53 @@ test('idle prefetch is wired through the pure network-aware policy with settle, 
   assert.ok(!LAZY_ENTRIES.includes('prefetch-policy.js'));
 });
 
+test('chat and Shorts sub-features are dynamically imported on first use', () => {
+  const chat = read('social/social-chat.js');
+  const chatClosure = staticClosure('social-chat.js');
+  const CHAT_LAZY = {
+    call: ['social-call.js', 'call-e2ee.js'],
+    'group-call room': ['group-call.js'],
+    ask: ['social-ask.js', 'chat/ui/ask.js'],
+    bots: ['chat/ui/bots.js'],
+    location: ['chat/compose/location.js', 'social-location.js', 'social-map.js', 'social-qr.js'],
+  };
+  for (const [feature, files] of Object.entries(CHAT_LAZY)) {
+    for (const file of files) {
+      assert.ok(!chatClosure.has(file), `${file} must not be in the static chat closure (${feature})`);
+    }
+  }
+  const CHAT_LAZY_ENTRIES = ['social-call.js', 'group-call.js', 'chat/ui/ask.js', 'chat/compose/location.js', 'chat/ui/bots.js'];
+  for (const entry of CHAT_LAZY_ENTRIES) {
+    assert.ok(chat.includes(`import('./${entry}')`), `social-chat.js must dynamically import ${entry}`);
+    const escaped = entry.replaceAll('.', '\\.');
+    assert.doesNotMatch(chat, new RegExp(`^import\\s+[^;]+from\\s+'\\./${escaped}';`, 'm'),
+      `${entry} must not be a static import of social-chat.js`);
+  }
+  assert.ok(chat.includes("ensureCallController") && chat.includes('callControllerLoad')
+    && chat.includes('groupCallLoad') && chat.includes('askLoad') && chat.includes('locationShareLoad') && chat.includes('convBotsLoad'),
+  'each lazy chat sub-feature uses its own single-flight loader');
+  assert.ok(chatClosure.has('chat/domain/shared-content.js'),
+    'pure shared-content parsing stays static because every rendered message uses it');
+  assert.ok(!chatClosure.has('social-location.js') && !chatClosure.has('social-map.js'),
+    'chat modules import the pure shared-content helpers instead of the location/map wrappers');
+  assert.ok(chatClosure.has('chat/ui/group-call-banner.js') && chatClosure.has('chat/ui/group-call-alert.js'),
+    'tiny STOMP group-call banner/alert stay in the chat core');
+  assert.ok(chatClosure.has('chat/people/group-info.js'), 'group info stays core to chat');
+
+  const shorts = read('social/social-short-videos.js');
+  const shortsClosure = staticClosure('social-short-videos.js');
+  assert.ok(!shortsClosure.has('clip-comments.js'), 'clip-comments.js must not be in the static Shorts closure');
+  assert.ok(shorts.includes("import('./clip-comments.js')"), 'Shorts loads clip comments on first open');
+  assert.doesNotMatch(shorts, /^import\s+[^;]+from\s+'\.\/clip-comments\.js';/m);
+  assert.ok(shortsClosure.has('social-media.js') && shortsClosure.has('media-data-policy.js'));
+
+  const account = read('social/social-account.js');
+  const accountClosure = staticClosure('social-account.js');
+  assert.ok(!accountClosure.has('social-qr.js'), 'the QR encoder is not part of the idle-prefetched account closure');
+  assert.ok(account.includes("import('./social-qr.js')"), 'the account download card loads the QR encoder on demand');
+  assert.doesNotMatch(account, /^import\s+[^;]+from\s+'\.\/social-qr\.js';/m);
+});
+
 test('short-video metadata is shared from an eager tiny module while the Shorts controller stays lazy', () => {
   const meta = read('social/short-video-meta.js');
   assert.match(meta, /import \{ canonicalVideoRequestPath \} from '\.\/social-media\.js';/);

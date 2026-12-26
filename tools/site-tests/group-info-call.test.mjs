@@ -97,7 +97,7 @@ function byClass(root, cls) {
 
 function makeEnv({
   lang = 'vi', active, info = {}, activeError, callActive = false, callThrows, deferEnded = false,
-  realtime = false, realtimeCallback = true,
+  realtime = false, realtimeCallback = true, lazyStart = false,
 } = {}) {
   let realtimeConnected = realtime;
   const clock = createClock();
@@ -177,6 +177,21 @@ function makeEnv({
     };
     return close;
   };
+  let pendingStart = null;
+  const startGroupCallLazy = options => {
+    calls.started.push(options);
+    return new Promise((resolve, reject) => { pendingStart = { options, resolve, reject }; });
+  };
+  const makeClose = options => {
+    let closed = false;
+    return () => {
+      if (closed) return;
+      closed = true;
+      calls.closed.push(options);
+      options.onClose?.();
+      options.onEnded?.();
+    };
+  };
   const groupInfo = createGroupInfo({
     state, doc, win, client,
     el: (tag, cls, text = '') => {
@@ -197,7 +212,7 @@ function makeEnv({
     },
     onError: () => false,
     callController: { hasActiveCall: () => callActive },
-    startGroupCall,
+    startGroupCall: lazyStart ? startGroupCallLazy : startGroupCall,
     renderInbox() {}, renderThreadHeader() {}, refreshInbox: async () => {}, notifyUnreadCount() {},
     wallpaper: { open() {} }, media: {}, pins: { previews: () => [], setThreadActionStatus: key => calls.statuses.push(key) },
     makeId: () => 'id-1',
@@ -208,6 +223,8 @@ function makeEnv({
   });
   return {
     clock, dialog, identity, doc, win, state, client, requests, calls, groupInfo,
+    resolveStart: () => { const close = makeClose(pendingStart.options); pendingStart.resolve(close); return close; },
+    rejectStart: error => pendingStart.reject(error),
     setActive: value => { activeResponse = value; },
     setInfo: value => { infoResponse = { mediaCount: 2, starredCount: 1, scheduledCount: 0, savePhotos: 'DEFAULT', ...value }; },
     setCallActive: value => { callActive = value; },
@@ -738,6 +755,52 @@ test('a stale /active response cannot overwrite a newer realtime GROUP_CALL_UPDA
   assert.equal(env.clock.pending, 1, 'stale response does not create a duplicate timer');
   env.groupInfo.close();
   assert.equal(env.clock.pending, 0);
+});
+
+test('lazy group-call module load owns the room slot, cancels cleanly, and releases on failure', async () => {
+  // 1) Resolve: the slot is owned immediately, then the real close takes over.
+  const env = makeEnv({ lazyStart: true });
+  await openInfo(env);
+  assert.equal(env.groupInfo.startCall(true), true);
+  assert.equal(env.calls.started.length, 1, 'the lazy group-call loader starts on first join');
+  assert.equal(env.groupInfo.isInCall('g'), true, 'the room slot is owned while the module loads');
+  const changesWhileLoading = env.calls.changes;
+  env.resolveStart();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(env.groupInfo.isInCall('g'), true);
+  assert.equal(env.calls.closed.length, 0, 'resolving the loader keeps the room open');
+  assert.equal(env.calls.changes > changesWhileLoading, true, 'room ownership is re-announced after load');
+  env.groupInfo.clear();
+  assert.equal(env.calls.closed.length, 1, 'clear closes the room after the loader resolves');
+  assert.equal(env.groupInfo.isInCall('g'), false);
+
+  // 2) Cancel before the chunk resolves: the late room closes immediately.
+  const cancelled = makeEnv({ lazyStart: true });
+  await openInfo(cancelled);
+  assert.equal(cancelled.groupInfo.startCall(true), true);
+  assert.equal(cancelled.groupInfo.isInCall('g'), true);
+  cancelled.groupInfo.clear();
+  assert.equal(cancelled.groupInfo.isInCall('g'), false, 'cancelling while loading releases the slot');
+  cancelled.resolveStart();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(cancelled.calls.closed.length, 1, 'a room created after cancellation is closed immediately');
+  assert.equal(cancelled.groupInfo.isInCall('g'), false);
+
+  // 3) Loader rejection: the slot is released so a later join can try again.
+  const failed = makeEnv({ lazyStart: true });
+  await openInfo(failed);
+  assert.equal(failed.groupInfo.startCall(true), true);
+  assert.equal(failed.groupInfo.isInCall('g'), true);
+  const changesBeforeReject = failed.calls.changes;
+  failed.rejectStart(new Error('offline'));
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(failed.groupInfo.isInCall('g'), false, 'a failed load releases the room slot');
+  assert.equal(failed.calls.changes > changesBeforeReject, true);
+  assert.equal(failed.groupInfo.startCall(true), true);
+  assert.equal(failed.calls.started.length, 2, 'after a failed load a new join can start again');
 });
 
 test('social-chat wires group info to STOMP state and GROUP_CALL_UPDATED events', () => {

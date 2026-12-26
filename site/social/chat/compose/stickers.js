@@ -1,6 +1,6 @@
 import { stickerAssetPath, stickerPacks, stickerIds } from '../domain/attachments.js';
 import { emojiCategories, emojiName } from '../domain/emojis.js';
-import { encodeSticker } from '../../social-location.js';
+import { encodeSticker } from '../domain/shared-content.js';
 
 const DEFAULT_MAX_MESSAGE_LENGTH = 10000;
 

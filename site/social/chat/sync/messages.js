@@ -3,25 +3,28 @@ import { mergeMessage, isEncryptedMessage, normalizeReactions, sortConversations
 export function createMessageUpdates({
   state, doc, messagesByConv, ask, editor, connection, renderMessages, renderInbox,
   renderThreadHeader, notifyUnreadCount, refreshInbox, acknowledgeRead, clearTypingState,
+  updateReactionRow, updateEditedRow, replaceRecalledRow,
 }) {
   const { clearContextBar } = editor;
 
   function mergeMessageIntoList(convId, message) {
-    if (!convId || !message?.id) return { inserted: false };
+    if (!convId || !message?.id) return { inserted: false, changed: false };
     const list = messagesByConv.get(convId) || [];
     const { items, inserted, previous } = mergeMessage(list, message);
-    if (items !== list) {
+    const changed = items !== list;
+    if (changed) {
       if (convId === state.activeConversationId && previous && (message.deletedAt || message.content !== previous.content)) {
         ask.invalidate(message.id);
       }
       messagesByConv.set(convId, items);
     }
-    return { inserted };
+    const updated = changed ? (items.find((m) => m.id === message.id) || null) : null;
+    return { inserted, changed, updated, previous };
   }
 
   function applyIncomingMessage(convId, message, isNew) {
     if (!convId || !message || !message.id) return false;
-    const { inserted } = mergeMessageIntoList(convId, message);
+    const { inserted, changed, updated, previous } = mergeMessageIntoList(convId, message);
     // A second delivery of the same MESSAGE_CREATED (queue + topic) must not
     // re-render, re-count unread, or send a duplicate read acknowledgement.
     if (isNew && !inserted) return false;
@@ -66,7 +69,12 @@ export function createMessageUpdates({
 
     if (threadOpen) {
       renderThreadHeader();
-      renderMessages({ preserveScroll: !isNew, incoming: isNew });
+      // A pure edit of an already painted row (HTTP edit response or
+      // MESSAGE_UPDATED) patches that row only; structural changes still fall
+      // back to the full renderer.
+      const patched = !isNew && changed && updated && previous && previous.id === updated.id
+        && updateEditedRow?.(convId, updated.id);
+      if (!patched) renderMessages({ preserveScroll: !isNew, incoming: isNew });
       if (viewingThisThread && !isOwn && Number.isFinite(message.seq)) {
         void acknowledgeRead(convId, message.seq);
       } else if (!viewingThisThread && !isOwn && Number.isFinite(message.seq)) {
@@ -86,8 +94,10 @@ export function createMessageUpdates({
     const list = messagesByConv.get(convId);
     const existing = list ? list.find((m) => m.id === messageId) : null;
     const targetSeq = Number.isFinite(payload.seq) ? payload.seq : existing?.seq;
+    let listChanged = false;
     // A quote can be on the current page even when its original is off-page.
     if ((existing && !existing.deletedAt) || list?.some((m) => m.replyTo?.id === messageId)) {
+      listChanged = true;
       messagesByConv.set(convId, list.map((m) => {
         if (m.id === messageId) return { ...m, deletedAt, content: '', attachments: [], reactions: [] };
         if (m.replyTo?.id === messageId) {
@@ -105,7 +115,9 @@ export function createMessageUpdates({
       if (editor.context()?.message?.id === messageId) {
         clearContextBar();
       }
-      if (render) renderMessages({ preserveScroll: true });
+      if (render && listChanged && !replaceRecalledRow?.(convId, messageId)) {
+        renderMessages({ preserveScroll: true });
+      }
     }
     return { resolvedSeq: Number.isFinite(targetSeq) };
   }
@@ -121,7 +133,9 @@ export function createMessageUpdates({
     messagesByConv.set(convId, list.map((m) => (
       m.id === messageId ? { ...m, reactions: normalized } : m
     )));
-    if (render && convId === state.activeConversationId) renderMessages({ preserveScroll: true });
+    if (render && convId === state.activeConversationId && !updateReactionRow?.(convId, messageId)) {
+      renderMessages({ preserveScroll: true });
+    }
   }
 
   return { mergeMessageIntoList, applyIncomingMessage, applyDeletedMessage, applyReactionUpdate };
