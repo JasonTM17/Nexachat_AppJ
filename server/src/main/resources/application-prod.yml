@@ -23,6 +23,12 @@
 server:
   forward-headers-strategy: framework
   shutdown: graceful
+  tomcat:
+    threads:
+      max: ${SERVER_TOMCAT_THREADS_MAX:64}
+      min-spare: ${SERVER_TOMCAT_THREADS_MIN_SPARE:4}
+    accept-count: ${SERVER_TOMCAT_ACCEPT_COUNT:100}
+    max-connections: ${SERVER_TOMCAT_MAX_CONNECTIONS:1024}
   compression:
     enabled: true
     mime-types: application/json,application/problem+json,application/xml,text/html,text/xml,text/plain,application/javascript,text/css,image/svg+xml

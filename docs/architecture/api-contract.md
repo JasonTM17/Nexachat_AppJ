@@ -199,6 +199,7 @@ Android client can consume the API but no dedicated screen is merged into
 | V101 | `V101__admin_bot_governance.sql` | Adds `bots.admin_disabled_at`, `admin_disabled_by`, `admin_disabled_reason` and a consistency check so an ADMIN quarantine is distinct from the owner's enabled switch and cannot be cleared by the owner. |
 | V102 | `V102__e2ee_full_policy_defaults.sql` | Enables the complete E2EE runtime policy by default in `e2ee_settings`: new activations allowed, signed v2 required, Android settings UI shown, and up to 20 active devices per user; admins can still override or disable it. |
 | V103 | `V103__archive_query_indexes.sql` | Adds additive archive-query indexes aligned with media, file and link scans: `idx_msg_conv_archive_seq`, `idx_att_msg_id` and partial `idx_msg_conv_archive_links_seq`. |
+| V104 | `V104__runtime_hotpath_indexes.sql` | Adds additive partial indexes for live call reconciliation and bot webhook head capture: `idx_call_records_live_state`, `idx_bot_updates_live_head` and `idx_bot_dispatch_config_webhook_active`. |
 
 ## Bots and slash commands
 

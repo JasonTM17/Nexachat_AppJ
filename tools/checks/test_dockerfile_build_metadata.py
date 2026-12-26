@@ -28,6 +28,16 @@ class DockerfileBuildMetadataTest(unittest.TestCase):
                 self.assertRegex(after_cds, rf"(?m)^ARG\s+{re.escape(name)}=")
                 self.assertRegex(after_cds, rf"{re.escape(name)}=\$\{{{re.escape(name)}\}}")
 
+        self.assertIn("COPY --chown=nexachat:nexachat RELEASE_VERSION /app/release-version", after_cds)
+        self.assertIn("date -u +%Y-%m-%dT%H:%M:%SZ > /app/build-built-at", after_cds)
+
+    def test_server_release_version_matches_newest_changelog_heading(self) -> None:
+        release_version = (REPO_ROOT / "server" / "RELEASE_VERSION").read_text(encoding="utf-8").strip()
+        changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        match = re.search(r"(?m)^## \[(\d+\.\d+\.\d+)\]", changelog)
+        self.assertIsNotNone(match, "CHANGELOG.md has no released semver heading")
+        self.assertEqual(release_version, match.group(1))
+
     def test_ci_publish_container_passes_metadata_build_args(self) -> None:
         text = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         self.assertIn("publish-container:", text)

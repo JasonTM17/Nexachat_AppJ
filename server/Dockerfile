@@ -101,6 +101,11 @@ ENV NEXACHAT_BUILD_SHA=${NEXACHAT_BUILD_SHA} \
     NEXACHAT_BUILD_VERSION=${NEXACHAT_BUILD_VERSION} \
     NEXACHAT_BUILD_BUILT_AT=${NEXACHAT_BUILD_BUILT_AT}
 
+# Fallback release identity for direct Docker builds (such as Render) that do
+# not pass NEXACHAT_BUILD_VERSION / NEXACHAT_BUILD_BUILT_AT build arguments.
+COPY --chown=nexachat:nexachat RELEASE_VERSION /app/release-version
+RUN date -u +%Y-%m-%dT%H:%M:%SZ > /app/build-built-at
+
 EXPOSE 8080
 
 # -Xshare stays on "auto": if the archive is ever unusable the JVM logs a
@@ -110,4 +115,4 @@ ENV JAVA_OPTS="-XX:MaxRAMPercentage=75.0 -XX:+ExitOnOutOfMemoryError -Djava.secu
 HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=5 \
     CMD curl -fsS http://localhost:8080/actuator/health/liveness || exit 1
 
-ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/application.jar"]
+ENTRYPOINT ["sh", "-c", "export NEXACHAT_BUILD_VERSION=\"${NEXACHAT_BUILD_VERSION:-$(tr -d '\\r\\n' < /app/release-version 2>/dev/null || true)}\" NEXACHAT_BUILD_BUILT_AT=\"${NEXACHAT_BUILD_BUILT_AT:-$(tr -d '\\r\\n' < /app/build-built-at 2>/dev/null || true)}\"; exec java $JAVA_OPTS -jar /app/application.jar"]

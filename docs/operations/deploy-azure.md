@@ -273,3 +273,13 @@ of correctness: after it finishes, still confirm the CI conclusion, the image
 revision label, config-hash equality, the read-only smoke test and the Render
 backup URL health. Never embed credentials or copy its env file into the
 repository.
+
+## 8. Safe image retention cleanup
+
+Repeated rollouts accumulate historical `nexachat-app:pre-*` and
+`ghcr.io/...:sha-*` images (~867 MB each). Periodically run
+`tools/ops/prune-azure-images.sh` on the VM (or pipe it over SSH) to reclaim
+unused disk space while preserving all running container images,
+`nexachat-app:azure-prod`, and the most recent rollback tag (`KEEP_PRE=1` by
+default). The script never touches Docker volumes, running containers, or
+`/opt/nexachat/.env`.
