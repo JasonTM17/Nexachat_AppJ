@@ -486,5 +486,5 @@ GET	/api/v1/admin/bots/{botId}	ADMIN_STAFF	admin_staff	rest-483
 POST	/api/v1/admin/bots/{botId}/disable	ADMIN_STAFF	admin_staff	rest-484
 POST	/api/v1/admin/bots/{botId}/enable	ADMIN_STAFF	admin_staff	rest-485
 POST	/api/v1/admin/bots/{botId}/revoke-credentials	ADMIN_STAFF	admin_staff	rest-486
-GET	/api/v1/mail/unsubscribe	PUBLIC_AUTH	public_auth	rest-487
-POST	/api/v1/mail/unsubscribe	PUBLIC_AUTH	public_auth	rest-488
+GET	/api/v1/mail/unsubscribe	PUBLIC_AUTH	public_auth	rest-488
+POST	/api/v1/mail/unsubscribe	PUBLIC_AUTH	public_auth	rest-489
