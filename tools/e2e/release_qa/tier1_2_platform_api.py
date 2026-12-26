@@ -2956,9 +2956,9 @@ def _t1_f15_03_android_colors_nexachat_parity(ctx: ReleaseQaContext) -> None:
     check(night_path.is_file(), f"missing {night_path}")
     light_xml = xml_path.read_text(encoding="utf-8")
     night_xml = night_path.read_text(encoding="utf-8")
-    for tok in ("#fcf8fc", "#75436d", "#f5dcec"):
+    for tok in ("#f6f6f8", "#75436d", "#f4e4f0"):
         check(_has_android_hex_color(light_xml, tok), f"Android light colors_nexachat.xml missing {tok}")
-    for tok in ("#151316", "#f4b2e2", "#67355d"):
+    for tok in ("#0b0c0f", "#e9b8dc", "#4b2946"):
         check(_has_android_hex_color(night_xml, tok), f"Android night colors_nexachat.xml missing {tok}")
 
 

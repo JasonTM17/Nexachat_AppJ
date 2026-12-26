@@ -9,14 +9,19 @@ from typing import Any
 from .client import check
 
 
-WEB_CANVAS = "#f7f3f7"
+WEB_CANVAS = "#f6f6f7"
 WEB_PRIMARY = "#733f68"
-WEB_PRIMARY_TONAL = "#fcd7f4"
-WEB_INK = "#1d1b1e"
-SOCIAL_CANVAS = "#ffffff"
-SOCIAL_PRIMARY = "#75436d"
-SOCIAL_PRIMARY_TONAL = "#f5dcec"
-SOCIAL_INK = "#29232b"
+WEB_PRIMARY_TONAL = "#f3e9f1"
+WEB_INK = "#17171c"
+ADMIN_CANVAS = "#f4f4f6"
+ADMIN_DARK_CANVAS = "#0b0c0f"
+ADMIN_DARK_PRIMARY = "#9c5490"
+ADMIN_DARK_CONTAINER = "#241b25"
+PUBLIC_DARK_CANVAS = "#0e0f12"
+SOCIAL_CANVAS = "#f6f6f7"
+SOCIAL_PRIMARY = "#7a3e70"
+SOCIAL_PRIMARY_TONAL = "#e8c9dc"
+SOCIAL_INK = "#18181b"
 TEXT_FONT = "Source Sans 3"
 CARD_RADIUS = "12px"
 SOCIAL_CARD_RADIUS = "18px"
@@ -36,37 +41,37 @@ def ensure_social_theme(page: Any, scheme: str) -> None:
 
 SOCIAL_PALETTE = {
     "light": {"--canvas": SOCIAL_CANVAS, "--primary": SOCIAL_PRIMARY,
-              "--primary-tonal": SOCIAL_PRIMARY_TONAL, "--accent": "#246b57"},
-    "dark": {"--canvas": "#151316", "--primary": "#f4b2e2",
-             "--primary-tonal": "#67355d", "--accent": "#8cd6b7"},
+              "--primary-tonal": SOCIAL_PRIMARY_TONAL, "--accent": "#1d6f5a"},
+    "dark": {"--canvas": "#0c0d10", "--primary": "#dea5d0",
+             "--primary-tonal": "#3a2236", "--accent": "#7fd4b6"},
 }
 
 SOCIAL_SURFACES = {
     "light": {
         "--surface-lowest": "#ffffff",
-        "--surface-low": "oklch(96% 0.012 333)",
-        "--surface-container": "oklch(94% 0.015 333)",
-        "--surface-high": "oklch(95% 0.012 333)",
-        "--surface-highest": "oklch(90% 0.019 333)",
+        "--surface-low": "#f1f1f4",
+        "--surface-container": "#eaeaf0",
+        "--surface-high": "#e1e2e8",
+        "--surface-highest": "#d6d7de",
     },
     "dark": {
-        "--surface-lowest": "#100d11",
-        "--surface-low": "#1d1b1e",
-        "--surface-container": "#211f22",
-        "--surface-high": "#2c292d",
-        "--surface-highest": "#383337",
+        "--surface-lowest": "#111216",
+        "--surface-low": "#16171c",
+        "--surface-container": "#1c1e24",
+        "--surface-high": "#252831",
+        "--surface-highest": "#2f323d",
     },
 }
 
 ADMIN_TOKENS = {
-    "--bg": (WEB_CANVAS, "#151316"),
-    "--primary": ("#733f68", "#f4b2e2"),
-    "--container": ("#fcd7f4", "#67355d"),
+    "--bg": (ADMIN_CANVAS, ADMIN_DARK_CANVAS),
+    "--primary": (WEB_PRIMARY, ADMIN_DARK_PRIMARY),
+    "--container": (WEB_PRIMARY_TONAL, ADMIN_DARK_CONTAINER),
     "--radius": (CARD_RADIUS,),
     "--radius-control": (CONTROL_RADIUS,),
 }
 PUBLIC_TOKENS = {
-    "--bg-color": (WEB_CANVAS, "#151316"),
+    "--bg-color": (WEB_CANVAS, PUBLIC_DARK_CANVAS),
     "--primary": ("#733f68", "#f4b2e2"),
 }
 

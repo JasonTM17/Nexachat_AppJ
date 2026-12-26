@@ -776,10 +776,10 @@ class TestMockPlaywrightAndAdbContracts(unittest.TestCase):
             self.assertGreaterEqual(contrast_ratio(fg, bg), 4.5)
 
         good_social = {
-            "canvas": "#ffffff",
-            "primary": "#75436d",
-            "container": "#f5dcec",
-            "text": "#29232b",
+            "canvas": "#f6f6f7",
+            "primary": "#7a3e70",
+            "container": "#e8c9dc",
+            "text": "#18181b",
             "fontFamily": '"Source Sans 3", "Segoe UI", sans-serif',
             "cardRadius": "18px",
             "controlRadius": "8px",
@@ -788,10 +788,10 @@ class TestMockPlaywrightAndAdbContracts(unittest.TestCase):
         obsolete = dict(good_social, fontFamily="Inter, sans-serif", cardRadius="16px", controlRadius="999px")
         self.assertEqual(len(audit_tonal_plum_tokens(obsolete, scheme="light", surface="social")), 3)
         good_admin = {
-            "canvas": "rgb(247, 243, 247)",
+            "canvas": "rgb(244, 244, 246)",
             "primary": "#733f68",
-            "container": "#fcd7f4",
-            "text": "#1d1b1e",
+            "container": "#f3e9f1",
+            "text": "#17171c",
             "fontFamily": '"Source Sans 3", "Segoe UI", sans-serif',
             "cardRadius": "12px",
             "controlRadius": "8px",
@@ -930,24 +930,24 @@ class TestMockPlaywrightAndAdbContracts(unittest.TestCase):
 
             social_css = root / "site" / "social" / "social.css"
             social_source = (
-                ":root { --canvas: #ffffff; --primary: #75436d;"
-                " --primary-tonal: #f5dcec; --accent: #246b57; }\n"
-                '[data-theme="dark"] { --canvas: #151316; --primary: #f4b2e2;'
-                " --primary-tonal: #67355d; --accent: #8cd6b7; }"
+                ":root { --canvas: #f6f6f7; --primary: #7a3e70;"
+                " --primary-tonal: #e8c9dc; --accent: #1d6f5a; }\n"
+                '[data-theme="dark"] { --canvas: #0c0d10; --primary: #dea5d0;'
+                " --primary-tonal: #3a2236; --accent: #7fd4b6; }"
             )
             social_css.write_text(social_source, encoding="utf-8")
             (root / "admin-web" / "src" / "styles.css").write_text(
-                ":root { --bg: #f7f3f7; --primary: #733f68; --container: #fcd7f4;"
+                ":root { --bg: #f4f4f6; --primary: #733f68; --container: #f3e9f1;"
                 " --radius: 12px; --radius-control: 8px; }\n"
-                '[data-theme="dark"] { --bg: #151316; --primary: #f4b2e2; --container: #67355d; }',
+                '[data-theme="dark"] { --bg: #0b0c0f; --primary: #9c5490; --container: #241b25; }',
                 encoding="utf-8",
             )
             (root / "site" / "style.css").write_text("#f8fafc #733f68", encoding="utf-8")
             light_xml_path = root / "android" / "app" / "src" / "main" / "res" / "values" / "colors_nexachat.xml"
             night_xml_path = root / "android" / "app" / "src" / "main" / "res" / "values-night" / "colors_nexachat.xml"
 
-            valid_light = "<resources><color>#FFFCF8FC</color><color>#FF75436D</color><color>#FFF5DCEC</color></resources>"
-            valid_night = "<resources><color>#FF151316</color><color>#FFF4B2E2</color><color>#FF67355D</color></resources>"
+            valid_light = "<resources><color>#FFF6F6F8</color><color>#FF75436D</color><color>#FFF4E4F0</color></resources>"
+            valid_night = "<resources><color>#FF0B0C0F</color><color>#FFE9B8DC</color><color>#FF4B2946</color></resources>"
 
             with (
                 patch.object(tier1_2_platform_api, "REPO_ROOT", root),
@@ -959,7 +959,7 @@ class TestMockPlaywrightAndAdbContracts(unittest.TestCase):
                 t3["T3.20"].fn(ctx)
 
                 social_css.write_text(
-                    social_source.replace("--canvas: #ffffff;", "/* --canvas: #ffffff; */"),
+                    social_source.replace("--canvas: #f6f6f7;", "/* --canvas: #f6f6f7; */"),
                     encoding="utf-8",
                 )
                 with self.assertRaisesRegex(E2EFailure, "Social missing --canvas"):
@@ -967,22 +967,22 @@ class TestMockPlaywrightAndAdbContracts(unittest.TestCase):
                 social_css.write_text(social_source, encoding="utf-8")
 
                 # Missing light token (#FF75436D) fails both T1.F15.03 and T3.20
-                light_xml_path.write_text("<resources><color>#FFFCF8FC</color><color>#FFF5DCEC</color></resources>", encoding="utf-8")
+                light_xml_path.write_text("<resources><color>#FFF6F6F8</color><color>#FFF4E4F0</color></resources>", encoding="utf-8")
                 with self.assertRaises(E2EFailure):
                     t1["T1.F15.03"].fn(ctx)
                 with self.assertRaises(E2EFailure):
                     t3["T3.20"].fn(ctx)
 
-                # Restore light, remove night #FF151316 -> both T1.F15.03 and T3.20 fail (no #151316 bypass)
+                # Restore light, remove night #FF0B0C0F -> both T1.F15.03 and T3.20 fail (no #0B0C0F bypass)
                 light_xml_path.write_text(valid_light, encoding="utf-8")
-                night_xml_path.write_text("<resources><color>#FFF4B2E2</color><color>#FF67355D</color></resources>", encoding="utf-8")
+                night_xml_path.write_text("<resources><color>#FFE9B8DC</color><color>#FF4B2946</color></resources>", encoding="utf-8")
                 with self.assertRaises(E2EFailure):
                     t1["T1.F15.03"].fn(ctx)
                 with self.assertRaises(E2EFailure):
                     t3["T3.20"].fn(ctx)
 
-                # Missing night #FFF4B2E2 fails T1.F15.03
-                night_xml_path.write_text("<resources><color>#FF151316</color><color>#FF67355D</color></resources>", encoding="utf-8")
+                # Missing night #FFE9B8DC fails T1.F15.03
+                night_xml_path.write_text("<resources><color>#FF0B0C0F</color><color>#FF4B2946</color></resources>", encoding="utf-8")
                 with self.assertRaises(E2EFailure):
                     t1["T1.F15.03"].fn(ctx)
 

@@ -132,10 +132,10 @@ def audit_tonal_plum_tokens(
     if surface in ("social", "admin"):
         if scheme == "dark":
             expected = {
-                "canvas": "#151316",
-                "primary": "#f4b2e2",
-                "container": "#67355d",
-                "text": "#e8e0e5",
+                "canvas": "#0b0c0f",
+                "primary": "#9c5490",
+                "container": "#241b25",
+                "text": "#ececf0",
             }
         elif surface == "social":
             expected = {
@@ -146,7 +146,7 @@ def audit_tonal_plum_tokens(
             }
         else:
             expected = {
-                "canvas": WEB_CANVAS,
+                "canvas": "#f4f4f6",
                 "primary": WEB_PRIMARY,
                 "container": WEB_PRIMARY_TONAL,
                 "text": WEB_INK,
@@ -165,7 +165,7 @@ def audit_tonal_plum_tokens(
     elif surface == "public":
         canvas = normalize_hex_color(tokens.get("canvas", ""))
         primary = normalize_hex_color(tokens.get("primary", ""))
-        plum_canvas = "#151316" if scheme == "dark" else WEB_CANVAS
+        plum_canvas = "#0e0f12" if scheme == "dark" else WEB_CANVAS
         slate_canvas = "#0f172a" if scheme == "dark" else "#f8fafc"
         if strict_public_plum:
             if canvas != plum_canvas:
@@ -578,9 +578,9 @@ def _t3_20_cross_surface_tonal_plum_static_parity(ctx: ReleaseQaContext) -> None
     android_night_xml = night_xml_path.read_text(encoding="utf-8")
     check_social_palette(social_css)
     check_css_tokens(admin_css, "Admin", ADMIN_TOKENS)
-    for tok in ("#fcf8fc", "#75436d", "#f5dcec"):
+    for tok in ("#f6f6f8", "#75436d", "#f4e4f0"):
         check(_has_android_hex_color(android_light_xml, tok), f"android values colors_nexachat.xml missing {tok}")
-    for tok in ("#151316", "#f4b2e2", "#67355d"):
+    for tok in ("#0b0c0f", "#e9b8dc", "#4b2946"):
         check(_has_android_hex_color(android_night_xml, tok), f"android values-night colors_nexachat.xml missing {tok}")
     if ctx.strict_public_plum:
         check_css_tokens(site_css, "Public site", PUBLIC_TOKENS)
