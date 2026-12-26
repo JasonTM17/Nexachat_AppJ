@@ -66,6 +66,7 @@ import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.fragment.NavHostFragment;
 import androidx.recyclerview.widget.ItemTouchHelper;
+import com.nexachat.core.common.RealtimePollingCadence;
 import com.nexachat.core.common.SafeNavigation;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -162,15 +163,22 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
     private final com.nexachat.core.common.ViewDialogTracker dialogTracker =
             new com.nexachat.core.common.ViewDialogTracker();
     private final Handler autoRefreshHandler = new Handler(Looper.getMainLooper());
+    private final RealtimePollingCadence pollingCadence = new RealtimePollingCadence();
     private final Runnable periodicRefresh = new Runnable() {
         @Override
         public void run() {
             if (viewModel == null || binding == null || !isResumed()) {
                 return;
             }
-            viewModel.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+            RealtimePollingCadence.TickStep tick = pollingCadence.onTimerTick(
+                    android.os.SystemClock.elapsedRealtime(),
+                    InboxViewModel.PERIODIC_REFRESH_INTERVAL_MS,
+                    RealtimePollingCadence.RECONCILE_INTERVAL_MS);
+            if (tick.refreshNow()) {
+                viewModel.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+            }
             if (binding != null && isResumed()) {
-                autoRefreshHandler.postDelayed(this, InboxViewModel.PERIODIC_REFRESH_INTERVAL_MS);
+                autoRefreshHandler.postDelayed(this, tick.nextDelayMs());
             }
         }
     };
@@ -233,16 +241,51 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
         if (viewModel != null) {
             viewModel.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
         }
+        primePollingCadence();
         schedulePeriodicRefresh();
     }
 
     /**
      * Keeps the visible inbox in sync with peer avatar/name changes without
      * leaving the screen. Removed in {@link #onPause()} and view teardown.
+     * While STOMP is open the cadence slows to a bounded reconcile; the 30 s
+     * fallback stays in place while the socket is closed or reconnecting.
      */
     private void schedulePeriodicRefresh() {
         autoRefreshHandler.removeCallbacks(periodicRefresh);
-        autoRefreshHandler.postDelayed(periodicRefresh, InboxViewModel.PERIODIC_REFRESH_INTERVAL_MS);
+        autoRefreshHandler.postDelayed(periodicRefresh, pollingCadence.currentIntervalMs(
+                InboxViewModel.PERIODIC_REFRESH_INTERVAL_MS,
+                RealtimePollingCadence.RECONCILE_INTERVAL_MS));
+    }
+
+    /** Primes the cadence from the synchronous STOMP state so resume never counts as a reconnect. */
+    private void primePollingCadence() {
+        pollingCadence.reset();
+        pollingCadence.onConnectionState(
+                viewModel != null && viewModel.isRealtimeOpen(),
+                InboxViewModel.PERIODIC_REFRESH_INTERVAL_MS,
+                RealtimePollingCadence.RECONCILE_INTERVAL_MS,
+                android.os.SystemClock.elapsedRealtime());
+    }
+
+    private void onRealtimeConnectionChanged(boolean connected) {
+        if (viewModel == null || binding == null || !isResumed()) {
+            return;
+        }
+        RealtimePollingCadence.ConnectionStep step = pollingCadence.onConnectionState(
+                connected,
+                InboxViewModel.PERIODIC_REFRESH_INTERVAL_MS,
+                RealtimePollingCadence.RECONCILE_INTERVAL_MS,
+                android.os.SystemClock.elapsedRealtime());
+        if (!step.changed()) {
+            return;
+        }
+        autoRefreshHandler.removeCallbacks(periodicRefresh);
+        if (step.refreshNow()) {
+            // Reconnect catches up on changes missed while the socket was down.
+            viewModel.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        }
+        autoRefreshHandler.postDelayed(periodicRefresh, step.intervalMs());
     }
 
     private boolean notificationNoticeShown;
@@ -419,7 +462,10 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
             }
         };
         binding.conversationList.addOnScrollListener(paginationScrollListener);
-        NotesRail notes = new NotesRail(this, binding.inboxNotes, notesRepository, R.id.inboxFragment);
+        NotesRail notes = new NotesRail(this, binding.inboxNotes, notesRepository,
+                R.id.inboxFragment, viewModel.getRealtimeConnected(), viewModel::isRealtimeOpen);
+        viewModel.getRealtimeConnected().observe(getViewLifecycleOwner(), connected ->
+                onRealtimeConnectionChanged(Boolean.TRUE.equals(connected)));
         notes.setPhotoPickerLauncher(() -> {
             try {
                 notePhotoPicker.launch(new PickVisualMediaRequest.Builder()

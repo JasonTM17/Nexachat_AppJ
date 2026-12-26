@@ -304,6 +304,178 @@ public final class AuthRepositoryDeviceTokenTest {
         verify(tokenRefresher).refresh();
     }
 
+    /** A2/A3: refresh returns before a slow or stuck E2EE device registration finishes. */
+    @Test
+    public void freshRefreshCompletesWithoutWaitingForE2eeDeviceRegistration() {
+        io.reactivex.rxjava3.plugins.RxJavaPlugins.setIoSchedulerHandler(
+                ignored -> io.reactivex.rxjava3.schedulers.Schedulers.trampoline());
+        try {
+            AuthApi authApi = mock(AuthApi.class);
+            TokenStore tokenStore = mock(TokenStore.class);
+            SessionEvents sessionEvents = mock(SessionEvents.class);
+            TokenRefresher tokenRefresher = mock(TokenRefresher.class);
+            DeviceTokenRegistrationManager tokenManager = mock(DeviceTokenRegistrationManager.class);
+            com.nexachat.core.crypto.E2eeSession e2ee =
+                    mock(com.nexachat.core.crypto.E2eeSession.class);
+            when(tokenStore.readTokens()).thenReturn(Maybe.empty());
+            when(tokenRefresher.refresh()).thenReturn(
+                    Single.just(new TokenRefreshOutcome.FreshToken("fresh-access")));
+            when(tokenManager.onSessionAvailable()).thenReturn(Completable.complete());
+            io.reactivex.rxjava3.subjects.CompletableSubject e2eeRegistration =
+                    io.reactivex.rxjava3.subjects.CompletableSubject.create();
+            when(e2ee.onSessionAvailable()).thenReturn(e2eeRegistration);
+            AuthRepository repository = repositoryWithE2ee(
+                    authApi, tokenStore, sessionEvents, tokenRefresher, tokenManager,
+                    new Moshi.Builder().build(), e2ee);
+
+            Result<Boolean> result = repository.refresh().blockingGet();
+
+            assertTrue(result instanceof Result.Success<?>);
+            Assert.assertEquals(Boolean.TRUE, ((Result.Success<?>) result).getValue());
+            verify(tokenManager, org.mockito.Mockito.times(1)).onSessionAvailable();
+            verify(e2ee, org.mockito.Mockito.times(1)).onSessionAvailable();
+            assertTrue("registration must be kicked off in the background",
+                    e2eeRegistration.hasObservers());
+            e2eeRegistration.onComplete();
+            Assert.assertFalse("side effect finished and was disposed", e2eeRegistration.hasObservers());
+        } finally {
+            io.reactivex.rxjava3.plugins.RxJavaPlugins.reset();
+        }
+    }
+
+    @Test
+    public void transientRefreshFailureStillKicksRegistrationsWithoutBlocking() {
+        io.reactivex.rxjava3.plugins.RxJavaPlugins.setIoSchedulerHandler(
+                ignored -> io.reactivex.rxjava3.schedulers.Schedulers.trampoline());
+        try {
+            AuthApi authApi = mock(AuthApi.class);
+            TokenStore tokenStore = mock(TokenStore.class);
+            SessionEvents sessionEvents = mock(SessionEvents.class);
+            TokenRefresher tokenRefresher = mock(TokenRefresher.class);
+            DeviceTokenRegistrationManager tokenManager = mock(DeviceTokenRegistrationManager.class);
+            com.nexachat.core.crypto.E2eeSession e2ee =
+                    mock(com.nexachat.core.crypto.E2eeSession.class);
+            when(tokenStore.readTokens()).thenReturn(Maybe.empty());
+            when(tokenRefresher.refresh()).thenReturn(
+                    Single.just(TokenRefreshOutcome.TransientFailure.INSTANCE));
+            when(tokenManager.onSessionAvailable()).thenReturn(Completable.complete());
+            io.reactivex.rxjava3.subjects.CompletableSubject e2eeRegistration =
+                    io.reactivex.rxjava3.subjects.CompletableSubject.create();
+            when(e2ee.onSessionAvailable()).thenReturn(e2eeRegistration);
+            AuthRepository repository = repositoryWithE2ee(
+                    authApi, tokenStore, sessionEvents, tokenRefresher, tokenManager,
+                    new Moshi.Builder().build(), e2ee);
+
+            Result<Boolean> result = repository.refresh().blockingGet();
+
+            assertTrue(result instanceof Result.Failure<?>);
+            verify(tokenManager).onSessionAvailable();
+            verify(e2ee).onSessionAvailable();
+            assertTrue("transient refresh keeps the stored session and registers in the background",
+                    e2eeRegistration.hasObservers());
+        } finally {
+            io.reactivex.rxjava3.plugins.RxJavaPlugins.reset();
+        }
+    }
+
+    @Test
+    public void rejectedRefreshSchedulesNoDeviceTokenOrE2eeRegistration() {
+        io.reactivex.rxjava3.plugins.RxJavaPlugins.setIoSchedulerHandler(
+                ignored -> io.reactivex.rxjava3.schedulers.Schedulers.trampoline());
+        try {
+            AuthApi authApi = mock(AuthApi.class);
+            TokenStore tokenStore = mock(TokenStore.class);
+            SessionEvents sessionEvents = mock(SessionEvents.class);
+            TokenRefresher tokenRefresher = mock(TokenRefresher.class);
+            DeviceTokenRegistrationManager tokenManager = mock(DeviceTokenRegistrationManager.class);
+            com.nexachat.core.crypto.E2eeSession e2ee =
+                    mock(com.nexachat.core.crypto.E2eeSession.class);
+            when(tokenStore.readTokens()).thenReturn(Maybe.empty());
+            when(tokenRefresher.refresh()).thenReturn(
+                    Single.just(TokenRefreshOutcome.Rejected.INSTANCE));
+            AuthRepository repository = repositoryWithE2ee(
+                    authApi, tokenStore, sessionEvents, tokenRefresher, tokenManager,
+                    new Moshi.Builder().build(), e2ee);
+
+            Result<Boolean> result = repository.refresh().blockingGet();
+
+            assertTrue(result instanceof Result.Failure<?>);
+            verify(tokenManager, never()).onSessionAvailable();
+            verify(e2ee, never()).onSessionAvailable();
+        } finally {
+            io.reactivex.rxjava3.plugins.RxJavaPlugins.reset();
+        }
+    }
+
+    @Test
+    public void registrationFailuresAndThrowsDoNotFailSessionRestore() {
+        io.reactivex.rxjava3.plugins.RxJavaPlugins.setIoSchedulerHandler(
+                ignored -> io.reactivex.rxjava3.schedulers.Schedulers.trampoline());
+        java.util.concurrent.atomic.AtomicInteger uncaught = new java.util.concurrent.atomic.AtomicInteger();
+        io.reactivex.rxjava3.plugins.RxJavaPlugins.setErrorHandler(error -> uncaught.incrementAndGet());
+        try {
+            AuthApi authApi = mock(AuthApi.class);
+            TokenStore tokenStore = mock(TokenStore.class);
+            SessionEvents sessionEvents = mock(SessionEvents.class);
+            TokenRefresher tokenRefresher = mock(TokenRefresher.class);
+            DeviceTokenRegistrationManager tokenManager = mock(DeviceTokenRegistrationManager.class);
+            com.nexachat.core.crypto.E2eeSession e2ee =
+                    mock(com.nexachat.core.crypto.E2eeSession.class);
+            when(tokenStore.readTokens()).thenReturn(Maybe.empty());
+            when(tokenRefresher.refresh()).thenReturn(
+                    Single.just(new TokenRefreshOutcome.FreshToken("fresh-access")));
+            when(tokenManager.onSessionAvailable())
+                    .thenReturn(Completable.error(new IllegalStateException("workmanager down")));
+            when(e2ee.onSessionAvailable())
+                    .thenReturn(Completable.error(new IllegalStateException("register 503")));
+            AuthRepository repository = repositoryWithE2ee(
+                    authApi, tokenStore, sessionEvents, tokenRefresher, tokenManager,
+                    new Moshi.Builder().build(), e2ee);
+
+            Result<Boolean> result = repository.refresh().blockingGet();
+
+            assertTrue(result instanceof Result.Success<?>);
+            verify(e2ee).onSessionAvailable();
+            Assert.assertEquals("swallowed side-effect errors must not reach RxJavaPlugins",
+                    0, uncaught.get());
+
+            when(tokenManager.onSessionAvailable()).thenReturn(Completable.complete());
+            when(e2ee.onSessionAvailable())
+                    .thenThrow(new IllegalStateException("e2ee wiring unavailable"));
+            Result<Boolean> second = repository.refresh().blockingGet();
+            assertTrue("a throwing registration must not block splash restore",
+                    second instanceof Result.Success<?>);
+        } finally {
+            io.reactivex.rxjava3.plugins.RxJavaPlugins.setErrorHandler(null);
+            io.reactivex.rxjava3.plugins.RxJavaPlugins.reset();
+        }
+    }
+
+    private static AuthRepository repositoryWithE2ee(
+            AuthApi authApi,
+            TokenStore tokenStore,
+            SessionEvents sessionEvents,
+            TokenRefresher tokenRefresher,
+            DeviceTokenRegistrationManager tokenManager,
+            Moshi moshi,
+            com.nexachat.core.crypto.E2eeSession e2ee) {
+        AccountDataCleaner cleaner = mock(AccountDataCleaner.class);
+        when(cleaner.sealUnassignedLegacyOutboxOwners()).thenReturn(Completable.complete());
+        return new AuthRepository(
+                authApi,
+                mock(com.nexachat.core.network.api.UserApi.class),
+                tokenStore,
+                sessionEvents,
+                tokenRefresher,
+                tokenManager,
+                cleaner,
+                mock(com.nexachat.core.media.MediaCacheCleaner.class),
+                moshi,
+                new com.nexachat.feature.auth.model.LoginNotice(),
+                mock(com.nexachat.core.network.client.ServerWakeGate.class),
+                e2ee);
+    }
+
     private static String jwtFor(String userId) {
         String payload = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
                 ("{\"sub\":\"" + userId + "\"}")

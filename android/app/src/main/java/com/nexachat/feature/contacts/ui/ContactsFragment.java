@@ -27,6 +27,7 @@ import com.google.android.material.textfield.TextInputLayout;
 import com.nexachat.R;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.PersonContactSubtitle;
+import com.nexachat.core.common.RealtimePollingCadence;
 import com.nexachat.core.network.dto.UserDto;
 import com.nexachat.data.support.Contact;
 import com.nexachat.databinding.FragmentContactsBinding;
@@ -64,15 +65,22 @@ public final class ContactsFragment extends Fragment {
             binding.letterBubble.setVisibility(View.GONE);
         }
     };
+    private final RealtimePollingCadence pollingCadence = new RealtimePollingCadence();
     private final Runnable periodicRefresh = new Runnable() {
         @Override
         public void run() {
             if (viewModel == null || binding == null || !isResumed()) {
                 return;
             }
-            viewModel.refreshIfStale(ContactsViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+            RealtimePollingCadence.TickStep tick = pollingCadence.onTimerTick(
+                    android.os.SystemClock.elapsedRealtime(),
+                    ContactsViewModel.PERIODIC_REFRESH_INTERVAL_MS,
+                    RealtimePollingCadence.RECONCILE_INTERVAL_MS);
+            if (tick.refreshNow()) {
+                viewModel.refreshIfStale(ContactsViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+            }
             if (binding != null && isResumed()) {
-                handler.postDelayed(this, ContactsViewModel.PERIODIC_REFRESH_INTERVAL_MS);
+                handler.postDelayed(this, tick.nextDelayMs());
             }
         }
     };
@@ -90,6 +98,8 @@ public final class ContactsFragment extends Fragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
         viewModel = new ViewModelProvider(this).get(ContactsViewModel.class);
+        viewModel.getRealtimeConnected().observe(getViewLifecycleOwner(), connected ->
+                onRealtimeConnectionChanged(Boolean.TRUE.equals(connected)));
         detailBinder = new ContactDetailBinder(this, viewModel);
         binding.toolbar.setTitle(R.string.contacts_title);
         adapter = new ContactListAdapter(userId -> {
@@ -484,6 +494,7 @@ public final class ContactsFragment extends Fragment {
         if (viewModel != null) {
             viewModel.refreshIfStale(ContactsViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
         }
+        primePollingCadence();
         schedulePeriodicRefresh();
     }
 
@@ -495,11 +506,45 @@ public final class ContactsFragment extends Fragment {
 
     /**
      * Keeps visible contact rows in sync with peer avatar/name changes.
-     * Removed in {@link #onPause()} and view teardown.
+     * Removed in {@link #onPause()} and view teardown. While STOMP is open the
+     * cadence slows to a bounded reconcile; the 30 s fallback stays while the
+     * socket is closed or reconnecting.
      */
     private void schedulePeriodicRefresh() {
         handler.removeCallbacks(periodicRefresh);
-        handler.postDelayed(periodicRefresh, ContactsViewModel.PERIODIC_REFRESH_INTERVAL_MS);
+        handler.postDelayed(periodicRefresh, pollingCadence.currentIntervalMs(
+                ContactsViewModel.PERIODIC_REFRESH_INTERVAL_MS,
+                RealtimePollingCadence.RECONCILE_INTERVAL_MS));
+    }
+
+    /** Primes the cadence from the synchronous STOMP state so resume never counts as a reconnect. */
+    private void primePollingCadence() {
+        pollingCadence.reset();
+        pollingCadence.onConnectionState(
+                viewModel != null && viewModel.isRealtimeOpen(),
+                ContactsViewModel.PERIODIC_REFRESH_INTERVAL_MS,
+                RealtimePollingCadence.RECONCILE_INTERVAL_MS,
+                android.os.SystemClock.elapsedRealtime());
+    }
+
+    private void onRealtimeConnectionChanged(boolean connected) {
+        if (viewModel == null || binding == null || !isResumed()) {
+            return;
+        }
+        RealtimePollingCadence.ConnectionStep step = pollingCadence.onConnectionState(
+                connected,
+                ContactsViewModel.PERIODIC_REFRESH_INTERVAL_MS,
+                RealtimePollingCadence.RECONCILE_INTERVAL_MS,
+                android.os.SystemClock.elapsedRealtime());
+        if (!step.changed()) {
+            return;
+        }
+        handler.removeCallbacks(periodicRefresh);
+        if (step.refreshNow()) {
+            // Reconnect catches up on changes missed while the socket was down.
+            viewModel.refreshIfStale(ContactsViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        }
+        handler.postDelayed(periodicRefresh, step.intervalMs());
     }
 
     @Override

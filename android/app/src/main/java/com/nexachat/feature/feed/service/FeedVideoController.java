@@ -602,6 +602,29 @@ public final class FeedVideoController {
         }
     }
 
+    /**
+     * Resumes a lifecycle-paused clip on its existing active slot without re-attaching views,
+     * re-preparing media or touching the network. Mirrors {@link #activate}'s restart policy: a
+     * clip that had played past the opening moment restarts from the beginning, otherwise
+     * playback continues from the paused position. Returns false when there is no paused,
+     * error-free active clip bound to a live slot so callers can fall back to a full activate.
+     */
+    public boolean resume() {
+        if (player == null || activeSlot == null || activePostId == null || hasError) {
+            return false;
+        }
+        if (restartOnActivate && player.getCurrentPositionMs() > RESTART_POSITION_THRESHOLD_MS) {
+            player.seekTo(0L);
+        }
+        restartOnActivate = false;
+        if (player.getPlaybackState() == Player.STATE_ENDED) {
+            player.seekTo(0L);
+        }
+        player.setPlayWhenReady(true);
+        syncActiveUi();
+        return true;
+    }
+
     /** Lifecycle pause (screen/app/background tab); autoplay may resume this call on return. */
     public void pause() {
         if (player != null) {

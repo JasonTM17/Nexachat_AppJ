@@ -56,6 +56,7 @@ public final class ChatTranslations {
     private int translationGeneration;
     private static final long TRANSLATION_CACHE_MAX_AGE_MILLIS = 30L * 24 * 60 * 60 * 1000;
     private boolean translationSweepDone;
+    private boolean prefsFetchInFlight;
 
     public ChatTranslations(String conversationId, @Nullable TranslationRepository repository,
             @Nullable SettingsRepository settings, Supplier<List<ChatMessage>> visibleMessages) {
@@ -80,20 +81,47 @@ public final class ChatTranslations {
         return translatePrefsState;
     }
 
-    /** Loads the per-conversation translate prefs and seeds the cache pass. */
+    /**
+     * Loads the per-conversation translate prefs and seeds the cache pass. Warm opens apply the
+     * memoized server prefs synchronously (auto-translate works right away, no REST call); a
+     * missing entry fetches once and a stale entry refreshes in the background while the cached
+     * values stay applied.
+     */
     public void loadTranslatePrefs() {
         if (conversationId.isBlank() || translationRepository == null) return;
-        translatePrefsState.setValue(currentTranslatePrefsState().withLoading(true));
+        subscribeAccountTargetLang();
+        TranslationRepository.CachedTranslatePrefs cached =
+                translationRepository.cachedTranslatePrefs(conversationId);
+        if (cached != null) {
+            translatePrefsState.setValue(currentTranslatePrefsState()
+                    .withLoading(false)
+                    .withAutoTranslate(cached.autoTranslate())
+                    .withTargetLang(cached.targetLang())
+                    .withError(null));
+            seedCachedTranslations();
+            if (cached.fresh()) {
+                return;
+            }
+        } else {
+            translatePrefsState.setValue(currentTranslatePrefsState().withLoading(true));
+        }
+        if (prefsFetchInFlight) {
+            return;
+        }
+        prefsFetchInFlight = true;
         disposables.add(translationRepository.getPrefs(conversationId)
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(
                         result -> {
+                            prefsFetchInFlight = false;
                             TranslatePrefsState state = currentTranslatePrefsState()
                                     .withLoading(false);
                             if (result instanceof Result.Success<?> success) {
                                 TranslatePrefsDto dto =
                                         (TranslatePrefsDto)
                                                 success.getValue();
+                                translationRepository.rememberTranslatePrefs(conversationId,
+                                        dto.isAutoTranslate(), dto.getTargetLang());
                                 translatePrefsState.setValue(state
                                         .withAutoTranslate(dto.isAutoTranslate())
                                         .withTargetLang(dto.getTargetLang())
@@ -103,35 +131,40 @@ public final class ChatTranslations {
                                 translatePrefsState.setValue(state.withError(failure.getError()));
                             }
                         },
-                        error -> translatePrefsState.setValue(currentTranslatePrefsState()
-                                .withLoading(false).withError(new ApiError.Network(error.getMessage())))));
-        if (settingsRepository != null) {
-            Flowable<String> prefStream =
-                    settingsRepository.getTranslateTargetLang();
-            if (prefStream != null) {
-                String expectedConversationId = conversationId;
-                long token = ++accountTargetLangGeneration;
-                accountTargetLangSubscription.set(prefStream
-                        .subscribeOn(Schedulers.io())
-                        .observeOn(AndroidSchedulers.mainThread())
-                        .subscribe(lang -> {
-                            if (token != accountTargetLangGeneration
-                                    || !expectedConversationId.equals(conversationId)) {
-                                return;
-                            }
-                            String normalized = lang == null || lang.isBlank() ? null : lang;
-                            if (!Objects.equals(accountTargetLang, normalized)) {
-                                accountTargetLang = normalized;
-                                if (currentTranslatePrefsState().getTargetLang() == null) {
-                                    translationGeneration++;
-                                    translationStates.setValue(Map.of());
-                                    autoTranslateRequested.clear();
-                                    seedCachedTranslations();
-                                }
-                            }
-                        }, ignored -> { }));
-            }
-        }
+                        error -> {
+                            prefsFetchInFlight = false;
+                            translatePrefsState.setValue(currentTranslatePrefsState()
+                                    .withLoading(false).withError(new ApiError.Network(error.getMessage())));
+                        }));
+    }
+
+    /** Keeps the account-default target language in sync with local settings changes. */
+    private void subscribeAccountTargetLang() {
+        if (settingsRepository == null) return;
+        Flowable<String> prefStream =
+                settingsRepository.getTranslateTargetLang();
+        if (prefStream == null) return;
+        String expectedConversationId = conversationId;
+        long token = ++accountTargetLangGeneration;
+        accountTargetLangSubscription.set(prefStream
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(lang -> {
+                    if (token != accountTargetLangGeneration
+                            || !expectedConversationId.equals(conversationId)) {
+                        return;
+                    }
+                    String normalized = lang == null || lang.isBlank() ? null : lang;
+                    if (!Objects.equals(accountTargetLang, normalized)) {
+                        accountTargetLang = normalized;
+                        if (currentTranslatePrefsState().getTargetLang() == null) {
+                            translationGeneration++;
+                            translationStates.setValue(Map.of());
+                            autoTranslateRequested.clear();
+                            seedCachedTranslations();
+                        }
+                    }
+                }, ignored -> { }));
     }
 
     /** Effective target language: conversation pref → account pref → app locale. */

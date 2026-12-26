@@ -10,6 +10,7 @@ import androidx.lifecycle.ViewModel;
 import com.nexachat.R;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
+import com.nexachat.core.network.stomp.RealtimeSession;
 import com.nexachat.core.storage.TokenStore;
 import com.nexachat.data.repository.ComposerDraftRepository;
 import com.nexachat.data.repository.ConversationRepository;
@@ -61,6 +62,10 @@ public final class InboxViewModel extends ViewModel {
             new MutableLiveData<>(Map.of());
     private final MutableLiveData<ApiError> pinError = new MutableLiveData<>(null);
     private final InboxSingleLiveEvent<InboxEvent> events = new InboxSingleLiveEvent<>();
+    /** Null under the package-private test constructors; no STOMP state is observed then. */
+    @Nullable private final RealtimeSession realtimeSession;
+    /** Shared STOMP connection state; seeded synchronously so screens prime their cadence. */
+    private final MutableLiveData<Boolean> realtimeConnected;
     private final com.nexachat.core.common.RefreshThrottle refreshThrottle;
     private InboxUiState currentState = mutableUiState.getValue();
     private boolean refreshInFlight;
@@ -70,7 +75,7 @@ public final class InboxViewModel extends ViewModel {
     private long pageOperationGeneration;
     private boolean hasAttachedView;
 
-    @Inject
+    /** Compatibility constructor without STOMP; keeps the eager startup refresh. */
     public InboxViewModel(
             SavedStateHandle savedStateHandle,
             ConversationRepository conversationRepository,
@@ -79,8 +84,22 @@ public final class InboxViewModel extends ViewModel {
             ComposerDraftRepository composerDraftRepository,
             ConversationShortcuts conversationShortcuts,
             SettingsRepository settingsRepository) {
+        this(savedStateHandle, conversationRepository, tokenStore, moshi, composerDraftRepository,
+                conversationShortcuts, settingsRepository, null);
+    }
+
+    @Inject
+    public InboxViewModel(
+            SavedStateHandle savedStateHandle,
+            ConversationRepository conversationRepository,
+            @Nullable TokenStore tokenStore,
+            @Nullable Moshi moshi,
+            ComposerDraftRepository composerDraftRepository,
+            ConversationShortcuts conversationShortcuts,
+            SettingsRepository settingsRepository,
+            RealtimeSession realtimeSession) {
         this(savedStateHandle, conversationRepository, composerDraftRepository,
-                conversationShortcuts);
+                conversationShortcuts, System::currentTimeMillis, realtimeSession);
         this.settingsRepository = settingsRepository;
         this.startTokenStore = tokenStore;
         this.startMoshi = moshi;
@@ -119,14 +138,26 @@ public final class InboxViewModel extends ViewModel {
             ConversationRepository conversationRepository,
             SavedStateHandle savedStateHandle,
             java.util.function.LongSupplier clock) {
-        this(savedStateHandle, conversationRepository, null, null, clock);
+        this(savedStateHandle, conversationRepository, null, null, clock, null);
+        start(null, null);
+    }
+
+    /** Test constructor with an injectable STOMP session for polling-gate tests. */
+    @androidx.annotation.VisibleForTesting
+    public InboxViewModel(
+            ConversationRepository conversationRepository,
+            SavedStateHandle savedStateHandle,
+            RealtimeSession realtimeSession) {
+        this(savedStateHandle, conversationRepository, null, null,
+                System::currentTimeMillis, realtimeSession);
         start(null, null);
     }
 
     private InboxViewModel(
             SavedStateHandle savedStateHandle,
             ConversationRepository conversationRepository) {
-        this(savedStateHandle, conversationRepository, null, null);
+        this(savedStateHandle, conversationRepository, null, null,
+                System::currentTimeMillis, null);
     }
 
     private InboxViewModel(
@@ -135,7 +166,7 @@ public final class InboxViewModel extends ViewModel {
             @Nullable ComposerDraftRepository composerDraftRepository,
             @Nullable ConversationShortcuts conversationShortcuts) {
         this(savedStateHandle, conversationRepository, composerDraftRepository,
-                conversationShortcuts, System::currentTimeMillis);
+                conversationShortcuts, System::currentTimeMillis, null);
     }
 
     private InboxViewModel(
@@ -143,13 +174,17 @@ public final class InboxViewModel extends ViewModel {
             ConversationRepository conversationRepository,
             @Nullable ComposerDraftRepository composerDraftRepository,
             @Nullable ConversationShortcuts conversationShortcuts,
-            @NonNull java.util.function.LongSupplier clock) {
+            @NonNull java.util.function.LongSupplier clock,
+            @Nullable RealtimeSession realtimeSession) {
         this.savedStateHandle =
                 Objects.requireNonNull(savedStateHandle, "savedStateHandle");
         this.conversationRepository =
                 Objects.requireNonNull(conversationRepository, "conversationRepository");
         this.composerDraftRepository = composerDraftRepository;
         this.conversationShortcuts = conversationShortcuts;
+        this.realtimeSession = realtimeSession;
+        this.realtimeConnected = new MutableLiveData<>(
+                realtimeSession != null && realtimeSession.isCurrentlyOpen());
         this.refreshThrottle = new com.nexachat.core.common.RefreshThrottle(clock);
         InboxFilter restoredFilter = InboxFilter.fromSavedValue(
                 savedStateHandle.get(KEY_SELECTED_FILTER));
@@ -159,6 +194,16 @@ public final class InboxViewModel extends ViewModel {
 
     public LiveData<InboxUiState> getUiState() {
         return mutableUiState;
+    }
+
+    /** Shared STOMP connection state; inbox rows then update from push events instead of polls. */
+    public LiveData<Boolean> getRealtimeConnected() {
+        return realtimeConnected;
+    }
+
+    /** Synchronous STOMP state so screens can prime fallback-polling cadence before observing. */
+    public boolean isRealtimeOpen() {
+        return realtimeSession != null && realtimeSession.isCurrentlyOpen();
     }
 
     /** Unsent composer bodies for inbox {@code Draft:} previews. */
@@ -452,6 +497,12 @@ public final class InboxViewModel extends ViewModel {
     }
 
     private void start(@Nullable TokenStore tokenStore, @Nullable Moshi moshi) {
+        if (realtimeSession != null) {
+            disposables.add(realtimeSession.getIsOpen()
+                    .subscribeOn(Schedulers.io())
+                    .subscribe(open -> realtimeConnected.postValue(Boolean.TRUE.equals(open)),
+                            ignored -> { }));
+        }
         if (tokenStore != null && moshi != null) {
             disposables.add(tokenStore.readTokens()
                     .map(tokens -> Optional.ofNullable(
@@ -527,7 +578,13 @@ public final class InboxViewModel extends ViewModel {
                             composerDrafts::postValue,
                             ignored -> composerDrafts.postValue(Map.of())));
         }
-        refresh();
+        // While STOMP is already open the inbox is push-driven. ChatFragment owns a
+        // fragment-scoped InboxViewModel only for its Room-backed rows, so opening a chat must
+        // not fire conversations?limit=30. The standalone Inbox screen still refreshes on its
+        // first resume through refreshIfStale() because the throttle stays unmarked here.
+        if (realtimeSession == null || !realtimeSession.isCurrentlyOpen()) {
+            refresh();
+        }
     }
 
     private synchronized void updateState(UnaryOperator<InboxUiState> reducer) {

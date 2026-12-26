@@ -110,6 +110,100 @@ public final class TranslationRepositoryTest {
                         req.getMessageIds() != null && req.getMessageIds().equals(List.of("m-active"))));
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    public void translatePrefsCacheServesWarmHitsUntilTtlThenStaysBounded() {
+        TranslateApi api = mock(TranslateApi.class);
+        SessionOperationTracker tracker = new SessionOperationTracker();
+        java.util.concurrent.atomic.AtomicLong clock =
+                new java.util.concurrent.atomic.AtomicLong(1_000_000L);
+        TranslationRepository repository = new TranslationRepository(
+                api, mock(MessageTranslationDao.class), mock(MessageDao.class),
+                tracker, clock::get);
+
+        org.junit.Assert.assertNull(repository.cachedTranslatePrefs("c1"));
+
+        repository.rememberTranslatePrefs("c1", true, "vi");
+        TranslationRepository.CachedTranslatePrefs hit = repository.cachedTranslatePrefs("c1");
+        org.junit.Assert.assertNotNull(hit);
+        assertTrue(hit.autoTranslate());
+        org.junit.Assert.assertEquals("vi", hit.targetLang());
+        assertTrue("a fresh entry needs no REST refresh", hit.fresh());
+
+        clock.addAndGet(TranslationRepository.TRANSLATE_PREFS_CACHE_TTL_MS - 1L);
+        assertTrue(repository.cachedTranslatePrefs("c1").fresh());
+
+        clock.addAndGet(1L);
+        TranslationRepository.CachedTranslatePrefs stale = repository.cachedTranslatePrefs("c1");
+        org.junit.Assert.assertNotNull("stale entries stay usable while refreshing", stale);
+        org.junit.Assert.assertFalse("expired entries must be revalidated", stale.fresh());
+
+        // LRU bound: 64 entries max, least recently used evicted.
+        repository.rememberTranslatePrefs("c1", true, "vi");
+        for (int i = 2; i <= TranslationRepository.TRANSLATE_PREFS_CACHE_MAX_ENTRIES + 1; i++) {
+            repository.rememberTranslatePrefs("c" + i, false, null);
+        }
+        org.junit.Assert.assertNull("least recently used entry is evicted",
+                repository.cachedTranslatePrefs("c1"));
+        org.junit.Assert.assertNotNull(repository.cachedTranslatePrefs("c2"));
+        org.junit.Assert.assertNotNull(repository.cachedTranslatePrefs(
+                "c" + (TranslationRepository.TRANSLATE_PREFS_CACHE_MAX_ENTRIES + 1)));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void translatePrefsCacheDropsEntriesAtSessionBoundaries() {
+        TranslateApi api = mock(TranslateApi.class);
+        SessionOperationTracker tracker = new SessionOperationTracker();
+        TranslationRepository repository = new TranslationRepository(
+                api, mock(MessageTranslationDao.class), mock(MessageDao.class),
+                tracker, () -> 1_000L);
+
+        repository.rememberTranslatePrefs("c1", true, "vi");
+        org.junit.Assert.assertNotNull(repository.cachedTranslatePrefs("c1"));
+
+        tracker.invalidate();
+        org.junit.Assert.assertNull("logout/login/account switch must not reuse old prefs",
+                repository.cachedTranslatePrefs("c1"));
+
+        repository.rememberTranslatePrefs("c1", false, "en");
+        org.junit.Assert.assertEquals("en", repository.cachedTranslatePrefs("c1").targetLang());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void setPrefsSuccessUpdatesTheCacheAndRejectionForgetsIt() throws IOException {
+        TranslateApi api = mock(TranslateApi.class);
+        TranslatePrefsDto dto = mock(TranslatePrefsDto.class);
+        when(dto.isAutoTranslate()).thenReturn(true);
+        when(dto.getTargetLang()).thenReturn("vi");
+        Call<TranslatePrefsDto> ok = mock(Call.class);
+        when(ok.execute()).thenReturn(retrofit2.Response.success(dto));
+        when(api.updatePrefs(eq("c1"), any(UpdateTranslatePrefsRequest.class))).thenReturn(ok);
+        Call<TranslatePrefsDto> rejected = mock(Call.class);
+        when(rejected.execute()).thenReturn(retrofit2.Response.error(500,
+                okhttp3.ResponseBody.create(okhttp3.MediaType.get("application/json"), "{}")));
+        when(api.updatePrefs(eq("c2"), any(UpdateTranslatePrefsRequest.class))).thenReturn(rejected);
+
+        TranslationRepository repository = new TranslationRepository(
+                api, mock(MessageTranslationDao.class), mock(MessageDao.class),
+                new SessionOperationTracker(), () -> 1_000L);
+
+        Result<TranslatePrefsDto> saved = repository.setPrefs("c1", true, "vi").blockingGet();
+        assertTrue(saved instanceof Result.Success);
+        TranslationRepository.CachedTranslatePrefs hit = repository.cachedTranslatePrefs("c1");
+        org.junit.Assert.assertNotNull(hit);
+        assertTrue(hit.autoTranslate());
+        org.junit.Assert.assertEquals("vi", hit.targetLang());
+        assertTrue(hit.fresh());
+
+        repository.rememberTranslatePrefs("c2", true, "vi");
+        Result<TranslatePrefsDto> failed = repository.setPrefs("c2", false, null).blockingGet();
+        assertTrue(failed instanceof Result.Failure);
+        org.junit.Assert.assertNull("a rejected update invalidates the cached prefs",
+                repository.cachedTranslatePrefs("c2"));
+    }
+
     private static void assertCancels(io.reactivex.rxjava3.core.Single<?> single) {
         try {
             single.blockingGet();

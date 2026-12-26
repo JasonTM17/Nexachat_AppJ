@@ -63,6 +63,7 @@ import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.BuildConfig;
 import com.nexachat.R;
 import com.nexachat.call.model.CallMediaType;
+import com.nexachat.core.common.RealtimePollingCadence;
 import com.nexachat.core.common.ViewDialogTracker;
 import java.util.Objects;
 import com.nexachat.core.network.dto.AttachmentDto;
@@ -176,6 +177,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private final Handler groupCallHandler = new Handler(Looper.getMainLooper());
     private final GroupCallRealtimeCadence groupCallRealtimeCadence =
             new GroupCallRealtimeCadence();
+    private final RealtimePollingCadence inboxPollingCadence = new RealtimePollingCadence();
     private boolean realtimeConnected;
     private boolean groupCallPolling;
     private boolean groupCallPollInFlight;
@@ -215,9 +217,15 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             if (inboxViewModel == null || binding == null || !isResumed()) {
                 return;
             }
-            inboxViewModel.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+            RealtimePollingCadence.TickStep tick = inboxPollingCadence.onTimerTick(
+                    android.os.SystemClock.elapsedRealtime(),
+                    InboxViewModel.PERIODIC_REFRESH_INTERVAL_MS,
+                    RealtimePollingCadence.RECONCILE_INTERVAL_MS);
+            if (tick.refreshNow()) {
+                inboxViewModel.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+            }
             if (binding != null && isResumed()) {
-                avatarRefreshHandler.postDelayed(this, InboxViewModel.PERIODIC_REFRESH_INTERVAL_MS);
+                avatarRefreshHandler.postDelayed(this, tick.nextDelayMs());
             }
         }
     };
@@ -427,7 +435,13 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 instanceof AskBottomSheetFragment existingAskSheet) {
             attachAskListener(existingAskSheet);
         }
-        inboxViewModel.refreshOnViewAttachment();
+        // The fragment-scoped inbox ViewModel only supplies Room-backed rows (identity, forward
+        // targets, unread divider). While STOMP is open the inbox is push-driven, so neither a
+        // first open nor a recreated view fires conversations?limit=30; the 30 s fallback below
+        // keeps polling when the socket is closed/reconnecting.
+        if (!viewModel.isRealtimeOpen()) {
+            inboxViewModel.refreshOnViewAttachment();
+        }
         InboxUiState initialInbox = inboxViewModel.getUiState().getValue();
         if (initialInbox != null) {
             timeline.captureUnreadDividerBaseline(initialInbox, conversationId);
@@ -983,6 +997,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         viewModel.getRealtimeConnected().observe(getViewLifecycleOwner(), connected -> {
             realtimeConnected = Boolean.TRUE.equals(connected);
             onGroupCallRealtimeChanged(realtimeConnected);
+            onInboxRealtimeChanged(realtimeConnected);
         });
         viewModel.getGroupMembers().observe(getViewLifecycleOwner(), next -> {
             groupMembers = next == null ? List.of() : next;
@@ -2458,14 +2473,55 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         // One coalesced metadata refetch per host resume; no per-keystroke slash network.
         if (botsViewModel != null) botsViewModel.onHostResume();
         refreshE2eePolicy();
-        // Return to the chat: re-sync the conversation row (peer avatar/name) through Room.
+        // Return to the chat: the header avatar/name re-binds from the Room-backed inbox row.
+        // While STOMP is open that row is push-driven, so resume only refreshes the REST cache
+        // when the socket is closed/reconnecting; the cadence keeps the 30 s fallback alive.
         if (inboxViewModel != null) {
-            inboxViewModel.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
-            avatarRefreshHandler.removeCallbacks(periodicInboxRefresh);
-            avatarRefreshHandler.postDelayed(
-                    periodicInboxRefresh, InboxViewModel.PERIODIC_REFRESH_INTERVAL_MS);
+            if (!viewModel.isRealtimeOpen()) {
+                inboxViewModel.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+            }
+            inboxPollingCadence.reset();
+            inboxPollingCadence.onConnectionState(
+                    viewModel.isRealtimeOpen(),
+                    InboxViewModel.PERIODIC_REFRESH_INTERVAL_MS,
+                    RealtimePollingCadence.RECONCILE_INTERVAL_MS,
+                    android.os.SystemClock.elapsedRealtime());
+            schedulePeriodicInboxRefresh();
         }
         syncGroupCallPolling();
+    }
+
+    /** Schedules the next inbox fallback/reconcile tick using the STOMP-aware cadence. */
+    private void schedulePeriodicInboxRefresh() {
+        avatarRefreshHandler.removeCallbacks(periodicInboxRefresh);
+        avatarRefreshHandler.postDelayed(periodicInboxRefresh,
+                inboxPollingCadence.currentIntervalMs(
+                        InboxViewModel.PERIODIC_REFRESH_INTERVAL_MS,
+                        RealtimePollingCadence.RECONCILE_INTERVAL_MS));
+    }
+
+    /**
+     * STOMP connected -> the inbox row refreshes from push events and the periodic REST check
+     * slows to a bounded reconcile; disconnected -> 30 s fallback. Reconnect refreshes once
+     * immediately to catch up on rows missed during the outage.
+     */
+    private void onInboxRealtimeChanged(boolean connected) {
+        if (inboxViewModel == null || binding == null || !isResumed()) {
+            return;
+        }
+        RealtimePollingCadence.ConnectionStep step = inboxPollingCadence.onConnectionState(
+                connected,
+                InboxViewModel.PERIODIC_REFRESH_INTERVAL_MS,
+                RealtimePollingCadence.RECONCILE_INTERVAL_MS,
+                android.os.SystemClock.elapsedRealtime());
+        if (!step.changed()) {
+            return;
+        }
+        avatarRefreshHandler.removeCallbacks(periodicInboxRefresh);
+        if (step.refreshNow()) {
+            inboxViewModel.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        }
+        avatarRefreshHandler.postDelayed(periodicInboxRefresh, step.intervalMs());
     }
 
     private int windowWidthDp() {

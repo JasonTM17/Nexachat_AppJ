@@ -415,6 +415,37 @@ public final class ShortVideoPlayerPool {
         }
     }
 
+    /** True when the active clip still owns its prepared player for this post and URL. */
+    public boolean isActivePrepared(@NonNull String postId, @NonNull String url) {
+        PooledClip clip = clips.get(postId);
+        return postId.equals(activePostId) && clip != null && url.equals(clip.url)
+                && clip.controller.isPreparedFor(postId, url) && !clip.controller.hasError();
+    }
+
+    /**
+     * Resumes the paused active clip in place without rebuilding its player, re-preparing media
+     * or revalidating access; a controller that lost its slot is re-attached to the bound page.
+     * Returns false when no prepared, error-free active clip is bound to a live slot so the
+     * caller can fall back to the validated full load.
+     */
+    public boolean resumeActive() {
+        PooledClip active = activePostId == null ? null : clips.get(activePostId);
+        if (active == null || !active.controller.isPreparedFor(active.postId, active.url)
+                || active.controller.hasError()) {
+            return false;
+        }
+        active.controller.setMuted(muted);
+        if (active.controller.resume()) {
+            return true;
+        }
+        ClipSlot slot = slots.get(active.postId);
+        if (slot == null) {
+            return false;
+        }
+        activate(slot, active);
+        return true;
+    }
+
     /** Releases every pooled player and resets bound pages while keeping holder slots registered. */
     public void reset() {
         cancelPendingPreload();
