@@ -1,12 +1,15 @@
 // Pure, side-effect-free policy for the signed-in web feature prefetch.
 //
-// Warming the lazy features after the first feed page makes their first open
-// instant, but the full wave pulls 65 modules plus 8 stylesheets. On save-data,
-// slow networks or low-memory devices that competes with the feed's visible
-// media, so this module classifies the environment into three tiers:
-//   full     - capable or unknown desktop; warm every lazy feature.
-//   priority - constrained (3g, <= 2 GB memory); warm everything except the
-//              heavy Chat graph, which stays on intent or click.
+// Warming the lightweight lazy features after the first feed page makes their
+// first open instant. The Chat graph is far larger (62 modules incl. call,
+// group-call, Ask and clip comments, plus its own REST hydration) and users who
+// stay on the feed never touch it, so Chat is never part of the idle wave: its
+// existing hover/focus/touch intent hooks and click open load it on demand.
+// On save-data, slow networks or low-memory devices the remaining wave would
+// still compete with the feed's visible media, so this module classifies the
+// environment into three tiers:
+//   full     - capable or unknown desktop; warm the lightweight features.
+//   priority - constrained (3g, <= 2 GB memory); same lightweight set.
 //   off      - save-data, reduced-data, offline, 2g, <= 1 GB memory; no idle
 //              prefetch, explicit opens and user intent still load features.
 // It never touches browser globals directly; callers pass the environment.
@@ -15,14 +18,14 @@ export const IDLE_PREFETCH_SETTLE_MS = 400;
 export const IDLE_PREFETCH_TIMEOUT_MS = 3000;
 export const IDLE_PREFETCH_FALLBACK_MS = 1200;
 
+// Chat is intentionally absent: it stays on intent (hover/focus/touch) or click
+// on every tier so an idle feed never downloads or hydrates the messenger graph.
 export const PREFETCH_FEATURES = Object.freeze([
-  'notes', 'chat', 'shorts', 'account', 'authors', 'reports',
+  'notes', 'shorts', 'account', 'authors', 'reports', 'bots',
 ]);
 
-// Chat imports 56 of the 65 lazy modules (call, STOMP, ask, clip comments), so
-// constrained devices warm the lightweight set and load Chat on intent/click.
 export const PREFETCH_PRIORITY_FEATURES = Object.freeze([
-  'notes', 'shorts', 'account', 'authors', 'reports',
+  'notes', 'shorts', 'account', 'authors', 'reports', 'bots',
 ]);
 
 const EMPTY_FEATURES = Object.freeze([]);

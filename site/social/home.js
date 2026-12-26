@@ -23,13 +23,14 @@ const labels = {
 
 export const fold = value => value.trim().toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
 
-export function initHome({ $, doc, el, client, avatar, chat, profile, bots = null, expireSession }) {
+export function initHome({ $, doc, el, client, avatar, chat, profile, bots = null, expireSession, onSettled = null }) {
   const get = name => $('home-' + name);
   const rail = get('online');
   const search = get('search');
   if (!rail || !get('people') || !search) return null;
   let viewer;
   let onFeed = false;
+  let railHeld = false;
   let snapshot;
   let expiry;
   let returnPosition;
@@ -86,7 +87,16 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, bots = nul
       && Array.isArray(online.people) && Array.isArray(offline.people)
       && online.people.length === 0 && offline.people.length === 0
       && !search.value.trim();
-    rail.hidden = !onFeed || loadedEmpty;
+    rail.hidden = !onFeed || loadedEmpty || railHeld;
+  }
+
+  // Keep the rail out of layout until the sibling notes panel has hydrated so
+  // its arrival never pushes the friends card down (no post-load layout shift).
+  function holdRail(held) {
+    const next = Boolean(held);
+    if (railHeld === next) return;
+    railHeld = next;
+    syncRail();
   }
 
   function renderGroup(section, query) {
@@ -204,6 +214,7 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, bots = nul
       if (token === generation) {
         loading = false;
         render();
+        onSettled?.();
       }
     }
   }
@@ -302,7 +313,7 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, bots = nul
   get('bots')?.addEventListener('click', (event) => bots?.(event.currentTarget));
   get('retry').addEventListener('click', () => void refresh(true));
   return {
-    translate, refresh, membershipChanged, pause, resume, setViewer, profile: showProfile, people: () => groups.flatMap(section => section.people || []),
+    translate, refresh, membershipChanged, pause, resume, setViewer, holdRail, profile: showProfile, people: () => groups.flatMap(section => section.people || []),
     unread: count => badge('unread', count),
     mine: on => get('mine').setAttribute('aria-pressed', String(on)),
   };

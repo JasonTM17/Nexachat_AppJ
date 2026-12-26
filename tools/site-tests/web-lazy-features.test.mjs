@@ -89,7 +89,7 @@ test('social-app dynamically imports every heavy feature and loads feature CSS w
   }
   assert.match(APP, /export async function whenSocialAppIdle\(\)/);
   assert.match(APP, /function prefetchLazyFeatures\(\) \{/);
-  for (const kind of ['ensureNotes()', 'ensureChat()', 'ensureShorts()', 'ensureAccount()', 'ensureAuthorDialog()', 'ensureReports()']) {
+  for (const kind of ['ensureNotes()', 'ensureChat()', 'ensureShorts()', 'ensureAccount()', 'ensureAuthorDialog()', 'ensureReports()', 'ensureBots()']) {
     assert.match(APP, new RegExp(`void ${kind.replace('()', '\\(\\)')}\\.catch\\(\\(\\) => \\{\\}\\);`),
       `idle prefetch must swallow load failures for ${kind}`);
   }

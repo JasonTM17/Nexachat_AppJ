@@ -80,7 +80,8 @@ test('web chat a11y and lifecycle regressions stay fixed', () => {
   assert.match(groupCss, /\.gc-room\s*\{[^}]*env\(safe-area-inset-bottom/);
   assert.match(read('site/social/styles/dialogs.css'), /html:has\(dialog\[open\]\)/);
   assert.match(read('site/social/social-notes.js'), /confirmAction\(message, remove/);
-  assert.match(read('site/social/social-app.js'), /confirmAction,\s*\n\s*\}\);/);
+  assert.match(read('site/social/social-app.js'),
+    /confirmAction,\s*\n\s*onHydrated: \(\) => markNotesSettled\(\),\s*\n\s*autoRefreshPaused: \(\) => socialChat\?\.isRealtimeConnected\?\.\(\) === true,\s*\n\s*\}\);/);
 });
 
 test('feed, header and dock reserve touch size, safe areas and scroll locking', () => {

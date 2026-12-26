@@ -12,13 +12,15 @@ import {
   resolvePrefetchPolicy,
 } from '../../site/social/prefetch-policy.js';
 
-test('unknown or capable environments default to the full idle prefetch tier', () => {
+test('unknown or capable environments default to the full idle prefetch tier without the Chat graph', () => {
   const unknown = resolvePrefetchPolicy({});
   assert.equal(unknown.tier, 'full');
   assert.equal(unknown.reason, 'capable');
   assert.equal(unknown.allowIdle, true);
-  assert.deepEqual(unknown.features, ['notes', 'chat', 'shorts', 'account', 'authors', 'reports']);
+  assert.deepEqual(unknown.features, ['notes', 'shorts', 'account', 'authors', 'reports', 'bots']);
   assert.equal(unknown.features, PREFETCH_FEATURES);
+  assert.ok(!unknown.features.includes('chat'), 'Chat loads only on intent or click on every tier');
+  assert.deepEqual(PREFETCH_FEATURES, PREFETCH_PRIORITY_FEATURES);
 
   for (const signals of [
     { effectiveType: '4g' },
@@ -57,6 +59,9 @@ test('save-data, reduced-data, offline, 2g and very low memory disable the idle 
 });
 
 test('constrained connections warm the lightweight priority set without the Chat graph', () => {
+  for (const signals of [{ effectiveType: '3g' }, { deviceMemory: 2 }]) {
+    assert.ok(!resolvePrefetchPolicy(signals).features.includes('chat'));
+  }
   for (const signals of [
     { effectiveType: '3g' },
     { effectiveType: '3g', deviceMemory: 4 },
@@ -66,7 +71,7 @@ test('constrained connections warm the lightweight priority set without the Chat
     const policy = resolvePrefetchPolicy(signals);
     assert.equal(policy.tier, 'priority', JSON.stringify(signals));
     assert.equal(policy.allowIdle, true, JSON.stringify(signals));
-    assert.deepEqual(policy.features, ['notes', 'shorts', 'account', 'authors', 'reports']);
+    assert.deepEqual(policy.features, ['notes', 'shorts', 'account', 'authors', 'reports', 'bots']);
     assert.equal(policy.features, PREFETCH_PRIORITY_FEATURES);
     assert.ok(!policy.features.includes('chat'), 'Chat loads on intent or click on constrained devices');
     assert.equal(policy.reason, signals.effectiveType === '3g' ? 'constrained-network' : 'low-memory');

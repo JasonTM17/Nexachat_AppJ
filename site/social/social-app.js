@@ -645,6 +645,11 @@ let openMoreMenus = new Set();
 let feedMediaFilter = 'all';
 
 let activityTimer = null;
+const NOTIFICATION_POLL_MS = 30000;
+// While STOMP is live the 30 s foreground tick reconciles conversations and
+// activity unread counts every 4 minutes instead of re-fetching both per tick.
+const REALTIME_RECONCILE_TICKS = 8;
+let notificationTick = 0;
 
 let uiEpoch = 0;
 
@@ -658,8 +663,15 @@ let configRequest = 0;
 let pendingRestore = null;
 let lastBootstrapVisualSignature = null;
 // True only between startup and the first restore/config outcome when the
-// signed-in hint was present; drives the no-private-data workspace skeleton.
+// signed-in hint was present; drives the no-private-data workspace skeleton
+// and the matching pre-restore header chrome. Mirrors data-signed-in-hint.
 let startupHintPending = false;
+// The friends rail stays held until the sibling notes panel has hydrated once,
+// so the notes card arriving never pushes the friends card down.
+let railHydrationPending = false;
+let railNotesSettled = false;
+let railHomeSettled = false;
+let railReleaseTimer = null;
 
 let env = {};
 
@@ -872,22 +884,115 @@ function refreshVisibleRelativeTimes() {
   }
 }
 
-function checkNotifications() {
-  void home?.refresh();
+function railHoldActive() {
+  return railHydrationPending && Boolean(account) && surfaceState === 'enabled' && activeWorkspaceView === 'feed';
+}
+
+function syncRailHold() {
+  const hold = railHoldActive();
+  home?.holdRail?.(hold);
+  if (hold) {
+    if (railReleaseTimer == null && typeof env.window?.setTimeout === 'function') {
+      // Bounded fallback: idle prefetch waits up to IDLE_PREFETCH_TIMEOUT_MS
+      // (3 s) plus the first notes request, so 8 s covers a slow device while
+      // guaranteeing the rail can never stay hidden on a failed prefetch.
+      railReleaseTimer = env.window.setTimeout(() => {
+        railReleaseTimer = null;
+        if (railHoldActive()) releaseHomeRail();
+      }, 8000) ?? null;
+    }
+  } else if (railReleaseTimer != null) {
+    env.window?.clearTimeout?.(railReleaseTimer);
+    railReleaseTimer = null;
+  }
+}
+
+function releaseHomeRail() {
+  railHydrationPending = false;
+  syncRailHold();
+}
+
+function maybeReleaseHomeRail() {
+  if (!railHydrationPending) return;
+  if (railNotesSettled && railHomeSettled) releaseHomeRail();
+}
+
+function markHomeSettled() {
+  railHomeSettled = true;
+  maybeReleaseHomeRail();
+}
+
+function markNotesSettled() {
+  railNotesSettled = true;
+  maybeReleaseHomeRail();
+}
+
+function beginRailHydration() {
+  railHydrationPending = true;
+  railNotesSettled = false;
+  railHomeSettled = false;
+}
+
+function resetRailHydration() {
+  railHydrationPending = false;
+  railNotesSettled = false;
+  railHomeSettled = false;
+  syncRailHold();
+}
+
+function checkNotifications(force = false) {
   if (env.document.hidden) return;
+  notificationTick += 1;
   // Refresh relative times locally, including after a background tab resumes.
   refreshVisibleRelativeTimes();
   if (activeWorkspaceView === 'chat') socialChat?.refreshTimes?.();
-  // Peer avatars can change server-side; refresh the inbox and open thread
-  // header on the same visible tick.
-  if (account && surfaceState === 'enabled') void socialChat?.refreshInbox?.();
-  activity?.poll?.();
+  const realtimeLive = socialChat?.isRealtimeConnected?.() === true;
+  const reconcile = force || !realtimeLive || notificationTick % REALTIME_RECONCILE_TICKS === 0;
+  if (reconcile) {
+    // Peer avatars can change server-side; refresh the inbox and open thread
+    // header on the same visible tick. An intent-prefetched but never opened
+    // chat module stays free of inbox requests.
+    if (account && surfaceState === 'enabled'
+        && (activeWorkspaceView === 'chat' || socialChat?.isInboxHydrated?.())) {
+      void socialChat?.refreshInbox?.();
+    }
+    activity?.poll?.();
+  }
+  if (force) {
+    void home?.refresh();
+    refreshNotesPanel();
+    return;
+  }
+  if (!realtimeLive) {
+    // STOMP is not live: keep the original 30 s friends/notes cadence.
+    void home?.refresh();
+    return;
+  }
+  // STOMP is live: coalesce the lightweight friends and notes refresh into
+  // alternating 60 s ticks (one request per tick).
+  if (notificationTick % 2 === 1) void home?.refresh();
+  else refreshNotesPanel();
+}
+
+function setPlaceholderInert(element, placeholder) {
+  if (!element?.setAttribute) return;
+  if (placeholder) {
+    element.setAttribute('inert', '');
+    element.setAttribute('aria-hidden', 'true');
+  } else {
+    element.removeAttribute?.('inert');
+    element.removeAttribute?.('aria-hidden');
+  }
 }
 
 function applyWorkspaceViewChrome() {
   const member = surfaceState === 'enabled' && Boolean(account);
+  // While the signed-in hint restore is in flight, keep the final header
+  // navigation geometry in place (inert) and reserve the friends/notes rail.
+  const hintPlaceholder = startupHintPending && !member && surfaceState !== 'disabled' && surfaceState !== 'unavailable';
   const isChat = member && activeWorkspaceView === 'chat';
   if (els.headerNavTabs) els.headerNavTabs.hidden = !member;
+  setPlaceholderInert(els.headerNavTabs, hintPlaceholder);
   if (els.navTabFeed) {
     els.navTabFeed.classList.toggle('is-active', !isChat);
     els.navTabFeed.setAttribute('aria-pressed', String(!isChat));
@@ -897,15 +1002,22 @@ function applyWorkspaceViewChrome() {
     els.navTabChat.setAttribute('aria-pressed', String(isChat));
   }
   if (els.navTabShorts) {
-    els.navTabShorts.hidden = !(member && featureConfig?.shortVideosVisible !== false);
+    const showShorts = (member || hintPlaceholder) && featureConfig?.shortVideosVisible !== false;
+    els.navTabShorts.hidden = !showShorts;
   }
   if (els.workspace) {
     els.workspace.dataset.activeView = isChat ? 'chat' : 'feed';
   }
   if (els.feedControls) els.feedControls.hidden = !member || isChat;
+  if (els.shortsButton) {
+    // The feed heading shortcut must exist from the first signed-in frame;
+    // waiting for the lazy Shorts module to unhide it shifted the mobile row.
+    els.shortsButton.hidden = !(member && featureConfig?.shortVideosVisible !== false);
+  }
   if (els.composer) els.composer.hidden = !member || isChat;
   if (els.contextPanel) els.contextPanel.hidden = !member || isChat;
   home?.setViewer(member ? account : null, !isChat);
+  syncRailHold();
   if (els.workspaceStream) els.workspaceStream.hidden = !member || isChat;
   if (els.feedPanel) els.feedPanel.hidden = !member || isChat;
 }
@@ -1045,6 +1157,9 @@ function applySurfaceState() {
   els.unavailablePanel.hidden = enabled || loading;
   els.signedOut.hidden = !enabled || member;
   els.session.hidden = !member;
+  // The real header session slot is shown (hidden + inert) during the hint so
+  // its fixed width pins the actions in place before the member name exists.
+  setPlaceholderInert(els.session, startupSkeleton);
   els.composer.hidden = !member;
   els.feedPanel.hidden = !member;
   applyWorkspaceViewChrome();
@@ -1148,6 +1263,19 @@ function readSignedInHint() {
     return env.localStorage?.getItem(SIGNED_IN_HINT_KEY) === '1';
   } catch {
     return false;
+  }
+}
+
+// Keep the pre-paint hint attribute on <html> until the first sign-in or a
+// restore failure/config-disabled outcome. The CSS keyed on it only paints
+// inert geometry (header slots and the workspace-shaped skeleton), so the
+// signed-in workspace swap happens in a single frame without layout shift.
+function setStartupHintPending(value) {
+  startupHintPending = Boolean(value);
+  if (startupHintPending) {
+    env.document?.documentElement?.setAttribute?.('data-signed-in-hint', '');
+  } else {
+    env.document?.documentElement?.removeAttribute?.('data-signed-in-hint');
   }
 }
 
@@ -1312,7 +1440,7 @@ function discardStartupRestore() {
   if (!pendingRestore || account) return;
   pendingRestore = null;
   const hadHint = startupHintPending;
-  startupHintPending = false;
+  setStartupHintPending(false);
   client.discardRestore();
   if (els.loginStatus.dataset.statusKey === 'restoringSession') setStatus(els.loginStatus, '');
   if (hadHint && !account) applySurfaceState();
@@ -1340,6 +1468,9 @@ async function bootstrapConfig({ attemptRestore = false } = {}) {
   }
   const wasPaused = featureConfig?.shortVideosVisible === false;
   featureConfig = config;
+  // Config can arrive before a pending restore settles; reflect its Shorts
+  // switch in the inert hint navigation so the tab widths stay final.
+  if (startupHintPending && !account) applyWorkspaceViewChrome();
   socialAuth?.syncGoogleVisibility();
   socialAccount?.syncGoogleVisibility();
   // A foreground config check may supersede the bootstrap request while the
@@ -1351,18 +1482,18 @@ async function bootstrapConfig({ attemptRestore = false } = {}) {
     if (request !== configRequest || bootClient !== client || pendingRestore !== current) return;
     pendingRestore = null;
     if (account) {
-      startupHintPending = false;
+      setStartupHintPending(false);
       return;
     }
     if (restored?.user) {
-      startupHintPending = false;
+      setStartupHintPending(false);
       surfaceState = 'enabled';
       await completeSignIn(restored, { justRegistered: false });
       return;
     }
     // Restore failed, expired (204/401/404), or returned no account: drop the
     // hint so the welcome/signed-out shell paints cleanly.
-    startupHintPending = false;
+    setStartupHintPending(false);
     forgetSignedInHint();
     if (surfaceState === 'enabled') {
       applySurfaceState();
@@ -1370,7 +1501,7 @@ async function bootstrapConfig({ attemptRestore = false } = {}) {
       return;
     }
   } else if (!config?.webEnabled) {
-    startupHintPending = false;
+    setStartupHintPending(false);
     forgetSignedInHint();
     discardStartupRestore();
   }
@@ -1601,8 +1732,10 @@ function setSignedIn(user, options = {}) {
   account = user;
   if (account) bindIntentPrefetch();
   else unbindIntentPrefetch();
+  if (account) beginRailHydration();
+  else resetRailHydration();
   signedInOptions = options || {};
-  startupHintPending = false;
+  setStartupHintPending(false);
   if (account) rememberSignedInHint();
   else forgetSignedInHint();
   applySurfaceState();
@@ -1610,6 +1743,9 @@ function setSignedIn(user, options = {}) {
   preferences?.setSignedIn(true);
   socialAccount?.setSignedIn(user, options);
   socialBots?.setSignedIn(user);
+  // Signing in always starts on the Feed; drop a previous session's open Chat
+  // view before hydrating so the new account does not fetch the inbox early.
+  if (socialChat?.getActiveView?.() === 'chat') socialChat.setActiveView('feed');
   socialChat?.setSignedIn(user);
   els.refreshButton.hidden = false;
   updateUserIdentityChrome();
@@ -1619,7 +1755,8 @@ function setSignedIn(user, options = {}) {
   setStatus(els.feedStatus, '');
   applyLanguage();
   void activity.refresh();
-  activityTimer = env.window?.setInterval?.(checkNotifications, 30000);
+  notificationTick = 0;
+  activityTimer = env.window?.setInterval?.(checkNotifications, NOTIFICATION_POLL_MS);
   if (pendingHashChat?.open) {
     const convId = pendingHashChat.conversationId || null;
     pendingHashChat = null;
@@ -1636,6 +1773,8 @@ function clearSocialState() {
   cancelIdlePrefetch();
   lazyPrefetched = false;
   idlePrefetchPolicy = null;
+  resetRailHydration();
+  notificationTick = 0;
   signedInOptions = {};
   chatViewRequest = null;
   chatAppliedViewSeq = chatViewSeq;
@@ -1644,7 +1783,7 @@ function clearSocialState() {
 
   uiEpoch += 1;
   account = null;
-  startupHintPending = false;
+  setStartupHintPending(false);
   forgetSignedInHint();
   activeWorkspaceView = 'feed';
   pendingHashChat = null;
@@ -1752,7 +1891,7 @@ async function handleError(error, fallbackKey, statusElement, options = {}) {
     }
     featureConfig = null;
     surfaceState = 'disabled';
-    startupHintPending = false;
+    setStartupHintPending(false);
     forgetSignedInHint();
     applySurfaceState();
     applyLanguage();
@@ -3174,7 +3313,12 @@ function scheduleIdlePrefetch() {
   if (!feedRendered || idlePrefetchHandle != null || lazyPrefetched || !isMember()) return;
   const policy = currentPrefetchPolicy();
   idlePrefetchPolicy = policy;
-  if (!policy.allowIdle) return;
+  if (!policy.allowIdle) {
+    // No idle wave on this connection/device: notes will not hydrate in the
+    // background, so release the friends rail immediately.
+    markNotesSettled();
+    return;
+  }
   const epoch = lazyEpoch;
   const scheduler = activePrefetchScheduler();
   const arm = () => {
@@ -3189,12 +3333,15 @@ function scheduleIdlePrefetch() {
 function prefetchFeature(feature) {
   if (!isMember()) return;
   switch (feature) {
-    case 'notes': void ensureNotes().catch(() => {}); break;
+    case 'notes':
+      void ensureNotes().catch(() => { markNotesSettled(); });
+      break;
     case 'chat': void ensureChat().catch(() => {}); break;
     case 'shorts': void ensureShorts().catch(() => {}); break;
     case 'account': void ensureAccount().catch(() => {}); break;
     case 'authors': void ensureAuthorDialog().catch(() => {}); break;
     case 'reports': void ensureReports().catch(() => {}); break;
+    case 'bots': void ensureBots().catch(() => {}); break;
     default: break;
   }
 }
@@ -3202,6 +3349,7 @@ function prefetchFeature(feature) {
 function prefetchLazyFeatures() {
   if (!isMember()) return;
   const features = idlePrefetchPolicy?.features || PREFETCH_FEATURES;
+  if (!features.includes('notes')) markNotesSettled();
   for (const feature of features) prefetchFeature(feature);
 }
 
@@ -3266,7 +3414,7 @@ export async function whenSocialAppIdle() {
 }
 
 function ensureNotes() {
-  return ensureLazy('notes', async (epoch) => {
+  const pending = ensureLazy('notes', async (epoch) => {
     const { initSocialNotes } = await import('./social-notes.js');
     if (epoch !== lazyEpoch) return null;
     notesPanel = initSocialNotes({
@@ -3280,12 +3428,16 @@ function ensureNotes() {
       socialDisabled: (error) => void handleError(error),
       reportNote: (id, version, onSent) => openReportDialog('NOTE', id, version, onSent),
       confirmAction,
+      onHydrated: () => markNotesSettled(),
+      autoRefreshPaused: () => socialChat?.isRealtimeConnected?.() === true,
     });
     notesPanel.setLanguage(lang);
     if (env.document.hidden) notesPanel.setForeground(false);
     notesPanel.setEnabled(isMember());
     return notesPanel;
   });
+  pending?.catch?.(() => markNotesSettled());
+  return pending;
 }
 
 function refreshNotesPanel() {
@@ -3640,6 +3792,14 @@ export function initSocialApp(overrides = {}) {
   uiEpoch += 1;
   env.window?.clearInterval?.(activityTimer);
   activityTimer = null;
+  if (railReleaseTimer != null) {
+    env.window?.clearTimeout?.(railReleaseTimer);
+    railReleaseTimer = null;
+  }
+  railHydrationPending = false;
+  railNotesSettled = false;
+  railHomeSettled = false;
+  notificationTick = 0;
   media?.clear();
   composer?.revokeSelectedPreview();
   // Drop lazy controllers and in-flight loads from the previous document.
@@ -3679,10 +3839,10 @@ export function initSocialApp(overrides = {}) {
   };
 
   client = createSocialClient(env.fetch);
-  startupHintPending = readSignedInHint();
-  // The pre-paint boot guard (social-boot.js) has handed over: JS state now
-  // owns the welcome/skeleton/workspace visibility for the rest of the session.
-  env.document.documentElement.removeAttribute?.('data-signed-in-hint');
+  // Mirror the pre-paint boot guard into JS state; the attribute stays on
+  // <html> until setSignedIn or a restore failure settles the shell so the
+  // skeleton and workspace share one geometry across the swap.
+  setStartupHintPending(readSignedInHint());
   els = getElements();
   initFeedControllers(overrides);
   const getGoogleWebClientId = () => currentGoogleWebClientId();
@@ -3790,6 +3950,7 @@ export function initSocialApp(overrides = {}) {
     $, el, doc: env.document, client, avatar: media.createAvatarNode,
     chat: homeChat, profile: trigger => openAccountDialog(trigger),
     bots: trigger => openBotsDialog(trigger), expireSession,
+    onSettled: () => markHomeSettled(),
   });
   if (els.feedMediaFilters) {
     const filterButtons = Array.from(els.feedMediaFilters.querySelectorAll('.feed-filter-pill'));
@@ -4020,7 +4181,7 @@ export function initSocialApp(overrides = {}) {
     notesPanel?.setForeground(true);
     socialChat?.setForeground(true);
     scheduleIdlePrefetch();
-    checkNotifications();
+    checkNotifications(true);
   }
 
   env.document.addEventListener('visibilitychange', () => {

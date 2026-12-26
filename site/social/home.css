@@ -28,16 +28,53 @@ body:has(.workspace[data-active-view="feed"]:not([hidden])) {
 
 /* Signed-in reload skeleton: rendered while /session/restore is in flight when
    a returning member has the non-sensitive signed-in hint. It contains no
-   private data and mirrors the feed shell so the welcome column never paints. */
+   private data and mirrors the feed workspace grid (same --site-width, three
+   columns on wide desktops, reserved rail) so the welcome column never paints
+   and the skeleton → workspace swap happens at identical geometry. */
 .workspace-skeleton {
   display: grid;
+  grid-template-areas: "banner" "controls" "composer" "stream";
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   max-inline-size: var(--feed-width);
   margin-inline: auto;
 }
 html[data-signed-in-hint] .workspace-skeleton { display: grid !important; }
+/* The workspace stays in the DOM (member state) during the hint but must not
+   paint next to the geometry-matched skeleton. */
+html[data-signed-in-hint] .workspace { display: none !important; }
 html[data-signed-in-hint] .social-layout {
   padding-block-start: clamp(8px, 1.3vw, 22px);
+}
+/* Pre-restore header chrome: the real nav tabs and session slot reserve their
+   signed-in geometry (inert, unpainted) before restore resolves. */
+html[data-signed-in-hint] .header-nav-tabs[hidden] { display: inline-flex !important; }
+html[data-signed-in-hint] .header-session[hidden] {
+  display: inline-flex !important;
+  visibility: hidden;
+}
+@media (max-width: 860px) {
+  html[data-signed-in-hint] .header-nav-tabs[hidden] { display: grid !important; }
+  html[data-signed-in-hint] .header-session[hidden] { display: inline-flex !important; }
+}
+/* The activity bell renders after the first unread poll; reserve its slot so
+   the header actions never shift while it is absent. */
+.header-actions::before { content: none; }
+html[data-signed-in-hint] .header-actions::before,
+body:has(.header-session:not([hidden])) .header-actions::before {
+  content: "";
+  flex: 0 0 auto;
+  inline-size: 48px;
+  block-size: 48px;
+}
+body:has(.header-session:not([hidden])) .header-actions:has(.activity-disclosure:not([hidden]))::before { content: none; }
+@media (min-width: 861px) and (max-width: 1080px) {
+  html[data-signed-in-hint] .header-actions::before,
+  body:has(.header-session:not([hidden])) .header-actions::before {
+    inline-size: 44px;
+    block-size: 44px;
+  }
+  body:has(.header-session:not([hidden])) .header-actions:has(.activity-disclosure:not([hidden]))::before { content: none; }
 }
 .skeleton-card {
   border: 1px solid var(--hairline);
@@ -45,6 +82,11 @@ html[data-signed-in-hint] .social-layout {
   background: var(--surface);
   padding: clamp(16px, 3vw, 24px);
 }
+.skeleton-nav { display: none; }
+.skeleton-controls { grid-area: controls; }
+.skeleton-composer { grid-area: composer; }
+.skeleton-post { grid-area: stream; }
+.skeleton-rail { display: none; grid-area: notes; gap: 14px; align-content: start; min-width: 0; }
 .skeleton-controls {
   display: grid;
   gap: 10px;
@@ -89,10 +131,15 @@ html[data-signed-in-hint] .social-layout {
 .skeleton-line { inline-size: 100%; }
 .skeleton-line-short { inline-size: 62%; }
 .skeleton-media {
-  aspect-ratio: 4 / 3;
-  max-block-size: clamp(240px, 48dvh, 440px);
+  block-size: clamp(140px, 24dvh, 240px);
   border-radius: var(--control-radius);
 }
+.skeleton-nav-profile { block-size: 44px; border-radius: var(--radius-md); }
+.skeleton-nav-row { block-size: 18px; }
+.skeleton-section-title { inline-size: 52%; block-size: 16px; }
+.skeleton-friend-row { display: flex; align-items: center; gap: 10px; }
+.skeleton-rail .skeleton-card { display: grid; gap: 12px; padding: 16px; }
+.skeleton-avatar-sm { inline-size: 34px; block-size: 34px; flex: 0 0 34px; }
 @media (min-width: 38rem) {
   .skeleton-controls {
     grid-template-columns: auto minmax(0, 1fr);
@@ -102,6 +149,24 @@ html[data-signed-in-hint] .social-layout {
   .skeleton-title { grid-area: 1 / 1; }
   .skeleton-toolbar { grid-area: 1 / 2; }
   .skeleton-pills { grid-area: 2 / 1 / 3 / -1; }
+}
+@media (min-width: 56rem) {
+  .workspace-skeleton {
+    grid-template-areas: "banner banner" "controls notes" "composer notes" "stream notes";
+    grid-template-columns: minmax(0, 43rem) minmax(17rem, 20rem);
+    grid-template-rows: auto auto auto minmax(0, 1fr);
+    gap: 16px clamp(16px, 2vw, 32px);
+    max-inline-size: none;
+    justify-content: center;
+  }
+  .skeleton-rail { display: grid; align-self: start; }
+}
+@media (min-width: 72rem) {
+  .workspace-skeleton {
+    grid-template-areas: "banner banner banner" "nav controls notes" "nav composer notes" "nav stream notes";
+    grid-template-columns: minmax(13.5rem, 1fr) minmax(31rem, 2.35fr) minmax(18rem, 1.17fr);
+  }
+  .skeleton-nav { display: grid; grid-area: nav; gap: 12px; align-content: start; align-self: start; }
 }
 .home-nav button, .home-person {
   display: flex;
