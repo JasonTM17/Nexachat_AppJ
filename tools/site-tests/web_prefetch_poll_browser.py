@@ -18,6 +18,7 @@ endpoint through Playwright routing. It asserts:
 """
 import argparse
 import json
+import re
 from datetime import datetime, timezone
 from mimetypes import guess_type
 from pathlib import Path
@@ -163,8 +164,9 @@ def exercise(browser, idle_seconds):
     # 1) Login + idle prefetch wave (6 s): Chat stays out, lightweight features warm.
     page.wait_for_timeout(6000)
     idle_paths = requests[start:]
+    idle_norm = [re.sub(r"^/social/v/[0-9a-f]+", "", p) for p in idle_paths]
     idle_api = [p for p in idle_paths if p.startswith(API + "/")]
-    chat_modules = [p for p in idle_paths if p in (
+    chat_modules = [p for p in idle_norm if p in (
         "/social/social-chat.js", "/social/social-call.js", "/social/group-call.js", "/social/social-ask.js",
         "/social/chat/ui/thread.js", "/social/chat/ui/inbox.js", "/social/chat/sync/connection.js",
         "/social/social-stomp.js",
@@ -172,16 +174,16 @@ def exercise(browser, idle_seconds):
     chat_api = [p for p in idle_api if p in (API + "/chat/conversations", API + "/chat/contacts")]
     assert not chat_modules, f"idle wave must not request Chat modules: {chat_modules}"
     assert not chat_api, f"idle wave must not fetch chat inbox/contacts: {chat_api}"
-    warmed = [p for p in idle_paths if p in (
+    warmed = [p for p in idle_norm if p in (
         "/social/social-notes.js", "/social/social-short-videos.js", "/social/social-account.js",
         "/social/feed/author-dialog.js", "/social/feed/report-dialog.js", "/social/social-bots.js",
     )]
     assert len(warmed) == 6, f"lightweight idle features must still warm, got {warmed}"
-    idle_js = [p for p in idle_paths if p.startswith("/social/") and p.endswith(".js")]
-    idle_css = [p for p in idle_paths if p.endswith(".css")]
+    idle_js = [p for p in idle_norm if p.startswith("/social/") and p.endswith(".js")]
+    idle_css = [p for p in idle_norm if p.endswith(".css")]
 
     # 2) Hover intent loads the Chat module without fetching; click hydrates it.
-    with page.expect_request(lambda req: req.url.endswith("/social/social-chat.js"), timeout=6000):
+    with page.expect_request(lambda req: urlsplit(req.url).path.endswith("/social-chat.js"), timeout=6000):
         page.hover("#nav-tab-chat")
     page.wait_for_timeout(700)
     pre_open_api = [r["path"] for r in fixture.api if r["path"] in ("/chat/conversations", "/chat/contacts")]
