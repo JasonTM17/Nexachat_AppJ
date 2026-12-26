@@ -68,6 +68,12 @@
       <span>NexaChat</span>
     </a>
     <nav class="home-header__nav" aria-label="Điều hướng và ngôn ngữ / Navigation and language">
+      <div class="home-header__links">
+        <a class="home-nav-link home-localized" href="#features-vi" lang="vi">Tính năng</a>
+        <a class="home-nav-link home-localized" href="#features-en" lang="en">Features</a>
+        <a class="home-nav-link home-localized" href="/download.html#lang-vi" lang="vi">Tải ứng dụng</a>
+        <a class="home-nav-link home-localized" href="/download.html#lang-en" lang="en">Download</a>
+      </div>
       <a class="home-social-link home-localized" href="/social/#lang-vi" lang="vi">Social</a>
       <a class="home-social-link home-localized" href="/social/#lang-en" lang="en">Social</a>
       <button class="home-theme" id="home-theme" type="button" aria-pressed="false" aria-label="Chuyển sang giao diện tối" title="Chuyển sang giao diện tối" hidden>
@@ -85,33 +91,43 @@
     <div class="home-lang-pane" id="lang-en" lang="en" tabindex="-1">
       <section class="hero" aria-labelledby="hero-title-en">
         <div class="hero__copy">
+          <p class="eyebrow hero__eyebrow">NexaChat · Android + Web</p>
           <h1 id="hero-title-en" class="hero__title">Chat privately. <span>Connect on Social.</span></h1>
           <p class="hero__lead">Message and call on Android. Browse the feed, 24-hour notes and short videos on the web.</p>
           <div class="hero__actions">
             <a class="product-route" href="/download.html#lang-en">
-              <strong>Download NexaChat</strong>
-              <span>Android, desktop and iOS web app</span>
+              <span class="product-route__icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19h14"/></svg></span>
+              <span class="product-route__text"><strong>Download NexaChat</strong><span>Android, desktop and iOS web app</span></span>
+              <svg class="product-route__arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14m-5-5 5 5-5 5"/></svg>
             </a>
             <a class="product-route" href="/social/#lang-en">
-              <strong>Open on the web</strong>
-              <span>Feed and messages</span>
+              <span class="product-route__icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M7 6.5h.01M10.5 6.5h.01"/></svg></span>
+              <span class="product-route__text"><strong>Open on the web</strong><span>Feed and messages</span></span>
+              <svg class="product-route__arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14m-5-5 5 5-5 5"/></svg>
             </a>
           </div>
+          <ul class="hero__specs">
+            <li>Android 8.0+</li>
+            <li>macOS · Windows · Linux</li>
+            <li>iOS Web App</li>
+          </ul>
         </div>
         <div class="hero__visual">
-          <picture class="hero__social-preview">
-            <source media="(prefers-color-scheme: dark)" data-srcset="/assets/social-preview-en-dark-640.webp 640w, /assets/social-preview-en-dark-960.webp 960w, /assets/social-preview-en-dark.webp 1600w" sizes="(max-width: 720px) 90vw, (max-width: 1080px) 55vw, 768px">
-            <img data-src="/assets/social-preview-en-light.webp" data-srcset="/assets/social-preview-en-light-640.webp 640w, /assets/social-preview-en-light-960.webp 960w, /assets/social-preview-en-light.webp 1600w" sizes="(max-width: 720px) 90vw, (max-width: 1080px) 55vw, 768px" width="1600" height="1080" alt="The NexaChat Social feed with the post composer, feed posts, 24-hour notes and Short videos" fetchpriority="high" decoding="sync">
-          </picture>
-          <div class="phone hero__phone" aria-hidden="true">
-            <div class="chat-preview">
-              <div class="chat-preview__header"><b>MA</b><span>Minh Anh<small>Active now</small></span></div>
-              <time>14:00</time>
-              <span>Coffee this weekend?</span>
-              <span class="sent">Sounds good!</span>
-              <span>Saturday at 9?</span>
-              <span class="sent">See you there ☕</span>
-              <div class="chat-preview__field">Message</div>
+          <div class="hero__stage">
+            <picture class="hero__social-preview">
+              <source media="(prefers-color-scheme: dark)" data-srcset="/assets/social-preview-en-dark-640.webp 640w, /assets/social-preview-en-dark-960.webp 960w, /assets/social-preview-en-dark.webp 1600w" sizes="(max-width: 720px) 90vw, (max-width: 1080px) 55vw, 768px">
+              <img data-src="/assets/social-preview-en-light.webp" data-srcset="/assets/social-preview-en-light-640.webp 640w, /assets/social-preview-en-light-960.webp 960w, /assets/social-preview-en-light.webp 1600w" sizes="(max-width: 720px) 90vw, (max-width: 1080px) 55vw, 768px" width="1600" height="1080" alt="The NexaChat Social feed with the post composer, feed posts, 24-hour notes and Short videos" fetchpriority="high" decoding="sync">
+            </picture>
+            <div class="phone hero__phone" aria-hidden="true">
+              <div class="chat-preview">
+                <div class="chat-preview__header"><b>MA</b><span>Minh Anh<small>Active now</small></span></div>
+                <time>14:00</time>
+                <span>Coffee this weekend?</span>
+                <span class="sent">Sounds good!</span>
+                <span>Saturday at 9?</span>
+                <span class="sent">See you there ☕</span>
+                <div class="chat-preview__field">Message</div>
+              </div>
             </div>
           </div>
         </div>
@@ -119,7 +135,10 @@
 
       <section class="section social-overview" aria-labelledby="social-overview-en">
         <div class="social-overview__inner">
-          <h2 id="social-overview-en">NexaChat Social</h2>
+          <div class="social-overview__head">
+            <p class="eyebrow">Social</p>
+            <h2 id="social-overview-en">NexaChat Social</h2>
+          </div>
           <dl class="social-overview__features">
             <div><dt>Feed</dt><dd>Share updates, photos and videos with the NexaChat community.</dd></div>
             <div><dt>24-hour notes</dt><dd>Share a quick update and choose who can see it. Friends can reply in private chat.</dd></div>
@@ -129,20 +148,68 @@
         </div>
       </section>
 
-      <section id="features-en" class="section" aria-labelledby="features-title-en">
-        <h2 id="features-title-en" class="section__title">Everything a daily chat app needs</h2>
+      <section id="features-en" class="section section--features" aria-labelledby="features-title-en">
+        <div class="section__head">
+          <p class="eyebrow">Features</p>
+          <h2 id="features-title-en" class="section__title">Everything a daily chat app needs</h2>
+        </div>
         <ul class="feature-grid">
-          <li class="feature-card"><h3>Direct and group chats</h3><p>Real-time messages with delivery and read receipts, replies, reactions, pinned messages, polls and group roles.</p></li>
-          <li class="feature-card"><h3>Works offline</h3><p>Messages you send without a connection wait in a durable outbox and go out as soon as you are back online.</p></li>
-          <li class="feature-card"><h3>Voice and video calls</h3><p>One-to-one calls with a ringing screen, call history and push invitations. Video calls are a preview.</p></li>
-          <li class="feature-card"><h3>Chat streaks</h3><p>Keep a daily chat streak with a friend and check in each day.</p></li>
-          <li class="feature-card"><h3>Ask AI and check the sources</h3><p>Find answers with links to messages on Android, web and desktop. On Android, choose English or Vietnamese for summaries. External AI requires your consent.</p></li>
-          <li class="feature-card"><h3>Private by design</h3><p>Rotating sign-in tokens, email-code recovery and self-service account deletion. End-to-end encryption (E2EE) is an optional preview for direct chats; it is not enabled by default, is not guaranteed, and does not cover media or polls.</p></li>
+          <li class="feature-card">
+            <div class="feature-card__top">
+              <span class="feature-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M5 5h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-7l-4 3v-3H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M8 9.5h8M8 12.5h5"/></svg></span>
+              <span class="feature-card__index" aria-hidden="true">01</span>
+            </div>
+            <h3>Direct and group chats</h3>
+            <p>Real-time messages with delivery and read receipts, replies, reactions, pinned messages, polls and group roles.</p>
+          </li>
+          <li class="feature-card">
+            <div class="feature-card__top">
+              <span class="feature-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M7 18a4.5 4.5 0 0 1-.8-8.93A6 6 0 0 1 17.6 8.6 4 4 0 0 1 17 16.5"/><path d="M3.5 3.5l17 17"/></svg></span>
+              <span class="feature-card__index" aria-hidden="true">02</span>
+            </div>
+            <h3>Works offline</h3>
+            <p>Messages you send without a connection wait in a durable outbox and go out as soon as you are back online.</p>
+          </li>
+          <li class="feature-card">
+            <div class="feature-card__top">
+              <span class="feature-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M5 4h3l1.5 4-2 1.5a11 11 0 0 0 5 5l1.5-2 4 1.5v3a2 2 0 0 1-2.2 2A16 16 0 0 1 3 6.2 2 2 0 0 1 5 4Z"/></svg></span>
+              <span class="feature-card__index" aria-hidden="true">03</span>
+            </div>
+            <h3>Voice and video calls</h3>
+            <p>One-to-one calls with a ringing screen, call history and push invitations. Video calls are a preview.</p>
+          </li>
+          <li class="feature-card">
+            <div class="feature-card__top">
+              <span class="feature-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2 1-3.5 2.5-4.5 0 2 1 3 2 3.5C11.5 9 11 6 12 3Z"/></svg></span>
+              <span class="feature-card__index" aria-hidden="true">04</span>
+            </div>
+            <h3>Chat streaks</h3>
+            <p>Keep a daily chat streak with a friend and check in each day.</p>
+          </li>
+          <li class="feature-card">
+            <div class="feature-card__top">
+              <span class="feature-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M11 4.5 12.6 9l4.4 1.6-4.4 1.6L11 16.5l-1.6-4.3L5 10.6 9.4 9 11 4.5Z"/><path d="M18 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z"/></svg></span>
+              <span class="feature-card__index" aria-hidden="true">05</span>
+            </div>
+            <h3>Ask AI and check the sources</h3>
+            <p>Find answers with links to messages on Android, web and desktop. On Android, choose English or Vietnamese for summaries. External AI requires your consent.</p>
+          </li>
+          <li class="feature-card">
+            <div class="feature-card__top">
+              <span class="feature-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 3.5 19 6v5.5c0 4.2-2.8 7.2-7 9-4.2-1.8-7-4.8-7-9V6l7-2.5Z"/><path d="m9 12 2.2 2.2L15.2 10"/></svg></span>
+              <span class="feature-card__index" aria-hidden="true">06</span>
+            </div>
+            <h3>Private by design</h3>
+            <p>Rotating sign-in tokens, email-code recovery and self-service account deletion. End-to-end encryption (E2EE) is an optional preview for direct chats; it is not enabled by default, is not guaranteed, and does not cover media or polls.</p>
+          </li>
         </ul>
       </section>
 
       <section class="section section--tint" aria-labelledby="shots-title-en">
-        <h2 id="shots-title-en" class="section__title">A calm interface in light and dark</h2>
+        <div class="section__head">
+          <p class="eyebrow">Interface</p>
+          <h2 id="shots-title-en" class="section__title">A calm interface in light and dark</h2>
+        </div>
         <ul class="shots" tabindex="0" aria-labelledby="shots-title-en">
           <li><div class="phone phone--sm"><img src="/assets/inbox-dark.webp" width="540" height="1200" alt="The inbox in dark mode with an active-now strip, filter chips and a compose button" loading="lazy" decoding="async"></div><p>Inbox</p></li>
           <li><div class="phone phone--sm"><img src="/assets/summary-dark.webp" width="540" height="1200" alt="A conversation summary sheet with an overview and key points" loading="lazy" decoding="async"></div><p>Summary</p></li>
@@ -169,33 +236,43 @@
     <div class="home-lang-pane" id="lang-vi" lang="vi" tabindex="-1">
       <section class="hero" aria-labelledby="hero-title-vi">
         <div class="hero__copy">
+          <p class="eyebrow hero__eyebrow">NexaChat · Android + Web</p>
           <h1 id="hero-title-vi" class="hero__title">Nhắn tin riêng tư. <span>Kết nối trên Social.</span></h1>
           <p class="hero__lead">Nhắn tin và gọi trên Android. Xem bảng tin, ghi chú 24 giờ và video ngắn trên web.</p>
           <div class="hero__actions">
             <a class="product-route" href="/download.html#lang-vi">
-              <strong>Tải NexaChat</strong>
-              <span>Android, máy tính và web iOS</span>
+              <span class="product-route__icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19h14"/></svg></span>
+              <span class="product-route__text"><strong>Tải NexaChat</strong><span>Android, máy tính và web iOS</span></span>
+              <svg class="product-route__arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14m-5-5 5 5-5 5"/></svg>
             </a>
             <a class="product-route" href="/social/#lang-vi">
-              <strong>Mở trên web</strong>
-              <span>Bảng tin và trò chuyện</span>
+              <span class="product-route__icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M7 6.5h.01M10.5 6.5h.01"/></svg></span>
+              <span class="product-route__text"><strong>Mở trên web</strong><span>Bảng tin và trò chuyện</span></span>
+              <svg class="product-route__arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14m-5-5 5 5-5 5"/></svg>
             </a>
           </div>
+          <ul class="hero__specs">
+            <li>Android 8.0+</li>
+            <li>macOS · Windows · Linux</li>
+            <li>iOS Web App</li>
+          </ul>
         </div>
         <div class="hero__visual">
-          <picture class="hero__social-preview">
-            <source media="(prefers-color-scheme: dark)" srcset="/assets/social-preview-vi-dark-640.webp 640w, /assets/social-preview-vi-dark-960.webp 960w, /assets/social-preview-vi-dark.webp 1600w" sizes="(max-width: 720px) 90vw, (max-width: 1080px) 55vw, 768px">
-            <img src="/assets/social-preview-vi-light.webp" srcset="/assets/social-preview-vi-light-640.webp 640w, /assets/social-preview-vi-light-960.webp 960w, /assets/social-preview-vi-light.webp 1600w" sizes="(max-width: 720px) 90vw, (max-width: 1080px) 55vw, 768px" width="1600" height="1080" alt="Bảng tin NexaChat Social với trình soạn bài, bài viết, ghi chú 24 giờ và Video ngắn" fetchpriority="high" decoding="sync">
-          </picture>
-          <div class="phone hero__phone" aria-hidden="true">
-            <div class="chat-preview">
-              <div class="chat-preview__header"><b>MA</b><span>Minh Anh<small>Đang hoạt động</small></span></div>
-              <time>14:00</time>
-              <span>Cuối tuần đi cà phê nhé?</span>
-              <span class="sent">Đi chứ!</span>
-              <span>9 giờ sáng thứ Bảy nha?</span>
-              <span class="sent">Hẹn gặp nhé ☕</span>
-              <div class="chat-preview__field">Nhắn tin</div>
+          <div class="hero__stage">
+            <picture class="hero__social-preview">
+              <source media="(prefers-color-scheme: dark)" srcset="/assets/social-preview-vi-dark-640.webp 640w, /assets/social-preview-vi-dark-960.webp 960w, /assets/social-preview-vi-dark.webp 1600w" sizes="(max-width: 720px) 90vw, (max-width: 1080px) 55vw, 768px">
+              <img src="/assets/social-preview-vi-light.webp" srcset="/assets/social-preview-vi-light-640.webp 640w, /assets/social-preview-vi-light-960.webp 960w, /assets/social-preview-vi-light.webp 1600w" sizes="(max-width: 720px) 90vw, (max-width: 1080px) 55vw, 768px" width="1600" height="1080" alt="Bảng tin NexaChat Social với trình soạn bài, bài viết, ghi chú 24 giờ và Video ngắn" fetchpriority="high" decoding="sync">
+            </picture>
+            <div class="phone hero__phone" aria-hidden="true">
+              <div class="chat-preview">
+                <div class="chat-preview__header"><b>MA</b><span>Minh Anh<small>Đang hoạt động</small></span></div>
+                <time>14:00</time>
+                <span>Cuối tuần đi cà phê nhé?</span>
+                <span class="sent">Đi chứ!</span>
+                <span>9 giờ sáng thứ Bảy nha?</span>
+                <span class="sent">Hẹn gặp nhé ☕</span>
+                <div class="chat-preview__field">Nhắn tin</div>
+              </div>
             </div>
           </div>
         </div>
@@ -203,7 +280,10 @@
 
       <section class="section social-overview" aria-labelledby="social-overview-vi">
         <div class="social-overview__inner">
-          <h2 id="social-overview-vi">NexaChat Social</h2>
+          <div class="social-overview__head">
+            <p class="eyebrow">Social</p>
+            <h2 id="social-overview-vi">NexaChat Social</h2>
+          </div>
           <dl class="social-overview__features">
             <div><dt>Bảng tin</dt><dd>Chia sẻ bài viết, ảnh và video với cộng đồng NexaChat.</dd></div>
             <div><dt>Ghi chú 24 giờ</dt><dd>Đăng cập nhật ngắn và chọn ai có thể xem. Bạn bè có thể trả lời qua chat riêng.</dd></div>
@@ -213,20 +293,68 @@
         </div>
       </section>
 
-      <section id="features-vi" class="section" aria-labelledby="features-title-vi">
-        <h2 id="features-title-vi" class="section__title">Mọi thứ một ứng dụng nhắn tin hằng ngày cần</h2>
+      <section id="features-vi" class="section section--features" aria-labelledby="features-title-vi">
+        <div class="section__head">
+          <p class="eyebrow">Tính năng</p>
+          <h2 id="features-title-vi" class="section__title">Mọi thứ một ứng dụng nhắn tin hằng ngày cần</h2>
+        </div>
         <ul class="feature-grid">
-          <li class="feature-card"><h3>Trò chuyện 1-1 và nhóm</h3><p>Tin nhắn thời gian thực, trạng thái đã nhận và đã xem, trả lời, biểu cảm, ghim tin nhắn, bình chọn và vai trò trong nhóm.</p></li>
-          <li class="feature-card"><h3>Dùng được khi mất mạng</h3><p>Tin nhắn gửi lúc không có kết nối được lưu trong hàng chờ bền vững và tự gửi đi khi bạn trực tuyến trở lại.</p></li>
-          <li class="feature-card"><h3>Gọi thoại và gọi video</h3><p>Cuộc gọi 1-1 có màn hình đổ chuông, lịch sử cuộc gọi và thông báo mời gọi. Gọi video đang ở bản thử nghiệm.</p></li>
-          <li class="feature-card"><h3>Chuỗi ngày trò chuyện</h3><p>Giữ chuỗi ngày trò chuyện với bạn bè và điểm danh mỗi ngày.</p></li>
-          <li class="feature-card"><h3>Hỏi AI và xem tin nhắn gốc</h3><p>Tìm câu trả lời kèm nguồn trên Android, web và máy tính. Trên Android, bạn có thể chọn tóm tắt bằng tiếng Việt hoặc tiếng Anh. NexaChat chỉ dùng AI bên ngoài khi bạn đồng ý.</p></li>
-          <li class="feature-card"><h3>Riêng tư từ thiết kế</h3><p>Mã đăng nhập xoay vòng, khôi phục bằng mã gửi qua email và tự xóa tài khoản. Mã hóa đầu cuối (E2EE) là bản xem trước tùy chọn cho trò chuyện 1-1; tính năng này chưa bật theo mặc định, không được đảm bảo và chưa mã hóa media hay bình chọn.</p></li>
+          <li class="feature-card">
+            <div class="feature-card__top">
+              <span class="feature-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M5 5h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-7l-4 3v-3H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M8 9.5h8M8 12.5h5"/></svg></span>
+              <span class="feature-card__index" aria-hidden="true">01</span>
+            </div>
+            <h3>Trò chuyện 1-1 và nhóm</h3>
+            <p>Tin nhắn thời gian thực, trạng thái đã nhận và đã xem, trả lời, biểu cảm, ghim tin nhắn, bình chọn và vai trò trong nhóm.</p>
+          </li>
+          <li class="feature-card">
+            <div class="feature-card__top">
+              <span class="feature-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M7 18a4.5 4.5 0 0 1-.8-8.93A6 6 0 0 1 17.6 8.6 4 4 0 0 1 17 16.5"/><path d="M3.5 3.5l17 17"/></svg></span>
+              <span class="feature-card__index" aria-hidden="true">02</span>
+            </div>
+            <h3>Dùng được khi mất mạng</h3>
+            <p>Tin nhắn gửi lúc không có kết nối được lưu trong hàng chờ bền vững và tự gửi đi khi bạn trực tuyến trở lại.</p>
+          </li>
+          <li class="feature-card">
+            <div class="feature-card__top">
+              <span class="feature-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M5 4h3l1.5 4-2 1.5a11 11 0 0 0 5 5l1.5-2 4 1.5v3a2 2 0 0 1-2.2 2A16 16 0 0 1 3 6.2 2 2 0 0 1 5 4Z"/></svg></span>
+              <span class="feature-card__index" aria-hidden="true">03</span>
+            </div>
+            <h3>Gọi thoại và gọi video</h3>
+            <p>Cuộc gọi 1-1 có màn hình đổ chuông, lịch sử cuộc gọi và thông báo mời gọi. Gọi video đang ở bản thử nghiệm.</p>
+          </li>
+          <li class="feature-card">
+            <div class="feature-card__top">
+              <span class="feature-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2 1-3.5 2.5-4.5 0 2 1 3 2 3.5C11.5 9 11 6 12 3Z"/></svg></span>
+              <span class="feature-card__index" aria-hidden="true">04</span>
+            </div>
+            <h3>Chuỗi ngày trò chuyện</h3>
+            <p>Giữ chuỗi ngày trò chuyện với bạn bè và điểm danh mỗi ngày.</p>
+          </li>
+          <li class="feature-card">
+            <div class="feature-card__top">
+              <span class="feature-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M11 4.5 12.6 9l4.4 1.6-4.4 1.6L11 16.5l-1.6-4.3L5 10.6 9.4 9 11 4.5Z"/><path d="M18 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z"/></svg></span>
+              <span class="feature-card__index" aria-hidden="true">05</span>
+            </div>
+            <h3>Hỏi AI và xem tin nhắn gốc</h3>
+            <p>Tìm câu trả lời kèm nguồn trên Android, web và máy tính. Trên Android, bạn có thể chọn tóm tắt bằng tiếng Việt hoặc tiếng Anh. NexaChat chỉ dùng AI bên ngoài khi bạn đồng ý.</p>
+          </li>
+          <li class="feature-card">
+            <div class="feature-card__top">
+              <span class="feature-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 3.5 19 6v5.5c0 4.2-2.8 7.2-7 9-4.2-1.8-7-4.8-7-9V6l7-2.5Z"/><path d="m9 12 2.2 2.2L15.2 10"/></svg></span>
+              <span class="feature-card__index" aria-hidden="true">06</span>
+            </div>
+            <h3>Riêng tư từ thiết kế</h3>
+            <p>Mã đăng nhập xoay vòng, khôi phục bằng mã gửi qua email và tự xóa tài khoản. Mã hóa đầu cuối (E2EE) là bản xem trước tùy chọn cho trò chuyện 1-1; tính năng này chưa bật theo mặc định, không được đảm bảo và chưa mã hóa media hay bình chọn.</p>
+          </li>
         </ul>
       </section>
 
       <section class="section section--tint" aria-labelledby="shots-title-vi">
-        <h2 id="shots-title-vi" class="section__title">Giao diện dịu mắt, sáng và tối</h2>
+        <div class="section__head">
+          <p class="eyebrow">Giao diện</p>
+          <h2 id="shots-title-vi" class="section__title">Giao diện dịu mắt, sáng và tối</h2>
+        </div>
         <ul class="shots" tabindex="0" aria-labelledby="shots-title-vi">
           <li><div class="phone phone--sm"><img src="/assets/inbox-dark.webp" width="540" height="1200" alt="Hộp thư ở chế độ tối với dải đang hoạt động, các nhãn lọc và nút soạn tin" loading="lazy" decoding="async"></div><p>Hộp thư</p></li>
           <li><div class="phone phone--sm"><img src="/assets/summary-dark.webp" width="540" height="1200" alt="Bảng tóm tắt cuộc trò chuyện với phần tổng quan và các ý chính" loading="lazy" decoding="async"></div><p>Tóm tắt</p></li>
@@ -252,20 +380,29 @@
   </main>
 
   <footer class="site-footer site-footer--wide">
-    <nav aria-label="Điều hướng pháp lý / Legal navigation">
-      <a href="/download.html#lang-vi" lang="vi">Tải ứng dụng</a>
-      <a href="/download.html#lang-en" lang="en">Download</a>
-      <a href="/social/#lang-vi" lang="vi">Social</a>
-      <a href="/social/#lang-en" lang="en">Social</a>
-      <a href="/privacy.html#lang-vi" lang="vi">Quyền riêng tư</a>
-      <a href="/privacy.html#lang-en" lang="en">Privacy</a>
-      <a href="/terms.html#lang-vi" lang="vi">Điều khoản</a>
-      <a href="/terms.html#lang-en" lang="en">Terms</a>
-      <a href="/delete-account.html#lang-vi" lang="vi">Xóa tài khoản</a>
-      <a href="/delete-account.html#lang-en" lang="en">Delete account</a>
-      <a href="https://github.com/JasonTM17/Nexachat_AppJ/issues" lang="vi">Hỗ trợ</a>
-      <a href="https://github.com/JasonTM17/Nexachat_AppJ/issues" lang="en">Support</a>
-    </nav>
+    <div class="site-footer__inner">
+      <div class="site-footer__brand">
+        <a class="home-brand" href="/" aria-label="NexaChat">
+          <svg class="brand-mark" viewBox="0 0 108 108" aria-hidden="true" focusable="false"><path d="M24 20H36L64 60V20H80V84H66L40 47V72L24 84Z"/></svg>
+          <span>NexaChat</span>
+        </a>
+        <p class="site-footer__note">Android · Web · Desktop</p>
+      </div>
+      <nav aria-label="Điều hướng pháp lý / Legal navigation">
+        <a href="/download.html#lang-vi" lang="vi">Tải ứng dụng</a>
+        <a href="/download.html#lang-en" lang="en">Download</a>
+        <a href="/social/#lang-vi" lang="vi">Social</a>
+        <a href="/social/#lang-en" lang="en">Social</a>
+        <a href="/privacy.html#lang-vi" lang="vi">Quyền riêng tư</a>
+        <a href="/privacy.html#lang-en" lang="en">Privacy</a>
+        <a href="/terms.html#lang-vi" lang="vi">Điều khoản</a>
+        <a href="/terms.html#lang-en" lang="en">Terms</a>
+        <a href="/delete-account.html#lang-vi" lang="vi">Xóa tài khoản</a>
+        <a href="/delete-account.html#lang-en" lang="en">Delete account</a>
+        <a href="https://github.com/JasonTM17/Nexachat_AppJ/issues" lang="vi">Hỗ trợ</a>
+        <a href="https://github.com/JasonTM17/Nexachat_AppJ/issues" lang="en">Support</a>
+      </nav>
+    </div>
   </footer>
 </body>
 </html>

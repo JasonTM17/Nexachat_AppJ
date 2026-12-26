@@ -34,9 +34,10 @@ def check(browser, url, width):
     assert page.evaluate("localStorage.getItem('social.theme.v2')") == "dark"
     expect(page.locator("#hero-title-vi")).to_be_visible()
     expect(page.locator("#hero-title-en")).to_be_hidden()
+    # The responsive srcset serves a width-suffixed file (e.g. -960.webp) at desktop widths.
     page.wait_for_function("""() => {
       const img = document.querySelector("#lang-vi .hero__social-preview img");
-      return img.currentSrc.includes('vi-dark.webp') && img.complete && img.naturalWidth > 0;
+      return /\\/social-preview-vi-dark(?:-\\d+)?\\.webp$/.test(img.currentSrc) && img.complete && img.naturalWidth > 0;
     }""")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.evaluate("document.fonts.ready")
@@ -45,7 +46,7 @@ def check(browser, url, width):
     # The accessible name is the next action; aria-pressed carries the dark state.
     toggle = page.get_by_role("button", name="Chuyển sang giao diện sáng")
     expect(toggle).to_have_attribute("aria-pressed", "true")
-    expect(page.locator("body")).to_have_css("background-color", "rgb(21, 19, 22)")
+    expect(page.locator("body")).to_have_css("background-color", "rgb(14, 15, 18)")
     toggle.press("Space")
     expect(root).to_have_attribute("data-theme", "light")
     # Re-query: the role name above describes the previous action.
@@ -56,7 +57,7 @@ def check(browser, url, width):
     expect(page.locator("body")).to_have_css("background-color", "rgb(255, 255, 255)")
     page.wait_for_function("""() => {
       const img = document.querySelector("#lang-vi .hero__social-preview img");
-      return img.currentSrc.includes('vi-light') && img.complete && img.naturalWidth > 0;
+      return /\\/social-preview-vi-light(?:-\\d+)?\\.webp$/.test(img.currentSrc) && img.complete && img.naturalWidth > 0;
     }""")
     if folder:
         page.screenshot(path=Path(folder) / f"home-dark-{width}.png")

@@ -113,7 +113,7 @@ test('download hero labels and the release meta block stay stable before and aft
     );
   }
   const css = readFileSync(new URL('../../site/style.css', import.meta.url), 'utf8');
-  assert.match(css, /\.language-section > \.page-actions\s*\{\s*justify-content:\s*flex-start;\s*\}/);
+  assert.match(css, /\.language-section > \.page-actions\s*\{\s*justify-content:\s*center;\s*\}/);
   assert.match(css, /\.prose \.release-meta\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;/);
   assert.match(css, /\.release-meta__version\s*\{[^}]*min-height:\s*1\.55em;/);
 });

@@ -309,6 +309,12 @@
     for (const link of document.querySelectorAll?.('[data-desktop-link]') || []) {
       const matched = desktopUrls[link.dataset?.desktopLink];
       if (matched) {
+        const key = link.dataset?.desktopLink;
+        // Visual emphasis only: keep the detected platform's installer ahead of the other variants.
+        const preferred = (detected === 'windows' && key === 'win')
+          || (detected === 'linux' && key === 'linux')
+          || (detected === 'macos' && typeof key === 'string' && key.startsWith('mac'));
+        link.classList?.toggle?.('is-preferred', Boolean(preferred));
         link.href = matched;
         link.hidden = false;
       }
