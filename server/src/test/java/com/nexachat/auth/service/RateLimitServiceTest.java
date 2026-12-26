@@ -1,6 +1,7 @@
 package com.nexachat.auth.service;
 
 import com.nexachat.testutil.MutableTimeMeter;
+import io.github.bucket4j.TimeMeter;
 import org.junit.jupiter.api.Test;
 import java.time.Duration;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -119,5 +120,74 @@ public class RateLimitServiceTest {
         assertThat(service.tryConsume(key, 60, window).allowed()).isTrue();
         assertThat(service.tryConsume(key, 60, window).allowed()).isTrue();
         assertThat(service.tryConsume(key, 60, window).allowed()).isFalse();
+    }
+
+    @Test
+    public void evictExpiredRemovesExpiredAccessOrderPrefixAndStopsAtFirstLiveEntry() {
+        long[] clock = {1_000_000_000L};
+        RateLimitService service = new RateLimitService(10_000, Duration.ofSeconds(60),
+                TimeMeter.SYSTEM_MILLISECONDS, () -> clock[0]);
+        Duration window = Duration.ofMinutes(1);
+        service.tryConsume("old-1", 1, window);
+        service.tryConsume("old-2", 1, window);
+        clock[0] += Duration.ofSeconds(61).toNanos();
+        // Fewer than the 64 operations that trigger the periodic sweep, so the
+        // expired prefix is still present for the explicit eviction call.
+        for (int i = 0; i < 10; i++) {
+            service.tryConsume("live-" + i, 1, window);
+        }
+
+        int inspected = service.evictExpired(clock[0]);
+
+        assertThat(inspected)
+                .as("two expired prefix entries plus the first live entry where the scan stops")
+                .isEqualTo(3);
+        assertThat(service.bucketCount()).isEqualTo(10);
+        // Identical result to a full scan: expired keys get a fresh bucket while
+        // live keys keep their existing (already consumed) bucket.
+        assertThat(service.tryConsume("live-0", 1, window).allowed()).isFalse();
+        assertThat(service.tryConsume("old-1", 1, window).allowed()).isTrue();
+        assertThat(service.bucketCount()).isEqualTo(11);
+    }
+
+    @Test
+    public void evictExpiredInspectsOnlyOneEntryWhenManyLiveBucketsExist() {
+        long[] clock = {1_000_000_000L};
+        RateLimitService service = new RateLimitService(10_000, Duration.ofMinutes(15),
+                TimeMeter.SYSTEM_MILLISECONDS, () -> clock[0]);
+        Duration window = Duration.ofMinutes(1);
+        for (int i = 0; i < 5_000; i++) {
+            service.tryConsume("live-" + i, 5, window);
+        }
+
+        int inspected = service.evictExpired(clock[0]);
+
+        assertThat(inspected)
+                .as("a full scan would inspect all 5000 live buckets")
+                .isEqualTo(1);
+        assertThat(service.bucketCount()).isEqualTo(5_000);
+    }
+
+    @Test
+    public void periodicSweepOnEvery64thConsumeEvictsExpiredBucketsAndKeepsLiveOnes() {
+        long[] clock = {1_000_000_000L};
+        RateLimitService service = new RateLimitService(10_000, Duration.ofSeconds(60),
+                TimeMeter.SYSTEM_MILLISECONDS, () -> clock[0]);
+        Duration window = Duration.ofMinutes(1);
+        service.tryConsume("stale", 1, window);
+        clock[0] += Duration.ofSeconds(61).toNanos();
+        // Operations 2..64: the 63rd live call triggers the periodic sweep.
+        for (int i = 0; i < 63; i++) {
+            service.tryConsume("live-" + i, 1, window);
+        }
+
+        assertThat(service.bucketCount()).isEqualTo(63);
+        assertThat(service.tryConsume("live-0", 1, window).allowed())
+                .as("live buckets survive the sweep with their charge intact")
+                .isFalse();
+        assertThat(service.tryConsume("stale", 1, window).allowed())
+                .as("the expired bucket was removed, so the key starts from a full budget")
+                .isTrue();
+        assertThat(service.bucketCount()).isEqualTo(64);
     }
 }

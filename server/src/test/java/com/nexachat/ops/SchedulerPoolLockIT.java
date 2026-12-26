@@ -44,7 +44,13 @@ import static org.assertj.core.api.Assertions.assertThat;
         "spring.datasource.hikari.connection-timeout=6000",
         "nexachat.storage.root=${java.io.tmpdir}/nexachat-scheduler-pool-lock-it",
         "nexachat.admin.audit.export-enabled=true",
-        "nexachat.admin.audit.export-poll-interval-ms=3600000"
+        "nexachat.admin.audit.export-poll-interval-ms=3600000",
+        // The RAG backfill scheduler runs at context refresh and uses a second
+        // pooled connection for its queries while holding its advisory-lock
+        // connection, which deadlocks this 3-connection pool test against the
+        // two intentionally pinned connections. It is unrelated to the
+        // lock-connection contract under test.
+        "nexachat.rag.index.backfill-enabled=false"
 })
 public class SchedulerPoolLockIT {
 

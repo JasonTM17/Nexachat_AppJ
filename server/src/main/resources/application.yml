@@ -235,10 +235,11 @@ nexachat:
       # Background worker for asynchronous audit CSV exports. Queued jobs are
       # drained by a scheduled poller under a cluster advisory lock.
       export-enabled: ${NEXACHAT_ADMIN_AUDIT_EXPORT_ENABLED:true}
-      export-poll-interval-ms: ${NEXACHAT_ADMIN_AUDIT_EXPORT_POLL_INTERVAL_MS:5000}
+      export-poll-interval-ms: ${NEXACHAT_ADMIN_AUDIT_EXPORT_POLL_INTERVAL_MS:30000}
       export-expiry-hours: ${NEXACHAT_ADMIN_AUDIT_EXPORT_EXPIRY_HOURS:24}
       export-max-rows: ${NEXACHAT_ADMIN_AUDIT_EXPORT_MAX_ROWS:100000}
       export-max-active-per-actor: ${NEXACHAT_ADMIN_AUDIT_EXPORT_MAX_ACTIVE_PER_ACTOR:5}
+      export-max-content-bytes: ${NEXACHAT_ADMIN_AUDIT_EXPORT_MAX_CONTENT_BYTES:16777216}
   location-live:
     # Ephemeral live-location sessions. Off by default (privacy surface);
     # in-memory only, so a restart ends active sessions.
@@ -599,7 +600,7 @@ nexachat:
         max-header-line-bytes: ${NEXACHAT_BOT_DELIVERY_HTTP_MAX_HEADER_LINE_BYTES:8192}
       worker:
         enabled: ${NEXACHAT_BOT_DELIVERY_WORKER_ENABLED:true}
-        tick-ms: ${NEXACHAT_BOT_DELIVERY_WORKER_TICK_MS:250}
+        tick-ms: ${NEXACHAT_BOT_DELIVERY_WORKER_TICK_MS:1000}
         lease-seconds: ${NEXACHAT_BOT_DELIVERY_WORKER_LEASE_SECONDS:30}
         retry-max-seconds: ${NEXACHAT_BOT_DELIVERY_WORKER_RETRY_MAX_SECONDS:300}
         ttl-hours: ${NEXACHAT_BOT_DELIVERY_WORKER_TTL_HOURS:24}

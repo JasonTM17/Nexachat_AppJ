@@ -200,6 +200,7 @@ Android client can consume the API but no dedicated screen is merged into
 | V102 | `V102__e2ee_full_policy_defaults.sql` | Enables the complete E2EE runtime policy by default in `e2ee_settings`: new activations allowed, signed v2 required, Android settings UI shown, and up to 20 active devices per user; admins can still override or disable it. |
 | V103 | `V103__archive_query_indexes.sql` | Adds additive archive-query indexes aligned with media, file and link scans: `idx_msg_conv_archive_seq`, `idx_att_msg_id` and partial `idx_msg_conv_archive_links_seq`. |
 | V104 | `V104__runtime_hotpath_indexes.sql` | Adds additive partial indexes for live call reconciliation and bot webhook head capture: `idx_call_records_live_state`, `idx_bot_updates_live_head` and `idx_bot_dispatch_config_webhook_active`. |
+| V105 | `V105__drop_redundant_indexes.sql` | Drops nine redundant btree indexes covered by wider, unique or constraint-backed indexes: `idx_att_msg`, `idx_members_user`, `message_alerts_created_idx`, `idx_group_invite_links_token_hash`, `idx_public_post_images_image`, `idx_public_comments_author`, `idx_rag_ask_cache_conversation`, `idx_user_identities_user` and `idx_bots_username_id` (keeps `idx_user_device_tokens_token`). |
 
 ## Bots and slash commands
 

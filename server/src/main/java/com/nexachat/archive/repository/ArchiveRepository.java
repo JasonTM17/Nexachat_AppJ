@@ -17,7 +17,7 @@ import java.util.UUID;
  * <ul>
  *   <li>media/file: {@code messages} driven by {@code idx_msg_conv_seq} and
  *       joined to {@code message_attachments} through the existing
- *       {@code idx_att_msg} index, ordered by the message's global sequence;</li>
+ *       {@code idx_att_msg_id} index, ordered by the message's global sequence;</li>
  *   <li>link: one page of URL-bearing TEXT messages, again through
  *       {@code idx_msg_conv_seq}; the URL list itself is parsed in Java.</li>
  * </ul>

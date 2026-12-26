@@ -48,6 +48,15 @@ spring:
       include-stacktrace: never
   lifecycle:
     timeout-per-shutdown-phase: 20s
+  task:
+    scheduling:
+      pool:
+        # Bound for Boot's TaskScheduler when it owns @Scheduled tasks. With
+        # @EnableWebSocketMessageBroker, Spring Messaging's
+        # messageBrokerTaskScheduler is the active @Scheduled executor; the
+        # audit export poller always runs on its own single-thread scheduler.
+        # Keep <= 3: Hikari carries 10 connections here (5 on Render).
+        size: 2
   jpa:
     open-in-view: false
     properties:

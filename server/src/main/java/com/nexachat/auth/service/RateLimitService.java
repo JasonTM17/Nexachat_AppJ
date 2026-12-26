@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 /**
  * Bucket4j token-bucket rate limiting (plan T15).
  *
@@ -36,6 +37,7 @@ public class RateLimitService {
     private final int maxBuckets;
     private final long idleTtlNanos;
     private final TimeMeter timeMeter;
+    private final LongSupplier nanoClock;
     private final Object bucketLock = new Object();
     private final java.util.List<Runnable> resetHooks = new java.util.concurrent.CopyOnWriteArrayList<>();
     private long operations;
@@ -59,18 +61,26 @@ public class RateLimitService {
     }
 
     public RateLimitService(int maxBuckets, Duration idleTtl, TimeMeter timeMeter) {
+        this(maxBuckets, idleTtl, timeMeter, System::nanoTime);
+    }
+
+    /** Test seam so idle-expiry sweeps can run against a deterministic monotonic clock. */
+    RateLimitService(int maxBuckets, Duration idleTtl, TimeMeter timeMeter, LongSupplier nanoClock) {
         if (maxBuckets < 1 || idleTtl.isNegative() || idleTtl.isZero()) {
             throw new IllegalArgumentException("Rate-limit cache bounds must be positive");
         }
         this.maxBuckets = maxBuckets;
         this.idleTtlNanos = idleTtl.toNanos();
         this.timeMeter = Objects.requireNonNull(timeMeter, "timeMeter must not be null");
+        this.nanoClock = Objects.requireNonNull(nanoClock, "nanoClock must not be null");
     }
 
     public Consumption tryConsume(String bucketKey, long capacity, Duration refillPeriod) {
-        long now = System.nanoTime();
         Bucket bucket;
         synchronized (bucketLock) {
+            // Sample inside the lock so lastAccessNanos stays non-decreasing in
+            // access order (the invariant behind evictExpired's early stop).
+            long now = nanoClock.getAsLong();
             if (++operations % EXPIRY_SWEEP_INTERVAL == 0) {
                 evictExpired(now);
             }
@@ -118,14 +128,30 @@ public class RateLimitService {
                 .build();
     }
 
-    private void evictExpired(long now) {
+    /**
+     * Removes the expired prefix of the access-order map.
+     *
+     * <p>The map orders entries by last access, so {@code lastAccessNanos} is
+     * non-decreasing along the iteration order: once the first live entry is
+     * reached every later entry is live too and the scan can stop. This keeps
+     * the periodic sweep O(expired) instead of walking up to 10k live buckets
+     * under {@code bucketLock}.
+     *
+     * @return number of leading entries inspected (package-visible for tests)
+     */
+    int evictExpired(long now) {
+        int inspected = 0;
         Iterator<Map.Entry<String, BucketEntry>> iterator = buckets.entrySet().iterator();
         while (iterator.hasNext()) {
             BucketEntry entry = iterator.next().getValue();
+            inspected++;
             if (now - entry.lastAccessNanos >= idleTtlNanos) {
                 iterator.remove();
+            } else {
+                break;
             }
         }
+        return inspected;
     }
 
     private static final class BucketEntry {

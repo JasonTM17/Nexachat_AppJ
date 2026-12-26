@@ -95,4 +95,42 @@ class AdminAuditCsvTest {
         assertThat(empty).isEqualTo(
                 "id,createdAt,actorId,actorName,actorRole,action,targetType,targetId,reason,ip,detail\r\n");
     }
+
+    @Test
+    void utf8LengthMatchesEncodedBytesWithoutSurrogateDrift() {
+        String[] samples = {
+                "",
+                "plain ascii",
+                "Nguyễn Văn Sơn — kiểm duyệt",
+                "emoji \uD83D\uDE00 and \uD83C\uDDEE\uD83C\uDDF3",
+                "unpaired \uD83D high and \uDE00 low",
+        };
+        for (String sample : samples) {
+            assertThat(AdminAuditCsv.utf8Length(sample))
+                    .as("utf8 length of %s", sample)
+                    .isEqualTo(sample.getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
+        }
+        StringBuilder buffer = new StringBuilder("prefix-").append("Tiếng Việt \uD83D\uDE00");
+        int offset = "prefix-".length();
+        assertThat(AdminAuditCsv.utf8Length(buffer, offset, buffer.length()))
+                .isEqualTo("Tiếng Việt \uD83D\uDE00"
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
+    }
+
+    @Test
+    void appendRowsReturnsUtf8BytesAppendedForIncrementalBudgeting() {
+        StringBuilder out = new StringBuilder(AdminAuditCsv.headerLine());
+        long headerBytes = AdminAuditCsv.utf8Length(out);
+        assertThat(headerBytes).isEqualTo(AdminAuditCsv.headerLine().length());
+
+        long first = AdminAuditCsv.appendRows(out,
+                List.of(entry(1, "Nguyễn", "Lý do", null, null)), objectMapper);
+        long total = AdminAuditCsv.utf8Length(out);
+        assertThat(first).isEqualTo(total - headerBytes).isPositive();
+
+        long second = AdminAuditCsv.appendRows(out,
+                List.of(entry(2, "emoji \uD83D\uDE00", "ok", null, null)), objectMapper);
+        assertThat(second).isEqualTo(AdminAuditCsv.utf8Length(out) - total).isPositive();
+        assertThat(AdminAuditCsv.utf8Length(out, 0, 0)).isZero();
+    }
 }

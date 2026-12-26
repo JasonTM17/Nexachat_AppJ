@@ -81,7 +81,10 @@ class V20MigrationTest {
                 assertThat(tableExists(statement, "group_invite_bans")).isTrue();
 
                 assertThat(indexExists(statement, "idx_group_invite_links_one_active")).isTrue();
-                assertThat(indexExists(statement, "idx_group_invite_links_token_hash")).isTrue();
+                // The standalone idx_group_invite_links_token_hash index added by V20 was
+                // redundant with this unique constraint and is dropped by V105.
+                assertThat(uniqueConstraintExists(statement, "group_invite_links", "UNIQUE (token_hash)"))
+                        .isTrue();
                 assertThat(indexExists(statement, "idx_group_join_requests_user_conv_pending")).isTrue();
                 assertThat(indexExists(statement, "idx_group_join_requests_conv_status")).isTrue();
                 assertThat(indexExists(statement, "idx_group_invite_bans_lookup")).isTrue();
@@ -163,6 +166,15 @@ class V20MigrationTest {
                 "SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND indexname = '"
                         + index + "'");
         return indexes.next();
+    }
+
+    private static boolean uniqueConstraintExists(Statement statement, String table, String definition)
+            throws SQLException {
+        ResultSet constraints = statement.executeQuery(
+                "SELECT 1 FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid"
+                        + " WHERE t.relname = '" + table + "' AND c.contype = 'u'"
+                        + " AND pg_get_constraintdef(c.oid) = '" + definition + "'");
+        return constraints.next();
     }
 
     private static long countWhere(Statement statement, String sql) throws SQLException {
