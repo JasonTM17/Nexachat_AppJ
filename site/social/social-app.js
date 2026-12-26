@@ -624,6 +624,7 @@ let lang = 'vi';
 let account = null;
 let activeWorkspaceView = 'feed';
 let chatUnreadCount = 0;
+let chatUnreadSummarySeq = 0;
 let pendingHashChat = null;
 let posts = [];
 let nextCursor = null;
@@ -840,6 +841,45 @@ function updateChatUnreadChrome(count) {
   }
 }
 
+function chatConversationHidden(conv) {
+  const userId = account?.id;
+  const convId = conv?.id;
+  if (!userId || !convId) return false;
+  let raw = null;
+  try {
+    raw = env.localStorage?.getItem?.(`nexachat.chat.removed.v1.${userId}.${convId}`);
+  } catch {
+    raw = null;
+  }
+  if (raw == null || !/^\d+$/.test(raw)) return false;
+  return (conv.lastMessage?.seq ?? 0) <= Number(raw);
+}
+
+// Lightweight badge summary for users who stay on the Feed without loading the
+// Chat module: one small read on sign-in/focus and an occasional reconcile,
+// never the Chat module graph or contacts. Once Chat is loaded it owns the
+// badge through STOMP and computeTotalUnread().
+async function refreshChatUnreadSummary() {
+  if (!account || !client || surfaceState !== 'enabled' || socialChat) return;
+  if (typeof client.listConversations !== 'function') return;
+  const owner = client;
+  const epoch = uiEpoch;
+  const seq = ++chatUnreadSummarySeq;
+  try {
+    const data = await owner.listConversations({ limit: 50 });
+    if (owner !== client || epoch !== uiEpoch || seq !== chatUnreadSummarySeq || socialChat) return;
+    if (!Array.isArray(data)) return;
+    let total = 0;
+    for (const conv of data) {
+      if (!conv || conv.muted || conv.archived || chatConversationHidden(conv)) continue;
+      total += Math.max(0, Number(conv.unreadCount || 0));
+    }
+    updateChatUnreadChrome(total);
+  } catch {
+    // Best-effort summary; Chat hydration reports inbox errors once opened.
+  }
+}
+
 function setLogoutLabel(labelText) {
   if (!els.logoutButton) return;
   const span = els.logoutButton.querySelector?.('.header-signout-label');
@@ -967,12 +1007,14 @@ function checkNotifications(force = false) {
   }
   if (force) {
     void home?.refresh();
+    void refreshChatUnreadSummary();
     refreshNotesPanel();
     return;
   }
   if (!realtimeLive) {
     // STOMP is not live: keep the original 30 s friends/notes cadence.
     void home?.refresh();
+    if (notificationTick % 4 === 0) void refreshChatUnreadSummary();
     return;
   }
   // STOMP is live: coalesce the lightweight friends and notes refresh into
@@ -1786,6 +1828,7 @@ function setSignedIn(user, options = {}) {
   setStatus(els.feedStatus, '');
   applyLanguage();
   void activity.refresh();
+  void refreshChatUnreadSummary();
   notificationTick = 0;
   activityTimer = env.window?.setInterval?.(checkNotifications, NOTIFICATION_POLL_MS);
   if (pendingHashChat?.open) {

@@ -5848,6 +5848,38 @@ function lazyStylesOf(doc) {
     .map((link) => link.getAttribute('data-lazy-style'));
 }
 
+test('feed unread badge hydrates from a bounded summary without loading the Chat module', async () => {
+  const requests = [];
+  const base = lazyPrefetchHandler(requests);
+  const hiddenConvId = '33333333-3333-4333-8333-333333333333';
+  const storage = createStorage();
+  storage.setItem(`nexachat.chat.removed.v1.11111111-1111-4111-8111-111111111111.${hiddenConvId}`, '5');
+  let summaryCalls = 0;
+  const handler = async (url, init) => {
+    if (url === '/api/social/v1/chat/conversations?limit=50') {
+      summaryCalls += 1;
+      return jsonRes(200, [
+        { id: 'c1', type: 'DIRECT', unreadCount: 3, muted: false, archived: false, lastMessage: { seq: 5 } },
+        { id: 'c2', type: 'GROUP', unreadCount: 2, muted: true, archived: false, lastMessage: { seq: 9 } },
+        { id: 'c3', type: 'GROUP', unreadCount: 4, muted: false, archived: true, lastMessage: { seq: 9 } },
+        { id: hiddenConvId, type: 'DIRECT', unreadCount: 7, muted: false, archived: false, lastMessage: { seq: 4 } },
+      ]);
+    }
+    return base(url, init);
+  };
+  const h = makeHarness({ deferIdle: true, storage, handler });
+  await signInHarness(h);
+  await flush();
+  const badge = h.doc.getElementById('chat-unread-badge');
+  assert.equal(badge.hidden, false, 'the feed badge reflects unmuted unread conversations');
+  assert.equal(badge.textContent, '3');
+  assert.ok(h.doc.title.startsWith('(3)'), 'the document title carries the unread count');
+  assert.equal(summaryCalls, 1, 'the badge summary uses one bounded inbox read');
+  assert.ok(!requests.some((r) => r.url === '/api/social/v1/chat/contacts'), 'Chat contacts stay lazy');
+  assert.deepEqual(lazyStylesOf(h.doc), [], 'no Chat stylesheet or module loads for the badge');
+  await confirmSignOut(h);
+});
+
 test('idle prefetch waits for the feed settle delay and an idle callback before warming every lazy feature', async () => {
   const requests = [];
   const h = makeHarness({ deferIdle: true, deferTimers: true, handler: lazyPrefetchHandler(requests) });

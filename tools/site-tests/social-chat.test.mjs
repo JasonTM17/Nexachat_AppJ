@@ -7272,7 +7272,7 @@ test('web avatar sync tick: visible signed-in ticks refresh chat inbox and banne
   assert.match(tick, /const reconcile = force \|\| !realtimeLive \|\| notificationTick % REALTIME_RECONCILE_TICKS === 0;/);
   assert.match(tick, /socialChat\?\.refreshInbox\?\.\(\)/);
   assert.match(tick, /activity\?\.poll\?\.\(\);/);
-  assert.match(tick, /if \(!realtimeLive\) \{\s*\/\/ STOMP is not live: keep the original 30 s friends\/notes cadence\.\s*void home\?\.refresh\(\);\s*return;\s*\}/);
+  assert.match(tick, /if \(!realtimeLive\) \{\s*\/\/ STOMP is not live: keep the original 30 s friends\/notes cadence\.\s*void home\?\.refresh\(\);\s*if \(notificationTick % 4 === 0\) void refreshChatUnreadSummary\(\);\s*return;\s*\}/);
   for (const key of ['activityBannerViewRequest', 'activityBannerViewFriends', 'activityFriendRequest', 'activityFriendAccepted']) {
     const definitions = [...appSource.matchAll(new RegExp(`(?:^|[^A-Za-z0-9_])${key}:`, 'g'))];
     assert.ok(definitions.length >= 2, `${key} must exist in both vi and en`);

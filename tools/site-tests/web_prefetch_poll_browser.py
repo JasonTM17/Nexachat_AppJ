@@ -116,7 +116,7 @@ class PollFixture:
             return self.fulfill(route, [{
                 "id": CONV_ID, "type": "DIRECT",
                 "members": [{"userId": ME, "displayName": "Minh Anh"}, {"userId": PEER, "displayName": "Lan Nguyen"}],
-                "unreadCount": 0, "pinned": False,
+                "unreadCount": 3, "pinned": False,
                 "peerPresence": {"online": True, "lastSeenAt": instant()},
                 "lastMessage": {"seq": 1, "createdAt": instant(), "type": "TEXT", "contentSnippet": "Xin chào", "senderId": PEER},
             }])
@@ -172,8 +172,13 @@ def exercise(browser, idle_seconds):
         "/social/social-stomp.js",
     )]
     chat_api = [p for p in idle_api if p in (API + "/chat/conversations", API + "/chat/contacts")]
+    chat_contacts = [p for p in idle_api if p == API + "/chat/contacts"]
+    chat_summary = [p for p in idle_api if p == API + "/chat/conversations"]
     assert not chat_modules, f"idle wave must not request Chat modules: {chat_modules}"
-    assert not chat_api, f"idle wave must not fetch chat inbox/contacts: {chat_api}"
+    assert not chat_contacts, f"idle wave must not fetch Chat contacts: {chat_contacts}"
+    assert len(chat_summary) <= 1, f"only the lightweight unread summary may read conversations: {chat_summary}"
+    expect(page.locator("#chat-unread-badge")).to_be_visible()
+    expect(page.locator("#chat-unread-badge")).to_have_text("3")
     warmed = [p for p in idle_norm if p in (
         "/social/social-notes.js", "/social/social-short-videos.js", "/social/social-account.js",
         "/social/feed/author-dialog.js", "/social/feed/report-dialog.js", "/social/social-bots.js",
@@ -183,10 +188,12 @@ def exercise(browser, idle_seconds):
     idle_css = [p for p in idle_norm if p.endswith(".css")]
 
     # 2) Hover intent loads the Chat module without fetching; click hydrates it.
+    api_before_hover = len(fixture.api)
     with page.expect_request(lambda req: urlsplit(req.url).path.endswith("/social-chat.js"), timeout=6000):
         page.hover("#nav-tab-chat")
     page.wait_for_timeout(700)
-    pre_open_api = [r["path"] for r in fixture.api if r["path"] in ("/chat/conversations", "/chat/contacts")]
+    pre_open_api = [r["path"] for r in fixture.api[api_before_hover:]
+                    if r["path"] in ("/chat/conversations", "/chat/contacts")]
     assert not pre_open_api, f"hover intent must not fetch chat data before Chat opens: {pre_open_api}"
     with page.expect_request(lambda req: urlsplit(req.url).path == API + "/chat/conversations", timeout=8000):
         page.click("#nav-tab-chat")
