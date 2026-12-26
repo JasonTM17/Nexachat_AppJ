@@ -14,15 +14,26 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import com.nexachat.rag.config.HardeningP5Properties;
 import com.nexachat.rag.config.HardeningP8Properties;
 import com.nexachat.rag.config.RagProperties;
 import com.nexachat.rag.model.RagMessage;
+import com.nexachat.rag.model.RetrievalResult;
 import com.nexachat.rag.model.ScoredMessage;
 import com.nexachat.rag.repository.JdbcRagMessageIndex;
 import com.nexachat.rag.repository.RagQuestionCache;
+import com.nexachat.rag.service.RagEmbeddingService;
+import com.nexachat.rag.service.RagRetrievalService;
 import com.nexachat.rag.support.HybridRagRetriever;
+import com.nexachat.summary.model.SummaryLanguage;
 /**
  * Real-PostgreSQL evidence for the V82 RAG index/query alignment:
  * partial indexes exist, EXPLAIN uses the GIN/partial indexes on a large
@@ -58,6 +69,7 @@ public class RagIndexAlignmentPostgresTest {
     private UUID suppressedId;
     private UUID encryptedId;
     private UUID optedOutId;
+    private UUID shortTermOnlyId;
     private Instant earliestEligibleExpiry;
 
     @BeforeAll
@@ -172,8 +184,9 @@ public class RagIndexAlignmentPostgresTest {
         JdbcRagMessageIndex index = new JdbcRagMessageIndex(jdbc);
         List<String> terms = List.of("kiem", "ke", "kho", "hop", "dong");
 
-        // Short terms (<= 2 chars) keep the scan-based fallback, so prove the indexed plan
-        // with long-only terms and verify legacy equivalence separately for mixed terms.
+        // Short terms (<= 2 chars) keep the scan-based fallback only when no indexable
+        // term exists. Prove the indexed plan with long-only terms and keep the legacy
+        // equivalence checks for short-only, mixed, and media term variants.
         JdbcRagMessageIndex.SqlQuery query = JdbcRagMessageIndex.buildLexicalCandidatesQuery(
                 mainConversationId, null, List.of("kiem", "kho", "hop", "dong"), 300, null);
         String plan = explain("EXPLAIN (ANALYZE, BUFFERS) " + query.sql(), query.params().toArray());
@@ -238,6 +251,124 @@ public class RagIndexAlignmentPostgresTest {
         assertThat(shortQuery.sql())
                 .contains("~*")
                 .doesNotContain("public.f_unaccent(m.content) ILIKE");
+    }
+
+    @Test
+    public void lexicalMixedTermsSkipShortTermScanWhileHybridFtsStillMatchesEveryTerm() {
+        JdbcRagMessageIndex index = new JdbcRagMessageIndex(jdbc);
+        HybridRagRetriever retriever = new HybridRagRetriever(jdbc, new HardeningP8Properties());
+
+        // All-short query: regex fallback finds the row that only carries the 2-char token.
+        assertThat(index.lexicalCandidates(mainConversationId, List.of("zu"), 300))
+                .extracting(RagMessage::id)
+                .contains(shortTermOnlyId);
+
+        // Mixed query: the 2-char token is not evaluated by the SQL regex branch, so the
+        // lexical candidate query stays index-aligned and does not scan the conversation.
+        JdbcRagMessageIndex.SqlQuery mixed = JdbcRagMessageIndex.buildLexicalCandidatesQuery(
+                mainConversationId, null, List.of("kiem", "zu"), 300, null);
+        assertThat(mixed.sql()).doesNotContain("~*");
+        List<UUID> lexicalIds = index.lexicalCandidates(mainConversationId, List.of("kiem", "zu"), 300)
+                .stream().map(RagMessage::id).toList();
+        assertThat(lexicalIds)
+                .contains(contentEarlierId, contentLaterId)
+                .doesNotContain(shortTermOnlyId);
+        String plan = explain("EXPLAIN (ANALYZE, BUFFERS) " + mixed.sql(), mixed.params().toArray());
+        assertThat(plan)
+                .contains("idx_msg_conv_content_trgm")
+                .doesNotContain("Seq Scan on messages m_");
+        String indexOnlyPlan = explainIndexOnly(mixed.sql(), mixed.params().toArray());
+        assertThat(indexOnlyPlan).doesNotContain("Seq Scan on messages m_");
+
+        // Hybrid FTS searches every term (including <= 2 chars), so the same row remains
+        // reachable as a retrieval candidate for the mixed question.
+        assertThat(ftsIds(retriever, List.of("kiem", "zu")))
+                .contains(shortTermOnlyId, contentEarlierId, contentLaterId);
+    }
+
+    @Test
+    public void ftsMediaAttachedBranchScopesAttachmentsToTheAdmittedConversation() {
+        HybridRagRetriever retriever = new HybridRagRetriever(jdbc, new HardeningP8Properties());
+        // Same attachment-name keyword in two conversations: only the main conversation's
+        // attachment-bearing TEXT row may be returned for the main conversation.
+        UUID otherConversation = UUID.randomUUID();
+        UUID otherMessage = UUID.randomUUID();
+        UUID mainMessage = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO conversations (id, type, direct_key, created_by)
+                VALUES (?, 'DIRECT', ?, ?)
+                """, otherConversation, "w3-attached-other", viewerId);
+        jdbc.update("""
+                INSERT INTO messages (id, conversation_id, sender_id, client_message_id, type, content, created_at)
+                VALUES (?, ?, ?, gen_random_uuid(), 'TEXT', 'Tài liệu ghi chú xa lạ', now())
+                """, otherMessage, otherConversation, viewerId);
+        jdbc.update("""
+                INSERT INTO messages (id, conversation_id, sender_id, client_message_id, type, content, created_at)
+                VALUES (?, ?, ?, gen_random_uuid(), 'TEXT', 'Tài liệu ghi chú gần', now())
+                """, mainMessage, mainConversationId, viewerId);
+        insertAttachment(otherMessage, viewerId, "w3/att-other", "unicorn attach.pdf",
+                "application/pdf", "now()");
+        insertAttachment(mainMessage, viewerId, "w3/att-main", "unicorn attach.pdf",
+                "application/pdf", "now()");
+        try {
+            assertThat(ftsIds(retriever, List.of("unicorn")))
+                    .containsExactly(mainMessage);
+            assertThat(new JdbcRagMessageIndex(jdbc)
+                    .lexicalCandidates(mainConversationId, List.of("unicorn"), 50))
+                    .extracting(RagMessage::id)
+                    .containsExactly(mainMessage);
+            HybridRagRetriever.SqlQuery query = HybridRagRetriever.buildFtsSqlQuery(
+                    mainConversationId, viewerId, "unicorn", null, null, 50);
+            int attachmentsAt = query.sql().indexOf("FROM message_attachments a");
+            int distinctAt = query.sql().indexOf("DISTINCT a.message_id");
+            int scopeAt = query.sql().indexOf("JOIN admitted_scope linked_scope", distinctAt);
+            assertThat(attachmentsAt).isPositive();
+            assertThat(distinctAt).isGreaterThan(attachmentsAt);
+            assertThat(scopeAt)
+                    .as("attachment rows must be scoped to the admitted conversation before DISTINCT")
+                    .isGreaterThan(distinctAt);
+            String plan = explain("EXPLAIN (ANALYZE, BUFFERS) " + query.sql(), query.params().toArray());
+            assertThat(plan)
+                    .contains("idx_messages_rag_fts_simple_unaccent")
+                    .contains("idx_messages_rag_media_scope");
+        } finally {
+            jdbc.update("DELETE FROM message_attachments WHERE message_id IN (?, ?)", otherMessage, mainMessage);
+            jdbc.update("DELETE FROM messages WHERE id IN (?, ?)", otherMessage, mainMessage);
+            jdbc.update("DELETE FROM conversations WHERE id = ?", otherConversation);
+        }
+    }
+
+    @Test
+    public void mixedQuestionStillRetrievesOldShortTermOnlyMessageThroughHybridFts() {
+        JdbcRagMessageIndex jdbcIndex = new JdbcRagMessageIndex(jdbc);
+        HybridRagRetriever retriever = new HybridRagRetriever(jdbc, new HardeningP8Properties());
+        RagEmbeddingService embeddings = mock(RagEmbeddingService.class);
+        when(embeddings.embedForRetrieval(any(), any(), any(), anyInt(), anyBoolean(), any()))
+                .thenReturn(new RagEmbeddingService.RetrievalEmbeddings(
+                        new float[] {1f, 0f}, Map.of(), "lexical-v1"));
+        RagRetrievalService retrieval = new RagRetrievalService(
+                jdbcIndex, embeddings, new RagProperties(), new HardeningP5Properties(), retriever);
+
+        // "zu" (2 chars) appears only in an old message outside the 5,000-message recency
+        // window. The lexical SQL branch skips short tokens when "kiem" exists, but hybrid
+        // FTS still indexes and retrieves the short-term match for the real retrieval path.
+        RetrievalResult result = retrieval.retrieve(mainConversationId, viewerId,
+                "kiem zu", SummaryLanguage.VI, false, null, false);
+
+        assertThat(result.messages()).containsKey(shortTermOnlyId);
+        assertThat(result.ranked()).extracting(scored -> scored.message().id()).contains(shortTermOnlyId);
+    }
+
+    @Test
+    public void optOutPrecheckMatchesTheFullEligibilityScan() {
+        JdbcRagMessageIndex index = new JdbcRagMessageIndex(jdbc);
+        // No opt-out rows: short-circuit false even when eligible matching messages exist.
+        assertThat(index.hasOptedOutMessages(cleanConversationId, null)).isFalse();
+        assertThat(index.hasOptedOutLexicalCandidates(cleanConversationId, List.of("thuong"), null)).isFalse();
+        // Opt-out rows exist: the full eligibility query decides.
+        assertThat(index.hasOptedOutMessages(mainConversationId, null)).isTrue();
+        assertThat(index.hasOptedOutLexicalCandidates(mainConversationId, List.of("kiem"), null)).isTrue();
+        assertThat(index.hasOptedOutLexicalCandidates(mainConversationId, List.of("khongtontai"), null)).isFalse();
     }
 
     private List<UUID> ftsIds(HybridRagRetriever retriever, List<String> terms) {
@@ -591,6 +722,8 @@ public class RagIndexAlignmentPostgresTest {
                     "Tin nhắn mã hóa kiểm kê kho", "now() - interval '1 day'");
             optedOutId = insertMessage(mainConversationId, carolId, "TEXT",
                     "Tin nhắn opt-out kiểm kê kho", "now() - interval '1 day'");
+            shortTermOnlyId = insertMessage(mainConversationId, viewerId, "TEXT",
+                    "Ghi chú riêng: mã zu.", "now() - interval '6 days'");
 
             jdbc.update("UPDATE messages SET deleted_at = now() WHERE id = ?", deletedId);
             jdbc.update("UPDATE messages SET expires_at = now() - interval '1 hour' WHERE id = ?", expiredInMainId);

@@ -16,9 +16,13 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import com.nexachat.rag.model.RagMessage;
 /** Unit regressions for JdbcRagMessageIndex vector save & exclusion filters (AI-2). */
 public class JdbcRagMessageIndexTest {
@@ -71,7 +75,7 @@ public class JdbcRagMessageIndexTest {
     }
 
     @Test
-    public void lexicalCandidatesQueryAlignsLongTermsWithTrigramAndKeepsShortTermFallback() {
+    public void lexicalCandidatesQueryAlignsLongTermsWithTrigramAndSkipsShortTermsWhenIndexedTermsExist() {
         UUID conversationId = UUID.randomUUID();
         UUID senderId = UUID.randomUUID();
         Instant admittedFrom = Instant.parse("2026-12-01T00:00:00Z");
@@ -88,14 +92,17 @@ public class JdbcRagMessageIndexTest {
                 .doesNotContain("SELECT DISTINCT a.message_id")
                 .contains("EXISTS (")
                 .contains("FROM message_attachments linked")
-                .contains("~* ('\\y' || public.f_unaccent(?) || '\\y')")
+                .doesNotContain("~* ('\\y' || public.f_unaccent(?) || '\\y')")
                 .contains("ORDER BY picked.seq DESC");
         assertThat(countPlaceholders(sql)).isEqualTo(mixed.params().size());
         assertThat(mixed.params())
                 .contains(conversationId, senderId,
                         java.time.OffsetDateTime.ofInstant(admittedFrom, java.time.ZoneOffset.UTC),
-                        "kiem", "ke", "xlsx");
+                        "kiem", "xlsx")
+                .doesNotContain("ke");
         assertThat(mixed.params().getLast()).isEqualTo(50);
+        // Three indexed branches, each binding conversation + admission + sender + two long terms.
+        assertThat(mixed.params()).hasSize(3 * 5 + 1);
 
         JdbcRagMessageIndex.SqlQuery longOnly = JdbcRagMessageIndex.buildLexicalCandidatesQuery(
                 conversationId, null, List.of("kiem", "hopdong"), 300, null);
@@ -111,6 +118,49 @@ public class JdbcRagMessageIndexTest {
         assertThat(longOnly.params().getLast()).isEqualTo(300);
         assertThat(longOnly.params().stream().filter("kiem"::equals).count()).isEqualTo(3);
         assertThat(countPlaceholders(longOnly.sql())).isEqualTo(longOnly.params().size());
+
+        // A query with only short terms has no indexable branch and keeps the regex fallback.
+        JdbcRagMessageIndex.SqlQuery shortOnly = JdbcRagMessageIndex.buildLexicalCandidatesQuery(
+                conversationId, null, List.of("ke", "ai"), 25, null);
+        assertThat(shortOnly.sql())
+                .contains("~* ('\\y' || public.f_unaccent(?) || '\\y')")
+                .doesNotContain("FROM message_attachments linked")
+                .doesNotContain("public.f_unaccent(m.content) ILIKE '%' || public.f_unaccent(?) || '%' ESCAPE chr(92)");
+        assertThat(shortOnly.params()).containsExactly(conversationId, "ke", "ai", 25);
+        assertThat(countPlaceholders(shortOnly.sql())).isEqualTo(shortOnly.params().size());
+    }
+
+    @Test
+    public void optOutChecksShortCircuitWhenConversationHasNoOptOutRows() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        JdbcRagMessageIndex index = new JdbcRagMessageIndex(jdbc);
+        UUID conversationId = UUID.randomUUID();
+        when(jdbc.queryForObject(contains("FROM conversation_ai_opt_outs"), eq(Boolean.class), eq(conversationId)))
+                .thenReturn(false);
+
+        assertThat(index.hasOptedOutMessages(conversationId, null)).isFalse();
+        assertThat(index.hasOptedOutLexicalCandidates(conversationId, List.of("kiem", "ke"), null)).isFalse();
+
+        verify(jdbc, times(2)).queryForObject(
+                contains("SELECT EXISTS (SELECT 1 FROM conversation_ai_opt_outs WHERE conversation_id = ?)"),
+                eq(Boolean.class), eq(conversationId));
+        verify(jdbc, never()).queryForObject(contains("FROM messages m"), eq(Boolean.class), any(Object[].class));
+    }
+
+    @Test
+    public void optOutChecksStillRunTheFullEligibilityQueryWhenOptOutRowsExist() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        JdbcRagMessageIndex index = new JdbcRagMessageIndex(jdbc);
+        UUID conversationId = UUID.randomUUID();
+        when(jdbc.queryForObject(contains("FROM conversation_ai_opt_outs"), eq(Boolean.class), eq(conversationId)))
+                .thenReturn(true);
+        when(jdbc.queryForObject(contains("FROM messages m"), eq(Boolean.class), any(Object[].class)))
+                .thenReturn(true);
+
+        assertThat(index.hasOptedOutMessages(conversationId, null)).isTrue();
+        assertThat(index.hasOptedOutLexicalCandidates(conversationId, List.of("kiem"), null)).isTrue();
+
+        verify(jdbc, times(2)).queryForObject(contains("FROM messages m"), eq(Boolean.class), any(Object[].class));
     }
 
     private static int countPlaceholders(String sql) {

@@ -262,15 +262,17 @@ public class HybridRagRetriever {
                 """).append(FTS_ELIGIBILITY_TAIL);
         appendFtsBranchFilters(sql, params, admittedFrom, senderId);
         // Attachment-bearing TEXT rows (the existing GIN index covers TEXT content, while
-        // attachment names/media keywords live in the lateral aggregate). Driving from the
-        // distinct attachment message ids keeps this branch proportional to attachments
-        // instead of the whole conversation.
+        // attachment names/media keywords live in the lateral aggregate). The distinct
+        // attachment message ids are scoped to the admitted conversation before the
+        // DISTINCT so attachments of every other conversation are filtered out early.
         sql.append("),\nfts_media_attached AS (\n    SELECT ").append(FTS_SELECT_COLUMNS).append(",\n    ")
                 .append(FTS_RANK_SQL).append("\n").append("""
                     FROM (
                         SELECT DISTINCT a.message_id
                         FROM message_attachments a
-                        WHERE a.message_id IS NOT NULL
+                        JOIN messages linked_message ON linked_message.id = a.message_id
+                        JOIN admitted_scope linked_scope
+                          ON linked_scope.conversation_id = linked_message.conversation_id
                     ) linked
                     JOIN messages m ON m.id = linked.message_id
                     JOIN admitted_scope s ON s.conversation_id = m.conversation_id

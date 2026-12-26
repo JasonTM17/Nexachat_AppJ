@@ -10,6 +10,8 @@ import com.nexachat.message.dto.ReactionRow;
 import com.nexachat.message.dto.ReactionView;
 import com.nexachat.message.dto.ReplyRefResponse;
 import com.nexachat.message.dto.MessageE2eeRow;
+import com.nexachat.message.dto.MessageSidecarSnapshot;
+import com.nexachat.message.dto.MessageSidecarSnapshot.AttachmentRow;
 import com.nexachat.message.dto.ReplyRefRow;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -21,12 +23,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import com.nexachat.message.entity.MessageAttachment;
 import com.nexachat.message.repository.MessageAttachmentRepository;
 import com.nexachat.message.repository.MessageMentionRepository;
 import com.nexachat.message.repository.MessageReactionRepository;
 import com.nexachat.message.repository.MessageRepository;
+import com.nexachat.message.repository.MessageSidecarRepository;
 /**
  * Builds wire projections in the caller's transaction. Only shared realtime
  * frames defer reply admission checks to per-recipient delivery.
@@ -42,6 +46,8 @@ public final class MessageResponseAssembler {
     private final MessageMentionRepository mentionRepository;
     private final StorageService storageService;
     private final Clock clock;
+    /** Installed by Spring wiring; isolated unit tests without JDBC keep the repository path. */
+    private volatile MessageSidecarRepository sidecarRepository;
 
     public MessageResponseAssembler(MessageRepository messageRepository,
                              MessageAttachmentRepository attachmentRepository,
@@ -54,6 +60,10 @@ public final class MessageResponseAssembler {
         this.mentionRepository = mentionRepository;
         this.storageService = storageService;
         this.clock = clock;
+    }
+
+    public void setSidecarRepository(MessageSidecarRepository sidecarRepository) {
+        this.sidecarRepository = sidecarRepository;
     }
 
     public MessageResponse forBroadcast(MessageRow row) {
@@ -73,23 +83,49 @@ public final class MessageResponseAssembler {
             return List.of();
         }
         List<UUID> messageIds = rows.stream().map(MessageRow::id).toList();
+        // Read-only page hydration uses one sidecar statement; single-message write
+        // paths keep the entity repositories so pending attachment bindings flush first.
+        if (audience == Audience.SYNC && sidecarRepository != null) {
+            return assembleFromSnapshot(rows, viewerId, sidecarRepository.load(messageIds));
+        }
         Map<UUID, List<AttachmentResponse>> attachmentsByMessage =
                 attachmentRepository.findByMessage_IdIn(messageIds).stream()
                         .collect(Collectors.groupingBy(
                                 attachment -> attachment.getMessage().getId(),
                                 Collectors.mapping(this::toAttachmentResponse, Collectors.toList())));
-        Map<UUID, List<ReactionView>> reactionsByMessage = reactionsByMessage(messageIds, viewerId);
+        Map<UUID, List<ReactionView>> reactionsByMessage =
+                reactionsByMessage(viewerId, reactionRepository.findRowsByMessageIdIn(messageIds));
         Map<UUID, List<MessageMentionResponse>> mentionsByMessage = mentionRepository == null
                 ? Map.of() : mentionRepository.findByMessageIds(messageIds);
+        return finish(rows, viewerId, audience, attachmentsByMessage, reactionsByMessage, mentionsByMessage, () -> {
+            Map<UUID, MessageE2eeRow> e2eeById = new HashMap<>();
+            for (MessageE2eeRow e2eeRow : messageRepository.findE2eeByIdIn(messageIds)) {
+                e2eeById.put(e2eeRow.id(), e2eeRow);
+            }
+            return e2eeById;
+        });
+    }
+
+    private List<MessageResponse> assembleFromSnapshot(List<MessageRow> rows, UUID viewerId,
+                                                       MessageSidecarSnapshot sidecars) {
+        Map<UUID, List<AttachmentResponse>> attachmentsByMessage = new HashMap<>();
+        sidecars.attachmentsByMessage().forEach((messageId, attachments) -> attachmentsByMessage.put(
+                messageId, attachments.stream().map(this::toAttachmentResponse).toList()));
+        Map<UUID, List<ReactionView>> reactionsByMessage = reactionsByMessage(viewerId, sidecars.reactions());
+        return finish(rows, viewerId, Audience.SYNC, attachmentsByMessage, reactionsByMessage,
+                sidecars.mentionsByMessage(), sidecars::e2eeByMessage);
+    }
+
+    private List<MessageResponse> finish(List<MessageRow> rows, UUID viewerId, Audience audience,
+                                         Map<UUID, List<AttachmentResponse>> attachmentsByMessage,
+                                         Map<UUID, List<ReactionView>> reactionsByMessage,
+                                         Map<UUID, List<MessageMentionResponse>> mentionsByMessage,
+                                         Supplier<Map<UUID, MessageE2eeRow>> e2eeByMessage) {
         Map<UUID, ReplyRefResponse> replyRefsById = replyRefsById(rows.stream()
                 .map(MessageRow::replyToId)
                 .filter(Objects::nonNull)
                 .toList(), viewerId, audience != Audience.BROADCAST);
-        Map<UUID, MessageE2eeRow> e2eeById = new HashMap<>();
-        for (MessageE2eeRow e2eeRow : messageRepository.findE2eeByIdIn(messageIds)) {
-            e2eeById.put(e2eeRow.id(), e2eeRow);
-        }
-
+        Map<UUID, MessageE2eeRow> e2eeById = e2eeByMessage.get();
         return rows.stream()
                 .map(row -> toResponse(row,
                         attachmentsByMessage.getOrDefault(row.id(), List.of()),
@@ -124,13 +160,12 @@ public final class MessageResponseAssembler {
      * One IN query → per-message emoji summaries, ordered by emoji for a
      * stable wire array. {@code byMe} is computed against {@code viewerId}.
      */
-    private Map<UUID, List<ReactionView>> reactionsByMessage(Collection<UUID> messageIds,
-                                                           UUID viewerId) {
-        if (messageIds.isEmpty()) {
+    private Map<UUID, List<ReactionView>> reactionsByMessage(UUID viewerId, Collection<ReactionRow> rows) {
+        if (rows.isEmpty()) {
             return Map.of();
         }
         Map<UUID, Map<String, List<UUID>>> grouped = new LinkedHashMap<>();
-        for (ReactionRow row : reactionRepository.findRowsByMessageIdIn(messageIds)) {
+        for (ReactionRow row : rows) {
             grouped.computeIfAbsent(row.messageId(), k -> new TreeMap<>())
                     .computeIfAbsent(row.emoji(), k -> new ArrayList<>())
                     .add(row.userId());
@@ -187,5 +222,18 @@ public final class MessageResponseAssembler {
                 attachment.getHeight(),
                 attachment.getDurationMs(),
                 attachment.getBlurHash());
+    }
+
+    private AttachmentResponse toAttachmentResponse(AttachmentRow attachment) {
+        return new AttachmentResponse(
+                attachment.id(),
+                storageService.resolveUrl(attachment.storageKey()),
+                attachment.originalName(),
+                attachment.mimeType(),
+                attachment.sizeBytes(),
+                attachment.width(),
+                attachment.height(),
+                attachment.durationMs(),
+                attachment.blurHash());
     }
 }
