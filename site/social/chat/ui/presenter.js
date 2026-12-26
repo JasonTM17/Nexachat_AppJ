@@ -1,4 +1,4 @@
-import { parseShared, previewText } from '../../social-location.js';
+import { parseShared, previewText } from '../domain/shared-content.js';
 import { safeTimestampMs } from '../domain/messages.js';
 
 export function parseCallSystemMessage(raw) {

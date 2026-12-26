@@ -1,9 +1,10 @@
 import { formatAbsoluteTime, formatRelativeTime } from './relative-time.js';
+import { ASK_CHROME } from './chat/ui/ask-chrome.js';
 
 const copy = {
   vi: {
-    ask: 'Hỏi AI', title: 'Hỏi về cuộc trò chuyện', close: 'Đóng', stop: 'Dừng chờ',
-    newQuestion: 'Câu hỏi mới',
+    ...ASK_CHROME.vi,
+    title: 'Hỏi về cuộc trò chuyện', close: 'Đóng', stop: 'Dừng chờ',
     privacy: 'Chỉ tìm trong cuộc trò chuyện này. Nếu bạn đã đồng ý dùng AI bên ngoài, câu hỏi và tin nhắn liên quan có thể được gửi đến nhà cung cấp AI.',
     optedOut: 'Tin nhắn của bạn được loại khỏi nguồn trả lời.',
     examples: ['Tóm tắt cuộc trò chuyện gần đây?', 'Có lịch hẹn hay việc cần nhớ không?'],
@@ -52,7 +53,6 @@ const copy = {
     load: 'Tải và xem tin nhắn', finding: 'Đang tải tin nhắn cũ…',
     more: 'Chưa tới tin nhắn này. Chọn lại nguồn để tải thêm.',
     outside: 'Tin nhắn chưa được tải', changed: 'Tin nhắn đã thay đổi. Hãy hỏi lại để xem kết quả mới.',
-    answerLabel: 'Câu trả lời',
     basedOn: 'Dựa trên {n} tin nhắn', basedOnOne: 'Dựa trên 1 tin nhắn',
     sourceLabel: 'Nguồn {n}', markerLabel: 'Nguồn {n}: mở tin nhắn',
     noPreview: 'Chưa có bản xem trước', degraded: 'Câu trả lời có thể chưa đầy đủ.',
@@ -63,8 +63,8 @@ const copy = {
     fallbackClarify: ['Việc đó diễn ra khi nào?', 'Việc đó diễn ra ở đâu?', 'Ai phụ trách việc đó?', 'Có việc gì cần làm tiếp theo?'],
   },
   en: {
-    ask: 'Ask AI', title: 'Ask about this chat', close: 'Close', stop: 'Stop waiting',
-    newQuestion: 'New question',
+    ...ASK_CHROME.en,
+    title: 'Ask about this chat', close: 'Close', stop: 'Stop waiting',
     privacy: 'Only this chat is searched. If you opted into external AI, your question and relevant messages may be sent to an AI provider.',
     optedOut: 'Your messages are excluded from the sources.',
     examples: ['Summarize our recent messages?', 'Are any plans or meeting times mentioned?'],
@@ -113,7 +113,6 @@ const copy = {
     load: 'Load and view message', finding: 'Loading earlier messages…',
     more: 'Message not loaded yet. Select the source again to load more.',
     outside: 'Message not loaded', changed: 'Messages changed. Ask again for an updated answer.',
-    answerLabel: 'Answer',
     basedOn: 'Based on {n} messages', basedOnOne: 'Based on 1 message',
     sourceLabel: 'Source {n}', markerLabel: 'Source {n}: open message',
     noPreview: 'No preview available', degraded: 'This answer may be incomplete.',

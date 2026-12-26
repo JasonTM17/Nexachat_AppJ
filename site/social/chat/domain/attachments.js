@@ -1,4 +1,4 @@
-import { isStructuredWireToken } from '../../social-location.js';
+import { isStructuredWireToken } from './shared-content.js';
 
 const UUID_RE = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);

@@ -200,6 +200,7 @@ export function createGroupInfo({
     let callOver = false;
     let endNotified = false;
     let callClose;
+    let callLoading = false;
     const finish = notify => {
       callOver = true;
       // A replaced call's leave can settle after a newer call (even in the
@@ -222,12 +223,66 @@ export function createGroupInfo({
         }
       }
     };
-    callClose = startGroupCall({
+    const started = startGroupCall({
       conversationId, video: Boolean(video), client, doc, win, lang: state.lang,
       groupName: conv ? presenter.conversationTitle(conv) : (fallbackGroupName || ''),
       onEnded: () => finish(true),
       onClose: () => finish(false),
     });
+    if (started && typeof started.then === 'function') {
+      // The room module loads lazily on first use: own the slot while it loads
+      // so the banner/alert hide immediately and a second join is refused.
+      callLoading = true;
+      activeCallId = conversationId;
+      activeCallToken = callToken;
+      endCall = () => {
+        if (!callLoading) {
+          callClose?.();
+          return;
+        }
+        callLoading = false;
+        callOver = true;
+        if (activeCallToken === callToken) {
+          activeCallId = null;
+          activeCallToken = null;
+        }
+        notifyCallChange();
+      };
+      notifyCallChange();
+      close();
+      started.then((closeRoom) => {
+        if (!callLoading || callToken !== callSequence) {
+          if (closeRoom) closeRoom();
+          return;
+        }
+        callLoading = false;
+        callClose = closeRoom;
+        if (callOver || !closeRoom) {
+          if (activeCallToken === callToken) {
+            activeCallId = null;
+            activeCallToken = null;
+          }
+          finish(false);
+          notifyCallChange();
+          return;
+        }
+        endCall = closeRoom;
+        if (activeCallToken === callToken) activeCallId = conversationId;
+        notifyCallChange();
+      }, (error) => {
+        if (!callLoading || callToken !== callSequence) return;
+        callLoading = false;
+        callOver = true;
+        if (activeCallToken === callToken) {
+          activeCallId = null;
+          activeCallToken = null;
+        }
+        notifyCallChange();
+        onError?.(error);
+      });
+      return true;
+    }
+    callClose = started;
     endCall = callClose;
     if (!callOver) {
       activeCallId = conversationId;

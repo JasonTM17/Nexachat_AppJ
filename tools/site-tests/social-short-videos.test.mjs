@@ -122,6 +122,18 @@ function viewer(loadNextPage, readClip = () => clip, launcher = 'shorts-button',
 }
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
+// The comments controller loads on first open; wait for the lazy module and
+// its initial page fetch to settle before asserting drawer state.
+const openCommentsDrawer = async (h) => {
+  h.click('comments');
+  for (let i = 0; i < 40; i += 1) {
+    await flush();
+    if (h.control('dialog').getAttribute('data-comments-open') === 'true') break;
+  }
+  await flush();
+  await flush();
+  await flush();
+};
 
 const secondId = '22222222-2222-2222-2222-222222222222';
 const secondMedia = 'aaaaaaaa-2222-2222-2222-222222222222';
@@ -1157,8 +1169,7 @@ test('Shorts keeps comments drawer closed and unloaded until user opens comments
   assert.equal(commentFetchCount, 0);
 
   // Clicking comments opens the drawer & lazily loads comments
-  h.control('comments').dispatchEvent(new Event('click'));
-  await flush();
+  await openCommentsDrawer(h);
   assert.equal(h.control('dialog').getAttribute('data-comments-open'), 'true');
   assert.equal(h.control('comments-drawer').hidden, false);
   assert.equal(h.control('comments').getAttribute('aria-expanded'), 'true');
@@ -1180,8 +1191,7 @@ test('Escape closes an open Shorts comments drawer before closing the dialog', a
   });
   await flush();
 
-  h.control('comments').dispatchEvent(new Event('click'));
-  await flush();
+  await openCommentsDrawer(h);
   assert.equal(h.control('dialog').getAttribute('data-comments-open'), 'true');
   assert.equal(h.control('dialog').open, true);
 
@@ -1220,8 +1230,7 @@ test('UX-01/UX-07: m/Arrows inside comments drawer do not mute or switch clip, a
   assert.equal(caption.getAttribute('aria-expanded'), 'false');
 
   // UX-01: Typing 'm' or ArrowDown inside comment input does not mute or change clip
-  h.control('comments').dispatchEvent(new Event('click'));
-  await flush();
+  await openCommentsDrawer(h);
   const commentInput = h.control('comment-input');
   h.control('mute').dispatchEvent(new Event('click'));
   assert.equal(h.player.muted, false);
@@ -1274,8 +1283,7 @@ test('late comments from the previous Short cannot replace the current drawer', 
   list.replaceChildren = (...nodes) => { list.children = nodes; };
   list.append = (...nodes) => { list.children.push(...nodes); };
   await flush();
-  h.click('comments');
-  await flush();
+  await openCommentsDrawer(h);
   assert.ok(finishFirst);
   h.click('next');
   await flush();
@@ -1491,8 +1499,7 @@ test('Shorts comments drawer links commenter to author profile and deletes own c
   await flush();
   await flush();
 
-  h.click('comments');
-  await flush();
+  await openCommentsDrawer(h);
   assert.equal(listEl.children.length, 1);
   const item = listEl.children[0];
   const findByClass = (root, cls) => {
@@ -1550,8 +1557,7 @@ test('Shorts comment report action uses the injected report flow with the clicke
   listEl.append = (...nodes) => { listEl.children.push(...nodes); };
   await flush();
   await flush();
-  h.click('comments');
-  await flush();
+  await openCommentsDrawer(h);
   await flush();
   const findByClass = (root, cls) => {
     if (!root) return null;
@@ -1588,8 +1594,7 @@ test('W-1: Shorts comment input keeps text typed while the previous comment POST
     ]),
   });
   await flush();
-  h.click('comments');
-  await flush();
+  await openCommentsDrawer(h);
   const input = h.control('comment-input');
   input.value = 'first comment';
   h.control('comment-form').dispatchEvent(new Event('submit', { cancelable: true }));
@@ -1613,8 +1618,7 @@ test('W-1: Shorts comment input still clears after an untouched successful send'
     ]),
   });
   await flush();
-  h.click('comments');
-  await flush();
+  await openCommentsDrawer(h);
   const input = h.control('comment-input');
   input.value = '  quick comment  ';
   h.control('comment-form').dispatchEvent(new Event('submit', { cancelable: true }));
@@ -1653,8 +1657,7 @@ test('W-2: a failed Shorts comment delete restores focus to the re-enabled delet
   listEl.append = (...nodes) => { listEl.children.push(...nodes); };
   await flush();
   await flush();
-  h.click('comments');
-  await flush();
+  await openCommentsDrawer(h);
   await flush();
   const findByClass = (root, cls) => {
     if (!root) return null;
@@ -2010,8 +2013,7 @@ test('clip switches reuse the single video node without teardown and keep commen
   assert.equal(h.control('comments-list').children.length, 0);
 
   // Opening the drawer is what triggers the single lazy comments fetch.
-  h.click('comments');
-  await flush();
+  await openCommentsDrawer(h);
   assert.equal(h.requests.filter((path) => path.includes('/comments?limit=20')).length, 1);
   h.click('comments-close');
 
@@ -2140,8 +2142,7 @@ test('Shorts comments use the shared relative time with an absolute tooltip inst
   listEl.replaceChildren = (...nodes) => { listEl.children = nodes; };
   listEl.append = (...nodes) => { listEl.children.push(...nodes); };
   await flush();
-  h.click('comments');
-  await flush();
+  await openCommentsDrawer(h);
   const findByClass = (root, cls) => {
     if (!root) return null;
     if (root.className === cls) return root;

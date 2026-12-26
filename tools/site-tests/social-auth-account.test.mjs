@@ -846,9 +846,14 @@ test('Android downloads and their QR live inside the Account dialog and follow t
   await flush();
   assert.equal(h.doc.getElementById('companion-manage-btn').hidden, false);
   assert.equal(link.href, '/download.html#lang-vi');
+  // The QR card lives in the Account dialog and encodes lazily when it opens.
+  assert.equal(qr.querySelector('svg.qr-svg'), null, 'idle account prefetch does not build the QR');
+  h.doc.getElementById('companion-manage-btn').click();
+  await flush();
   const viMatrix = qr.querySelector('svg.qr-svg path').getAttribute('d');
 
   h.doc.getElementById('lang-en-button').click();
+  await flush(); // the QR encoder chunk is lazy and re-renders after it loads
 
   assert.equal(link.href, '/download.html#lang-en');
   assert.notEqual(qr.querySelector('svg.qr-svg path').getAttribute('d'), viMatrix);
@@ -950,15 +955,16 @@ test('Email OTP 2-step registration signs in directly, shows post-signup banner,
   assert.equal(h.doc.getElementById('app-link-banner').hidden, false);
   assert.equal(h.doc.getElementById('nav-profile-avatar').firstElementChild.dataset.avatarName, 'Minh Anh');
   assert.equal(h.doc.getElementById('companion-manage-btn').hidden, false);
-  assert.ok(h.doc.getElementById('companion-qr-slot').querySelector('svg.qr-svg'));
 
   // The Android settings action opens the shared account profile and phone controls.
   const settings = h.doc.getElementById('settings-disclosure');
   settings.open = true;
   h.doc.getElementById('companion-manage-btn').click();
   await flush();
+  await flush(); // the QR encoder chunk loads lazily after the dialog opens
   assert.equal(settings.open, false);
   assert.equal(h.doc.getElementById('account-dialog').open, true);
+  assert.ok(h.doc.getElementById('companion-qr-slot').querySelector('svg.qr-svg'));
   assert.equal(h.doc.getElementById('account-email-value').textContent, 'minh@example.com');
   assert.equal(h.doc.getElementById('account-phone-toggle').textContent, 'Thêm số');
   assert.equal(h.doc.getElementById('account-google-value').textContent, 'Chưa liên kết');

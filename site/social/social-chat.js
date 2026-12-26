@@ -1,12 +1,10 @@
 import { conversationPreferences } from './chat/data/preferences.js';
 import { createConversationSettings } from './chat/ui/conversation-settings.js';
-import { createConversationBots } from './chat/ui/bots.js';
 import { createArchive } from './chat/ui/archive.js';
 import { bindChatControls } from './chat/ui/controls.js';
 import { createGroupInfo } from './chat/people/group-info.js';
 import { createGroupCallBanner } from './chat/ui/group-call-banner.js';
 import { createGroupCallAlert } from './chat/ui/group-call-alert.js';
-import { startGroupCall } from './group-call.js';
 import { createChatSession } from './chat/navigation/session.js';
 import { createViewController } from './chat/navigation/views.js';
 import { createConversationController } from './chat/navigation/conversations.js';
@@ -17,21 +15,19 @@ import { createChatContacts } from './chat/data/contacts.js';
 import { createChatEvents } from './chat/sync/events.js';
 import { createMessageUpdates } from './chat/sync/messages.js';
 import { createReceipts } from './chat/sync/receipts.js';
-import { createAskBridge } from './chat/ui/ask.js';
+import { ASK_CHROME } from './chat/ui/ask-chrome.js';
 import { createNotifications } from './chat/ui/notifications.js';
 import { createChatUi } from './chat/ui/helpers.js';
 import { SocialSessionError } from './social-client.js';
 import { initFriends } from './chat/people/friends.js';
 import { initGroupPicker } from './chat/people/group.js';
 import { initChatWallpaper } from './social-wallpaper.js';
-import { initSocialCall } from './social-call.js';
 import { createStompClient } from './social-stomp.js';
 import { createConnection } from './chat/sync/connection.js';
 import { chatElements } from './chat/ui/elements.js';
 import { createThreadHeader } from './chat/ui/header.js';
 import { createEditor } from './chat/compose/editor.js';
-import { createLocationShare } from './chat/compose/location.js';
-import { sortConversations } from './chat/domain/messages.js';
+import { isEncryptedConversation, sortConversations } from './chat/domain/messages.js';
 import { createDeltaSync } from './chat/sync/deltas.js';
 import { createHistory } from './chat/sync/history.js';
 import { createPresence } from './chat/sync/presence.js';
@@ -122,6 +118,242 @@ export function initSocialChat({
   });
   const { el, avatarNodeFor, clearStatus, showStatus } = ui;
 
+  // ---- Lazy sub-feature loaders (single-flight) ----
+  // Call, group-call, Ask, conversation bots and location compose load on
+  // first use so opening the inbox does not pull their modules upfront. The
+  // facades keep the same synchronous method surface the chat controllers use.
+  let callControllerImpl = null;
+  let callControllerLoad = null;
+  let groupCallLoad = null;
+  let askBridge = null;
+  let askLoad = null;
+  let askChromeLang = null;
+  let askChromeSynced = false;
+  let locationShareImpl = null;
+  let locationShareLoad = null;
+  let convBotsImpl = null;
+  let convBotsLoad = null;
+  const askTrigger = $('chat-ask-open');
+  const askDialog = $('chat-ask');
+
+  function ensureCallController() {
+    if (callControllerImpl) return Promise.resolve(callControllerImpl);
+    if (!callControllerLoad) {
+      callControllerLoad = import('./social-call.js').then(({ initSocialCall }) => {
+        if (!callControllerImpl) {
+          callControllerImpl = initSocialCall({
+            doc,
+            win,
+            client,
+            getAccount: () => state.account,
+            getConversation: (convId) => state.conversations.find((c) => c.id === convId) || null,
+            getPeerDisplay: (conv) => conversationAvatarTarget(conv, ''),
+            makeAvatar: avatarNodeFor,
+            sendSignal: (...args) => connection.sendCall(...args),
+            isStompConnected: () => connection.connected(),
+            onCallEnded: (convId) => refreshAfterCallEnd(convId),
+            getLang: () => state.lang,
+            PeerConnectionImpl,
+            mediaDevices,
+            AudioContextImpl,
+            randomUUID: () => makeId(),
+            setTimer,
+            clearTimer,
+            setIntervalFn,
+            clearIntervalFn,
+          });
+          callControllerImpl.syncLanguage?.();
+        }
+        return callControllerImpl;
+      }).catch((error) => {
+        callControllerLoad = null;
+        throw error;
+      });
+    }
+    return callControllerLoad;
+  }
+  const callController = {
+    startCall(convId, media) {
+      const epoch = state.sessionEpoch;
+      return ensureCallController()
+        .then((controller) => (epoch === state.sessionEpoch && state.enabled && state.account
+          ? controller.startCall(convId, media) : undefined))
+        .catch((error) => { handleChatError(error); });
+    },
+    handleCallEvent(event) {
+      const epoch = state.sessionEpoch;
+      return ensureCallController()
+        .then((controller) => (epoch === state.sessionEpoch && state.enabled && state.account
+          ? controller.handleCallEvent(event) : undefined))
+        .catch((error) => { handleChatError(error); });
+    },
+    handleErrorEvent(error) {
+      if (callControllerImpl) callControllerImpl.handleErrorEvent(error);
+    },
+    handleStompDisconnected() {
+      return callControllerImpl?.handleStompDisconnected?.();
+    },
+    syncLanguage() {
+      callControllerImpl?.syncLanguage?.();
+    },
+    handlePageHide() {
+      callControllerImpl?.handlePageHide?.();
+    },
+    clear() {
+      callControllerImpl?.clear();
+    },
+    hasActiveCall() {
+      return Boolean(callControllerImpl?.hasActiveCall?.());
+    },
+  };
+
+  function startGroupCallLazy(options) {
+    const epoch = state.sessionEpoch;
+    if (!groupCallLoad) {
+      groupCallLoad = import('./group-call.js')
+        .then(({ startGroupCall }) => startGroupCall)
+        .catch((error) => {
+          groupCallLoad = null;
+          throw error;
+        });
+    }
+    return groupCallLoad
+      .then((startGroupCall) => (epoch === state.sessionEpoch && state.enabled && state.account
+        ? startGroupCall(options) : null))
+      .catch((error) => {
+        handleChatError(error);
+        return null;
+      });
+  }
+
+  function currentAskChat() {
+    if (!isThreadVisible()) return null;
+    const conv = state.conversations.find((c) => c.id === state.activeConversationId);
+    if (!conv || isEncryptedConversation(conv) || failedHistory.has(conv.id)) return null;
+    return conv;
+  }
+  function syncAskChrome(lang) {
+    const dict = ASK_CHROME[lang === 'en' ? 'en' : 'vi'];
+    if (!askChromeSynced || askChromeLang !== lang) {
+      askChromeSynced = true;
+      askChromeLang = lang;
+      const label = $('chat-ask-label');
+      if (label) label.textContent = dict.ask;
+      if (askTrigger) {
+        askTrigger.title = dict.ask;
+        askTrigger.setAttribute('aria-label', dict.ask);
+      }
+      const result = $('chat-ask-result');
+      if (result) {
+        result.setAttribute('role', 'region');
+        result.setAttribute('aria-label', dict.answerLabel);
+      }
+      const newQuestion = $('chat-ask-new');
+      if (newQuestion) newQuestion.textContent = dict.newQuestion;
+    }
+    if (askTrigger) askTrigger.hidden = !currentAskChat() || !client.askConversation || !askDialog?.showModal;
+  }
+  function ensureAskBridge() {
+    if (askBridge) return Promise.resolve(askBridge);
+    if (!askLoad) {
+      askLoad = import('./chat/ui/ask.js').then(({ createAskBridge }) => {
+        if (!askBridge) {
+          askBridge = createAskBridge({
+            state, doc, client, els, history, threadLoads, failedHistory, presenter, handleChatError,
+            isThreadVisible, loadThreadMessages, setTimer, clearTimer,
+          });
+          syncAskChrome(state.lang);
+          askBridge.sync(state.lang);
+        }
+        return askBridge;
+      }).catch((error) => {
+        askLoad = null;
+        throw error;
+      });
+    }
+    return askLoad;
+  }
+  const ask = {
+    sync(lang) {
+      syncAskChrome(lang);
+      askBridge?.sync(lang);
+    },
+    close() { askBridge?.close(); },
+    invalidate(id) { askBridge?.invalidate(id); },
+    checkSources() { askBridge?.checkSources(); },
+  };
+  askTrigger?.addEventListener('click', () => {
+    if (askBridge) return;
+    void ensureAskBridge().then((bridge) => {
+      bridge.sync(state.lang);
+      if (askTrigger && !askTrigger.hidden && !askDialog?.open) askTrigger.click();
+    }).catch((error) => { handleChatError(error); });
+  });
+
+  function ensureLocationShare() {
+    if (locationShareImpl) return Promise.resolve(locationShareImpl);
+    if (!locationShareLoad) {
+      locationShareLoad = import('./chat/compose/location.js').then(({ createLocationShare }) => {
+        if (!locationShareImpl) {
+          locationShareImpl = createLocationShare({
+            els, tr, client, makeId, submitting, messagesByConv, getAccount, getActiveId, getConversations,
+            isEnabled, getEpoch, isThreadVisible, handleChatError, renderMessages, applyIncomingMessage, editor,
+          });
+        }
+        return locationShareImpl;
+      }).catch((error) => {
+        locationShareLoad = null;
+        throw error;
+      });
+    }
+    return locationShareLoad;
+  }
+  const locationShare = {
+    startLocationShare() {
+      const convId = state.activeConversationId;
+      const epoch = state.sessionEpoch;
+      return ensureLocationShare().then((share) => {
+        if (epoch !== state.sessionEpoch || convId !== state.activeConversationId || !isThreadVisible()) return;
+        share.startLocationShare();
+      }).catch((error) => { handleChatError(error); });
+    },
+    closeLocationDialog() {
+      locationShareImpl?.closeLocationDialog?.();
+    },
+  };
+
+  function ensureConversationBots() {
+    if (convBotsImpl) return Promise.resolve(convBotsImpl);
+    if (!convBotsLoad) {
+      convBotsLoad = import('./chat/ui/bots.js').then(({ createConversationBots }) => {
+        if (!convBotsImpl) {
+          convBotsImpl = createConversationBots({
+            $, el, doc, state, client, handleChatError,
+            onInsertCommand: (text) => editor.insertDraftText(text),
+          });
+          convBotsImpl.syncLanguage?.();
+        }
+        return convBotsImpl;
+      }).catch((error) => {
+        convBotsLoad = null;
+        throw error;
+      });
+    }
+    return convBotsLoad;
+  }
+  const convBots = {
+    sync() { convBotsImpl?.sync(); },
+    syncLanguage() { convBotsImpl?.syncLanguage(); },
+    open(opener) {
+      return ensureConversationBots().then((impl) => {
+        impl.syncLanguage?.();
+        impl.open(opener);
+      }).catch((error) => { handleChatError(error); });
+    },
+    clear() { convBotsImpl?.clear(); },
+    commandsFor(convId) { return convBotsImpl?.commandsFor?.(convId) || []; },
+  };
+
   // Late-bound callbacks break cycles between events, navigation and page loading.
   const acknowledgeRead = (...args) => receipts.acknowledgeRead(...args);
   const mergeMessageIntoList = (...args) => updates.mergeMessageIntoList(...args);
@@ -190,7 +422,6 @@ export function initSocialChat({
   });
   const isEnabled = () => state.enabled;
   let settings;
-  let convBots;
   const editor = createEditor({
     storage,
     onSendingChange: sending => settings?.syncSending?.(sending),
@@ -199,7 +430,21 @@ export function initSocialChat({
     onTyping: (id) => connection.sendTyping(id),
     handleSubmitComposer: (...args) => actions.handleSubmitComposer(...args),
     startLocationShare: () => locationShare.startLocationShare(),
-    getInstalledCommands: () => convBots?.commandsFor?.(getActiveId()) || [],
+    getInstalledCommands: () => {
+      const convId = getActiveId();
+      if (!convBotsImpl) {
+        // Slash suggestions are the first bot use: load the bots controller and
+        // its silent installed-command prefetch, then re-evaluate the bar.
+        if (convId && state.enabled && state.account) {
+          void ensureConversationBots()
+            .then((impl) => impl.sync())
+            .then(() => { editor?.refreshSlashSuggestions?.(); })
+            .catch((error) => { handleChatError(error); });
+        }
+        return [];
+      }
+      return convBotsImpl.commandsFor(convId) || [];
+    },
   });
   const {
     startReply, startEdit, applyComposerAvailability,
@@ -232,14 +477,11 @@ export function initSocialChat({
     recallMessage: (msg) => actions.recallMessage(msg),
   });
   const { renderMessages } = thread;
-  const locationShare = createLocationShare({
-    els, tr, client, makeId, submitting, messagesByConv, getAccount, getActiveId, getConversations,
-    isEnabled, getEpoch, isThreadVisible, handleChatError, renderMessages, applyIncomingMessage, editor,
-  });
   const actions = createMessageActions({
     client, makeId, getAccount, isEnabled, getEpoch, getConversations, getActiveId,
     messagesByConv, submitting, tr, handleChatError, applyIncomingMessage, applyDeletedMessage,
     applyComposerAvailability, renderMessages, setComposerStatus, setThreadStatus,
+    updateReactionRow: (...args) => thread.updateReactionRow(...args),
     setComposeActionsDisabled, getDraft, setDraft,
     promptNotificationPermission: promptNotificationPermissionOnce,
   });
@@ -280,11 +522,6 @@ export function initSocialChat({
     onCall: (event) => callController.handleCallEvent(event),
     onCallError: (error) => callController.handleErrorEvent(error),
     onDisconnected: () => callController.handleStompDisconnected?.(),
-  });
-
-  const ask = createAskBridge({
-    state, doc, client, els, history, threadLoads, failedHistory, presenter, handleChatError,
-    isThreadVisible, loadThreadMessages, setTimer, clearTimer,
   });
 
   const friends = initFriends({
@@ -355,28 +592,6 @@ export function initSocialChat({
     }, 900);
   }
 
-  const callController = initSocialCall({
-    doc,
-    win,
-    client,
-    getAccount: () => state.account,
-    getConversation: (convId) => state.conversations.find((c) => c.id === convId) || null,
-    getPeerDisplay: (conv) => conversationAvatarTarget(conv, ''),
-    makeAvatar: avatarNodeFor,
-    sendSignal: connection.sendCall,
-    isStompConnected: connection.connected,
-    onCallEnded: (convId) => refreshAfterCallEnd(convId),
-    getLang: () => state.lang,
-    PeerConnectionImpl,
-    mediaDevices,
-    AudioContextImpl,
-    randomUUID: () => makeId(),
-    setTimer,
-    clearTimer,
-    setIntervalFn,
-    clearIntervalFn,
-  });
-
   const wallpaper = initChatWallpaper({
     doc,
     win,
@@ -404,7 +619,7 @@ export function initSocialChat({
   }
   const groupInfo = createGroupInfo({
     state, doc, win, client, el, els, presenter, avatarNodeFor, onError: handleChatError, callController, confirm: askConfirm,
-    startGroupCall, renderInbox, renderThreadHeader, refreshInbox, notifyUnreadCount, wallpaper, media, pins, makeId,
+    startGroupCall: startGroupCallLazy, renderInbox, renderThreadHeader, refreshInbox, notifyUnreadCount, wallpaper, media, pins, makeId,
     onLeave: onRemoveFromInbox,
     onCallChange: () => groupCallBanner?.refresh(),
     onCallEnded: (convId, durationSec) => {
@@ -443,10 +658,6 @@ export function initSocialChat({
   const archive = createArchive({
     state, client, tr, els, notifyUnreadCount, renderInbox, renderThreadHeader,
     refreshInbox, handleChatError, setThreadActionStatus: pins.setThreadActionStatus,
-  });
-  convBots = createConversationBots({
-    $, el, doc, state, client, handleChatError,
-    onInsertCommand: (text) => editor.insertDraftText(text),
   });
   settings = createConversationSettings({
     $, el, state, client, preferences, submitting, handleChatError,
@@ -531,6 +742,9 @@ export function initSocialChat({
   const updates = createMessageUpdates({
     state, doc, messagesByConv, ask, editor, connection, renderMessages, renderInbox,
     renderThreadHeader, notifyUnreadCount, refreshInbox, acknowledgeRead, clearTypingState,
+    updateReactionRow: (...args) => thread.updateReactionRow(...args),
+    updateEditedRow: (...args) => thread.updateEditedRow(...args),
+    replaceRecalledRow: (...args) => thread.replaceRecalledRow(...args),
   });
 
   const events = createChatEvents({

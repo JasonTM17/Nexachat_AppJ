@@ -32,7 +32,8 @@ test('index.html exposes the location entry, dialog, and modulepreload', () => {
   assert.match(HTML, /id="chat-location-send"/);
   assert.doesNotMatch(HTML, /rel="modulepreload" href="\/social\/social-location\.js"/);
   const chat = readFileSync(new URL('../../site/social/social-chat.js', import.meta.url), 'utf8');
-  assert.match(chat, /from '\.\/chat\/compose\/location\.js'/);
+  assert.match(chat, /import\('\.\/chat\/compose\/location\.js'\)/, 'location compose is a lazy sub-feature loaded on first attach');
+  assert.doesNotMatch(chat, /from '\.\/chat\/compose\/location\.js'/, 'location compose is not a static import of the chat controller');
   const locationShare = readFileSync(new URL('../../site/social/chat/compose/location.js', import.meta.url), 'utf8');
   assert.match(locationShare, /from '\.\.\/\.\.\/social-location\.js'/);
 });

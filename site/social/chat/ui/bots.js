@@ -603,8 +603,9 @@ export function createConversationBots({
     const conv = currentConv();
     if (dialog.open && !isValidTarget()) close();
     if (conv && state.enabled && state.account && state.activeView === 'chat' && !isEncrypted(conv)) {
-      void loadInstalled(conv.id, { silent: true });
+      return loadInstalled(conv.id, { silent: true });
     }
+    return undefined;
   }
 
   function syncLanguage() {

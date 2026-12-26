@@ -1,7 +1,7 @@
 import { assessSafety } from '../domain/safety.js';
-import { parseShared, isStructuredWireToken } from '../../social-location.js';
+import { parseShared, isStructuredWireToken } from '../domain/shared-content.js';
 import { messageTimeline, createMessageTimeDisclosure } from './message-time.js';
-import { isEncryptedConversation, isEncryptedMessage, normalizeReactions } from '../domain/messages.js';
+import { isEncryptedConversation, isEncryptedMessage, normalizeReactions, sameValue } from '../domain/messages.js';
 import { attachmentMediaKind, isRedundantAttachmentFilename, stickerAssetPath } from '../domain/attachments.js';
 import { buildReceiptDescriptor } from '../domain/receipts.js';
 import { bindReactionTray, dismissReactions } from '../../reaction-tray.js';
@@ -25,6 +25,10 @@ export function createThreadView({
   const disclosure = createMessageTimeDisclosure({ doc, el });
   let paintedMessages = null;
   const renderedThreads = new Set();
+  // Row elements of the painted thread keyed by message id, so reaction, edit
+  // and recall events can patch a single row instead of rebuilding the list.
+  let rowCache = new Map();
+  let rowCacheConvId = null;
   let openOptionsMessageId = null;
   let activeOptions = null;
 
@@ -409,6 +413,361 @@ export function createThreadView({
     if (typeof target.focus === 'function') target.focus({ preventScroll: true });
   }
 
+  function insertAfter(parent, node, ref) {
+    if (!parent) return;
+    const children = parent.children || [];
+    let index = -1;
+    for (let i = 0; i < children.length; i += 1) {
+      if (children[i] === ref) { index = i; break; }
+    }
+    parent.insertBefore(node, index >= 0 ? (children[index + 1] || null) : null);
+  }
+
+  function rowIsLive(row) {
+    return Boolean(row && els.messagesList && row.parentElement === els.messagesList);
+  }
+
+  function buildQuoteNode(reply) {
+    const quote = el('div', 'chat-msg-quote');
+    const replyAuthor = reply.senderId
+      ? displayNameFor(reply.senderId, reply.senderDisplayName || '')
+      : (reply.senderDisplayName || '');
+    quote.append(el('span', 'chat-quote-author', replyAuthor || 'NexaChat'));
+    quote.append(quotePreview(reply));
+    return quote;
+  }
+
+  function buildBubble(msg) {
+    const bubble = el('div', 'chat-msg-bubble');
+    if (msg.optimistic) bubble.classList.add('is-optimistic');
+    if (msg.deletedAt) bubble.classList.add('is-recalled');
+    if (msg.deletedAt) {
+      bubble.append(el('p', 'chat-msg-text is-muted', tr('recalledMessage')));
+    } else if (isEncryptedMessage(msg)) {
+      bubble.append(el('p', 'chat-msg-text is-muted', tr('encryptedShort')));
+    } else {
+      const hideRedundantText = isRedundantAttachmentFilename(msg);
+      const hasVisibleContent = Boolean(msg.content && !hideRedundantText);
+      if (hasVisibleContent) {
+        const shared = parseShared(msg.content);
+        if (shared && shared.kind === 'location') {
+          bubble.append(buildLocationView(shared));
+        } else if (shared && shared.kind === 'sticker') {
+          const sticker = stickerView(shared);
+          if (!msg.replyTo && !msg.attachments?.length && sticker.children.length) {
+            bubble.classList.add('is-media-only');
+          }
+          bubble.append(sticker);
+        } else if (shared && shared.kind === 'contact') {
+          const contactCard = el('div', 'chat-msg-contact');
+          contactCard.append(el('p', 'chat-msg-text', `${tr('contactPrefix')}${shared.displayName}`));
+          contactCard.append(el('span', 'chat-msg-contact-phone', shared.phone));
+          bubble.append(contactCard);
+        } else if (shared) {
+          bubble.append(el('p', 'chat-msg-text', humanizeSharedText(msg.content)));
+        } else {
+          bubble.append(el('p', 'chat-msg-text', msg.content));
+          if (msg.type === 'TEXT') {
+            const warning = assessSafety(msg.content, tr('safetyLocale'));
+            if (warning) bubble.append(el('p', 'chat-safety', warning.advice));
+          }
+        }
+      }
+      if (Array.isArray(msg.attachments) && msg.attachments.length > 0) {
+        const visualOnly = !msg.replyTo && !hasVisibleContent
+          && msg.attachments.every((a) => {
+            const k = attachmentMediaKind(a);
+            return k === 'IMAGE' || k === 'VIDEO';
+          });
+        if (visualOnly) bubble.classList.add('is-media-only');
+        const imageAtts = msg.attachments.filter((a) => attachmentMediaKind(a) === 'IMAGE');
+        if (imageAtts.length >= 2) {
+          const grid = el('div', 'chat-msg-media-grid');
+          for (const att of imageAtts) {
+            grid.append(buildAttachmentView(att));
+          }
+          bubble.append(grid);
+          for (const att of msg.attachments) {
+            if (attachmentMediaKind(att) !== 'IMAGE') {
+              bubble.append(buildAttachmentView(att));
+            }
+          }
+        } else {
+          for (const att of msg.attachments) {
+            bubble.append(buildAttachmentView(att));
+          }
+        }
+      }
+      if (msg.optimistic && msg.uploadingAttachment) {
+        const pending = el('div', 'chat-msg-uploading');
+        pending.setAttribute('role', 'status');
+        const spinner = el('span', 'chat-msg-uploading-spinner');
+        spinner.setAttribute('aria-hidden', 'true');
+        const fileName = typeof msg.uploadingAttachment.name === 'string'
+          ? msg.uploadingAttachment.name.trim() : '';
+        pending.append(spinner, el('span', 'chat-msg-uploading-name',
+          fileName ? tr('uploadingFile', { name: fileName }) : tr('uploadingAttachment')));
+        bubble.setAttribute('aria-busy', 'true');
+        bubble.append(pending);
+      }
+    }
+    return bubble;
+  }
+
+  function freshMessage(anchoredConvId, fallback) {
+    const list = messagesByConv.get(anchoredConvId);
+    return list?.find((m) => m.id === fallback.id) || fallback;
+  }
+
+  function buildReactionStrip(msg, conv, account, anchoredConvId) {
+    const reactions = normalizeReactions(msg.reactions, account?.id);
+    const canReact = !msg.deletedAt && !msg.optimistic && !isEncryptedConversation(conv);
+    if (!(reactions.length > 0 && canReact)) return null;
+    const tray = el('div', 'chat-reactions-bar');
+    for (const r of reactions) {
+      const pill = el('button', `chat-reaction-pill ${r.byMe ? 'is-mine' : ''}`);
+      const label = el('span');
+      label.append(el('span', '', r.emoji), el('span', '', String(r.count)));
+      pill.append(label);
+      pill.type = 'button';
+      pill.dataset.emoji = r.emoji;
+      pill.setAttribute('aria-pressed', String(Boolean(r.byMe)));
+      pill.setAttribute('aria-label', `${tr('reactWithEmoji', { emoji: r.emoji })} (${r.count})`);
+      pill.addEventListener('click', () => {
+        const current = freshMessage(anchoredConvId, msg);
+        const activity = normalizeReactions(current.reactions, getState().account?.id).find((x) => x.emoji === r.emoji);
+        void toggleReaction(current, r.emoji, activity ? activity.byMe : r.byMe);
+      });
+      tray.append(pill);
+    }
+    return tray;
+  }
+
+  function captureRowFocus(row) {
+    const active = doc?.activeElement;
+    if (!active || !row) return null;
+    const owner = typeof active.closest === 'function' ? active.closest('.chat-msg-row') : null;
+    if (owner !== row) return null;
+    return captureThreadFocus();
+  }
+
+  function beginRowMutation() {
+    const scrollBox = els.messagesScroll || els.messagesList;
+    return {
+      scrollBox,
+      prevScrollTop: scrollBox?.scrollTop || 0,
+      prevScrollHeight: scrollBox?.scrollHeight || 0,
+    };
+  }
+
+  function finishRowMutation(scroll) {
+    const { scrollBox, prevScrollTop, prevScrollHeight } = scroll || {};
+    if (!scrollBox || typeof scrollBox.scrollTop !== 'number') return;
+    const nextHeight = scrollBox.scrollHeight || 0;
+    if (nextHeight !== prevScrollHeight) {
+      scrollBox.scrollTop = prevScrollTop + Math.max(0, nextHeight - prevScrollHeight);
+    }
+  }
+
+  function liveThreadContext(convId) {
+    const { activeConversationId, account, lang, conv } = getState();
+    if (!els.messagesList || !activeConversationId || convId !== activeConversationId) return null;
+    if (rowCacheConvId !== activeConversationId) return null;
+    const msgs = messagesByConv.get(activeConversationId) || [];
+    return { activeConversationId, account, lang, conv, msgs };
+  }
+
+  function updateReactionRow(convId, messageId) {
+    const ctx = liveThreadContext(convId);
+    if (!ctx) return false;
+    const entry = rowCache.get(messageId);
+    if (!entry || !rowIsLive(entry.row)) return false;
+    const msg = ctx.msgs.find((m) => m.id === messageId);
+    if (!msg || msg.type === 'SYSTEM' || msg.deletedAt || msg.optimistic) return false;
+    const row = entry.row;
+    const focusToken = captureRowFocus(row);
+    const scroll = beginRowMutation();
+    pins.renderPinnedBanner();
+    const existing = row.querySelector?.('.chat-reactions-bar') || null;
+    const nextTray = buildReactionStrip(msg, ctx.conv, ctx.account, ctx.activeConversationId);
+    if (existing) {
+      if (nextTray) row.insertBefore(nextTray, existing);
+      existing.remove();
+    } else if (nextTray) {
+      const options = row.querySelector?.('.chat-msg-options');
+      if (options) row.insertBefore(nextTray, options);
+      else row.append(nextTray);
+    }
+    entry.msg = msg;
+    paintedMessages = ctx.msgs;
+    media.evictOldestAttachmentUrls();
+    finishRowMutation(scroll);
+    restoreThreadFocus(focusToken);
+    return true;
+  }
+
+  function editEquivalent(previous, next) {
+    const strip = (m) => {
+      const out = {};
+      for (const [key, value] of Object.entries(m || {})) {
+        if (key === 'content' || key === 'editedAt' || key === 'updatedAt') continue;
+        if ((key === 'optimistic' || key === 'failed') && !value) continue;
+        out[key] = value;
+      }
+      return out;
+    };
+    return sameValue(strip(previous), strip(next));
+  }
+
+  function updateEditedRow(convId, messageId) {
+    const ctx = liveThreadContext(convId);
+    if (!ctx) return false;
+    const entry = rowCache.get(messageId);
+    if (!entry || !rowIsLive(entry.row)) return false;
+    const msg = ctx.msgs.find((m) => m.id === messageId);
+    const prev = entry.msg;
+    if (!msg || !prev || msg.type === 'SYSTEM' || msg.id !== prev.id) return false;
+    if (!editEquivalent(prev, msg)) return false;
+    if (msg.deletedAt || msg.optimistic || isEncryptedMessage(msg) || isEncryptedMessage(prev)) return false;
+    if (msg.type !== 'TEXT' || prev.type !== 'TEXT') return false;
+    const content = typeof msg.content === 'string' ? msg.content : '';
+    const prevContent = typeof prev.content === 'string' ? prev.content : '';
+    if (prevContent === content && prev.editedAt === msg.editedAt) {
+      // Only non-rendered fields (e.g. updatedAt) changed.
+      entry.msg = msg;
+      paintedMessages = ctx.msgs;
+      return true;
+    }
+    if (!content || !prevContent) return false;
+    if (parseShared(content) || parseShared(prevContent)
+      || isStructuredWireToken(content) || isStructuredWireToken(prevContent)) return false;
+    if ((msg.attachments?.length || 0) > 0 || (prev.attachments?.length || 0) > 0) return false;
+    if (isRedundantAttachmentFilename(msg) || isRedundantAttachmentFilename(prev)) return false;
+    const row = entry.row;
+    const bubble = row.querySelector?.('.chat-msg-bubble');
+    if (!bubble) return false;
+    const textEl = bubble.querySelector?.('.chat-msg-text');
+    if (!textEl || textEl.classList.contains('is-muted')) return false;
+    if (bubble.querySelector?.('.chat-msg-media-grid, .chat-msg-attachment, .chat-msg-sticker, .chat-msg-contact, .chat-msg-uploading')) return false;
+
+    const focusToken = captureRowFocus(row);
+    const scroll = beginRowMutation();
+    pins.renderPinnedBanner();
+    textEl.textContent = content;
+    const warning = assessSafety(content, tr('safetyLocale'));
+    const existingSafety = bubble.querySelector?.('.chat-safety');
+    if (warning) {
+      if (existingSafety) existingSafety.textContent = warning.advice;
+      else bubble.append(el('p', 'chat-safety', warning.advice));
+    } else if (existingSafety) {
+      existingSafety.remove();
+    }
+    let meta = row.querySelector?.('.chat-msg-meta');
+    if (msg.editedAt) {
+      if (!meta) {
+        meta = el('div', 'chat-msg-meta');
+        insertAfter(row, meta, bubble);
+        disclosure.bind(bubble, meta, entry.stamp || {});
+      }
+      if (!meta.querySelector?.('.chat-msg-edited')) {
+        const marker = el('span', 'chat-msg-edited', tr('editedTag'));
+        const time = meta.querySelector?.('.chat-msg-time');
+        const ref = time ? (meta.children?.[1] || null) : (meta.children?.[0] || null);
+        meta.insertBefore(marker, ref);
+      }
+    } else if (meta) {
+      meta.querySelector?.('.chat-msg-edited')?.remove();
+    }
+    entry.msg = msg;
+    paintedMessages = ctx.msgs;
+    media.evictOldestAttachmentUrls();
+    finishRowMutation(scroll);
+    restoreThreadFocus(focusToken);
+    return true;
+  }
+
+  function replaceRecalledRow(convId, messageId) {
+    const ctx = liveThreadContext(convId);
+    if (!ctx) return false;
+    const { activeConversationId, account, conv, msgs } = ctx;
+    const msg = msgs.find((m) => m.id === messageId) || null;
+    if (msg && (msg.type === 'SYSTEM' || !msg.deletedAt)) return false;
+    const quoting = msgs.filter((m) => m.id !== messageId && m.replyTo?.id === messageId && m.type !== 'SYSTEM');
+    const target = msg ? rowCache.get(messageId) : null;
+    if (msg && (!target || !rowIsLive(target.row))) return false;
+    if (msg && !target.row.querySelector?.('.chat-msg-bubble')) return false;
+    const quoteEntries = [];
+    for (const q of quoting) {
+      const qe = rowCache.get(q.id);
+      if (!qe || !rowIsLive(qe.row)) return false;
+      quoteEntries.push([q, qe]);
+    }
+    if (!msg && !quoting.length) return true;
+
+    const focusToken = target ? captureRowFocus(target.row) : null;
+    const scroll = beginRowMutation();
+    pins.renderPinnedBanner();
+    if (target) {
+      const row = target.row;
+      if (activeOptions && activeOptions.closest?.('.chat-msg-row') === row) {
+        activeOptions = null;
+        cancelReposition();
+      }
+      for (const opt of [...(row.querySelectorAll?.('.chat-msg-options') || [])]) {
+        if (opt.open) closeMessageOptions(opt);
+      }
+      if (openOptionsMessageId === messageId) openOptionsMessageId = null;
+      dismissReactions(doc, row);
+      disclosure.close();
+      const oldQuote = row.querySelector?.('.chat-msg-quote');
+      const oldBubble = row.querySelector?.('.chat-msg-bubble');
+      const oldMeta = row.querySelector?.('.chat-msg-meta');
+      const oldTray = row.querySelector?.('.chat-reactions-bar');
+      const bubble = buildBubble(msg);
+      const meta = el('div', 'chat-msg-meta');
+      disclosure.bind(bubble, meta, target.stamp || {});
+      if (msg.editedAt && !msg.deletedAt) {
+        meta.append(el('span', 'chat-msg-edited', tr('editedTag')));
+      }
+      const own = Boolean(account && msg.senderId === account.id);
+      const lastOwnMsg = [...msgs].reverse().find((m) => account && m.senderId === account.id && Number.isFinite(m.seq));
+      if (own && lastOwnMsg && lastOwnMsg.id === msg.id && Number.isFinite(msg.seq)) {
+        const text = receiptTextFor(
+          conv, msg.seq,
+          Math.max(readReceiptByConv.get(activeConversationId) || 0),
+          Math.max(deliveredReceiptByConv.get(activeConversationId) || 0),
+        );
+        if (text) {
+          const receipt = el('span', 'chat-msg-receipt', text);
+          receipt.setAttribute('title', text);
+          meta.append(receipt);
+        }
+      }
+      row.insertBefore(bubble, oldBubble);
+      oldBubble.remove();
+      oldQuote?.remove();
+      oldTray?.remove();
+      oldMeta?.remove();
+      for (const opt of [...(row.querySelectorAll?.('.chat-msg-options') || [])]) opt.remove();
+      if (meta.children.length) insertAfter(row, meta, bubble);
+      target.msg = msg;
+    }
+    for (const [q, qe] of quoteEntries) {
+      const oldQuote = qe.row.querySelector?.('.chat-msg-quote');
+      if (oldQuote) {
+        const nextQuote = buildQuoteNode(q.replyTo);
+        qe.row.insertBefore(nextQuote, oldQuote);
+        oldQuote.remove();
+      }
+      qe.msg = q;
+    }
+    paintedMessages = msgs;
+    media.evictOldestAttachmentUrls();
+    finishRowMutation(scroll);
+    restoreThreadFocus(focusToken);
+    return true;
+  }
+
   function renderMessages({ preserveScroll = false, incoming = false } = {}) {
     pins.renderPinnedBanner();
     const { activeConversationId, account, lang, conv } = getState();
@@ -454,6 +813,8 @@ export function createThreadView({
     }
     if (!msgs.length) {
       els.messagesList.replaceChildren(...nodes);
+      rowCache = new Map();
+      rowCacheConvId = activeConversationId;
       media.evictOldestAttachmentUrls();
       if (!failedHistory.has(activeConversationId)) {
         els.messagesList.append(emptyThreadState());
@@ -474,6 +835,7 @@ export function createThreadView({
     const timestampFor = messageTimeline(lang, msgs, start, el);
     const members = conv?.type === 'GROUP'
       ? new Map((conv.members || []).map(member => [member.userId, member])) : null;
+    const nextRows = appendOnly ? rowCache : new Map();
 
     for (let i = start; i < msgs.length; i++) {
       const msg = msgs[i];
@@ -518,90 +880,10 @@ export function createThreadView({
         }
       }
 
-      const bubble = el('div', 'chat-msg-bubble');
-      if (msg.optimistic) bubble.classList.add('is-optimistic');
-      if (msg.deletedAt) bubble.classList.add('is-recalled');
-
       if (!msg.deletedAt && !isEncryptedMessage(msg) && msg.replyTo) {
-        const quote = el('div', 'chat-msg-quote');
-        const replyAuthor = msg.replyTo.senderId
-          ? displayNameFor(msg.replyTo.senderId, msg.replyTo.senderDisplayName || '')
-          : (msg.replyTo.senderDisplayName || '');
-        quote.append(el('span', 'chat-quote-author', replyAuthor || 'NexaChat'));
-        quote.append(quotePreview(msg.replyTo));
-        row.append(quote);
+        row.append(buildQuoteNode(msg.replyTo));
       }
-
-      if (msg.deletedAt) {
-        bubble.append(el('p', 'chat-msg-text is-muted', tr('recalledMessage')));
-      } else if (isEncryptedMessage(msg)) {
-        bubble.append(el('p', 'chat-msg-text is-muted', tr('encryptedShort')));
-      } else {
-        const hideRedundantText = isRedundantAttachmentFilename(msg);
-        const hasVisibleContent = Boolean(msg.content && !hideRedundantText);
-        if (hasVisibleContent) {
-          const shared = parseShared(msg.content);
-          if (shared && shared.kind === 'location') {
-            bubble.append(buildLocationView(shared));
-          } else if (shared && shared.kind === 'sticker') {
-            const sticker = stickerView(shared);
-            if (!msg.replyTo && !msg.attachments?.length && sticker.children.length) {
-              bubble.classList.add('is-media-only');
-            }
-            bubble.append(sticker);
-          } else if (shared && shared.kind === 'contact') {
-            const contactCard = el('div', 'chat-msg-contact');
-            contactCard.append(el('p', 'chat-msg-text', `${tr('contactPrefix')}${shared.displayName}`));
-            contactCard.append(el('span', 'chat-msg-contact-phone', shared.phone));
-            bubble.append(contactCard);
-          } else if (shared) {
-            bubble.append(el('p', 'chat-msg-text', humanizeSharedText(msg.content)));
-          } else {
-            bubble.append(el('p', 'chat-msg-text', msg.content));
-            if (msg.type === 'TEXT') {
-              const warning = assessSafety(msg.content, tr('safetyLocale'));
-              if (warning) bubble.append(el('p', 'chat-safety', warning.advice));
-            }
-          }
-        }
-        if (Array.isArray(msg.attachments) && msg.attachments.length > 0) {
-          const visualOnly = !msg.replyTo && !hasVisibleContent
-            && msg.attachments.every((a) => {
-              const k = attachmentMediaKind(a);
-              return k === 'IMAGE' || k === 'VIDEO';
-            });
-          if (visualOnly) bubble.classList.add('is-media-only');
-          const imageAtts = msg.attachments.filter((a) => attachmentMediaKind(a) === 'IMAGE');
-          if (imageAtts.length >= 2) {
-            const grid = el('div', 'chat-msg-media-grid');
-            for (const att of imageAtts) {
-              grid.append(buildAttachmentView(att));
-            }
-            bubble.append(grid);
-            for (const att of msg.attachments) {
-              if (attachmentMediaKind(att) !== 'IMAGE') {
-                bubble.append(buildAttachmentView(att));
-              }
-            }
-          } else {
-            for (const att of msg.attachments) {
-              bubble.append(buildAttachmentView(att));
-            }
-          }
-        }
-        if (msg.optimistic && msg.uploadingAttachment) {
-          const pending = el('div', 'chat-msg-uploading');
-          pending.setAttribute('role', 'status');
-          const spinner = el('span', 'chat-msg-uploading-spinner');
-          spinner.setAttribute('aria-hidden', 'true');
-          const fileName = typeof msg.uploadingAttachment.name === 'string'
-            ? msg.uploadingAttachment.name.trim() : '';
-          pending.append(spinner, el('span', 'chat-msg-uploading-name',
-            fileName ? tr('uploadingFile', { name: fileName }) : tr('uploadingAttachment')));
-          bubble.setAttribute('aria-busy', 'true');
-          bubble.append(pending);
-        }
-      }
+      const bubble = buildBubble(msg);
 
       const meta = el('div', 'chat-msg-meta');
       disclosure.bind(bubble, meta, stamp);
@@ -619,31 +901,20 @@ export function createThreadView({
       row.append(bubble);
       if (meta.children.length) row.append(meta);
 
-      const reactions = normalizeReactions(msg.reactions, account?.id);
+      const tray = buildReactionStrip(msg, conv, account, activeConversationId);
+      if (tray) row.append(tray);
       const canReact = !msg.deletedAt && !msg.optimistic && !isEncryptedConversation(conv);
-      if (reactions.length > 0 && canReact) {
-        const tray = el('div', 'chat-reactions-bar');
-        for (const r of reactions) {
-          const pill = el('button', `chat-reaction-pill ${r.byMe ? 'is-mine' : ''}`);
-          const label = el('span');
-          label.append(el('span', '', r.emoji), el('span', '', String(r.count)));
-          pill.append(label);
-          pill.type = 'button';
-          pill.dataset.emoji = r.emoji;
-          pill.setAttribute('aria-pressed', String(Boolean(r.byMe)));
-          pill.setAttribute('aria-label', `${tr('reactWithEmoji', { emoji: r.emoji })} (${r.count})`);
-          pill.addEventListener('click', () => void toggleReaction(msg, r.emoji, r.byMe));
-          tray.append(pill);
-        }
-        row.append(tray);
-      }
 
       if (canReact) {
         bindReactionTray({
           doc, anchor: bubble, host: row, pane: els.messagesScroll, language: () => lang,
           enabled: () => !openOptionsMessageId && getState().activeConversationId === activeConversationId,
-          reactions: () => reactions,
-          choose: (emoji, mine) => void toggleReaction(msg, emoji, mine),
+          reactions: () => normalizeReactions(freshMessage(activeConversationId, msg).reactions, getState().account?.id),
+          choose: (emoji) => {
+            const current = freshMessage(activeConversationId, msg);
+            const activity = normalizeReactions(current.reactions, getState().account?.id).find((x) => x.emoji === emoji);
+            void toggleReaction(current, emoji, Boolean(activity?.byMe));
+          },
         });
         const options = el('details', 'chat-msg-options');
         const trigger = el('summary', 'chat-msg-more', '•••');
@@ -665,6 +936,8 @@ export function createThreadView({
             return;
           }
           openOptionsMessageId = msg.id;
+          const locked = submitting.has(activeConversationId);
+          for (const button of options.querySelectorAll('[data-compose-action]')) button.disabled = locked;
           placeOptions(options);
           for (const other of els.messagesList.querySelectorAll('.chat-msg-options')) {
             if (other !== options) other.open = false;
@@ -684,6 +957,7 @@ export function createThreadView({
         replyBtn.setAttribute('data-compose-action', '');
         replyBtn.disabled = composingLocked;
         replyBtn.addEventListener('click', () => {
+          if (replyBtn.disabled) return;
           openOptionsMessageId = null;
           options.open = false;
           startReply(msg);
@@ -724,6 +998,7 @@ export function createThreadView({
           editBtn.setAttribute('data-compose-action', '');
           editBtn.disabled = composingLocked;
           editBtn.addEventListener('click', () => {
+            if (editBtn.disabled) return;
             openOptionsMessageId = null;
             options.open = false;
             startEdit(msg);
@@ -744,6 +1019,7 @@ export function createThreadView({
         row.append(options);
       }
 
+      nextRows.set(msg.id, { row, msg, stamp });
       nodes.push(row);
     }
 
@@ -752,6 +1028,8 @@ export function createThreadView({
       els.messagesList.replaceChildren(...nodes);
       restoreThreadFocus(focusToken);
     }
+    rowCache = nextRows;
+    rowCacheConvId = activeConversationId;
     media.evictOldestAttachmentUrls();
     if (preserveScroll) {
       const nextHeight = scrollBox.scrollHeight || 0;
@@ -774,6 +1052,8 @@ export function createThreadView({
     closeReaction();
     renderedThreads.clear();
     paintedMessages = null;
+    rowCache = new Map();
+    rowCacheConvId = null;
   }
 
   function dispose() {
@@ -785,6 +1065,8 @@ export function createThreadView({
 
   return {
     renderMessages, updateLastOwnReceiptInPlace, closeReaction, clear, dispose,
+    updateReactionRow, updateEditedRow, replaceRecalledRow,
+    rowElementFor: (messageId) => rowCache.get(messageId)?.row || null,
     isPainted: (messages) => paintedMessages === messages,
   };
 }

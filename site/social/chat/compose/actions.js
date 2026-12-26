@@ -6,7 +6,7 @@ import { messageTypeForMime } from '../domain/attachments.js';
 export function createMessageActions({
   client, makeId, getAccount, isEnabled, getEpoch, getConversations, getActiveId,
   messagesByConv, submitting, tr, handleChatError, applyIncomingMessage, applyDeletedMessage,
-  applyComposerAvailability, renderMessages, setComposerStatus, setThreadStatus,
+  applyComposerAvailability, renderMessages, updateReactionRow, setComposerStatus, setThreadStatus,
   setComposeActionsDisabled, getDraft, setDraft,
   promptNotificationPermission = () => {},
 }) {
@@ -39,7 +39,9 @@ export function createMessageActions({
         }
         return { ...m, reactions: next };
       }));
-      if (convId === getActiveId()) renderMessages({ preserveScroll: true });
+      if (convId === getActiveId() && !updateReactionRow?.(convId, msg.id)) {
+        renderMessages({ preserveScroll: true });
+      }
     } catch (error) {
       if (epoch === getEpoch() && !handleChatError(error)) {
         setThreadStatus(convId, 'reactFailed');

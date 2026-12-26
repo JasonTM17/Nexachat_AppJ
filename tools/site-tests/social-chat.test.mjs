@@ -193,6 +193,14 @@ class DomNode {
     this.dispatchEvent({ type: 'click', preventDefault() {} });
   }
   focus() { this.ownerDocument.activeElement = this; }
+  contains(node) {
+    let cur = node;
+    while (cur) {
+      if (cur === this) return true;
+      cur = cur.parentElement;
+    }
+    return false;
+  }
   closest(selector) {
     let cur = this;
     while (cur) {
@@ -1443,6 +1451,11 @@ test('Messenger keeps the original reply draft if another message is clicked dur
   const upload = deferred();
   const { chat, get } = await openMessengerFixture({ uploadChatAttachment: () => upload.promise });
   await chat.openConversation('alice');
+  // The message menu only exposes Reply/Edit while open; opening it is what
+  // makes those actions reachable (and locked while a send is pending).
+  const options = get('chat-messages-list').querySelector('.chat-msg-options');
+  options.open = true;
+  options.dispatchEvent({ type: 'toggle' });
   get('chat-message-input').value = 'Keep this draft';
   const picker = get('chat-file-input');
   picker.files = [{ name: 'rejected.pdf', type: 'application/pdf', size: 25 }];
@@ -1453,6 +1466,9 @@ test('Messenger keeps the original reply draft if another message is clicked dur
   const edit = actions.find((node) => node.textContent === 'Edit');
   const actionsLocked = reply.disabled && edit.disabled;
   reply.click();
+  assert.equal(get('chat-context-bar').hidden, true, 'a locked Reply click cannot start a reply');
+  assert.ok([...get('chat-messages-list').querySelectorAll('.chat-msg-options')].some((node) => node.open),
+    'a locked action cannot close the open menu');
   upload.reject(new SocialApiError(415, { error: { code: 'MIME_NOT_ALLOWED' } }));
   await flush();
 
@@ -2701,6 +2717,8 @@ test('UX-05/UX-06: attach menu Escape/outside/switch lifecycle & geolocation gua
 
     // UX-06: stale geolocation completion after thread switch does not open dialog
     env.doc.getElementById('chat-attach-menu-location').click();
+    await flush();
+    await flush();
     assert.equal(typeof geoSuccess, 'function');
     await env.chat.openConversation('alice');
     geoSuccess({ coords: { latitude: 21.02, longitude: 105.83 } });
@@ -2886,8 +2904,10 @@ function mockPositionRequests(t, doc) {
     dialog.open = false;
     dialog.dispatchEvent({ type: 'close' });
   };
-  return () => {
+  return async () => {
     doc.getElementById('chat-attach-menu-location').click();
+    await flush();
+    await flush();
     assert.equal(requests.length, 1);
     return requests.shift();
   };
@@ -2913,7 +2933,7 @@ test('location callbacks and confirmations stay bound to the original visible th
   await flush();
   await chat.openConversation('alice');
   input.value = 'draft for Alice';
-  const fromFeed = request();
+  const fromFeed = await request();
   chat.setActiveView('feed');
   fromFeed.ok(position);
   assert.equal(dialog.open, false, 'a delayed callback must not open a dialog over the feed');
@@ -2923,7 +2943,7 @@ test('location callbacks and confirmations stay bound to the original visible th
     () => chat.setActiveView('chat'),
     () => chat.openConversation('bob'),
   ]) {
-    const stale = request();
+    const stale = await request();
     await leave();
     await chat.openConversation('alice');
     stale.ok(position);
@@ -2931,8 +2951,8 @@ test('location callbacks and confirmations stay bound to the original visible th
     assert.equal(input.value, 'draft for Alice');
     assert.equal(status.textContent, '');
   }
-  const superseded = request();
-  const latest = request();
+  const superseded = await request();
+  const latest = await request();
   superseded.fail({ code: 1 });
   assert.match(status.textContent, /Locating|Đang xác định/i);
   latest.ok(position);
@@ -2944,12 +2964,12 @@ test('location callbacks and confirmations stay bound to the original visible th
   assert.equal(doc.getElementById('chat-location-coords').textContent, '');
   send.click();
   assert.equal(calls.sentMessages.length, 0);
-  request().ok(position);
+  (await request()).ok(position);
   send.click();
   await flush();
   assert.deepEqual(calls.sentMessages.map((m) => m.convId), ['bob']);
   dialog.showModal = undefined;
-  request().ok(position);
+  (await request()).ok(position);
   send.click();
   assert.equal(calls.sentMessages.length, 1, 'a missing confirmation UI must never auto-send coordinates');
 });
@@ -2970,12 +2990,12 @@ test('location sharing works in the desktop thread after mobile Back without rev
   chat.setActiveView('chat');
   await flush();
   await chat.openConversation('alice');
-  const stale = request();
+  const stale = await request();
   doc.getElementById('chat-back-btn').click();
   win.matchMedia = () => ({ matches: false });
   stale.ok(position);
   assert.equal(dialog.open, false);
-  request().ok(position);
+  (await request()).ok(position);
   assert.equal(dialog.open, true);
   doc.getElementById('chat-location-send').click();
   await flush();
@@ -3025,7 +3045,7 @@ test('W4-2 & W4-3: locationDialog closes on clear/view-switch, sendLocation lock
   await flush();
 
   // Switching to feed closes locationDialog and clears presence; returning re-reports presence.
-  request().ok({ coords: { latitude: 10.7, longitude: 106.6 } });
+  (await request()).ok({ coords: { latitude: 10.7, longitude: 106.6 } });
   assert.equal(dlg.open, true);
   env.chat.setActiveView('feed');
   assert.equal(dlg.open, false);
@@ -3047,7 +3067,7 @@ test('W4-2 & W4-3: locationDialog closes on clear/view-switch, sendLocation lock
   // sendLocation scopes sendFailed to originating thread rather than overwriting active thread B.
   await env.chat.openConversation('conv-a');
   await flush();
-  request().ok({ coords: { latitude: 10.7, longitude: 106.6 } });
+  (await request()).ok({ coords: { latitude: 10.7, longitude: 106.6 } });
   env.doc.getElementById('chat-location-send').click();
   assert.equal(typeof failSend, 'function');
   await env.chat.openConversation('conv-b');
@@ -3172,7 +3192,11 @@ async function askFixture(t, askConversation, overrides = {}) {
   };
   await chat.openConversation('alice');
   const trigger = get('chat-ask-open');
+  // Ask loads lazily on first open: the first click resolves the module, then
+  // re-opens the dialog through the real trigger handler.
   trigger.click();
+  await flush();
+  await flush();
   const input = get('chat-ask-input');
   const submit = () => get('chat-ask-form').dispatchEvent({ type: 'submit', preventDefault() {} });
   const ask = (question = 'When?') => {
@@ -5769,6 +5793,8 @@ test('UX-polish: context-aware Ask AI suggestions, floating options/reactions, a
   // 1. Direct chat always offers 3 personal suggestions (including media/link search) and zero group wording
   await env.chat.openConversation('c-dm-alice');
   env.doc.getElementById('chat-ask-open').click();
+  await flush();
+  await flush();
   const dmSuggestions = env.doc.getElementById('chat-ask-examples').children.map((n) => n.textContent);
   assert.equal(dmSuggestions.length, 3);
   assert.ok(dmSuggestions.some((s) => /tệp|liên kết|ảnh/i.test(s)));
@@ -8168,8 +8194,8 @@ test('thread re-render keeps keyboard focus on the activated message control', a
   const list = env.get('chat-messages-list');
   const rowOf = (id) => list.querySelector(`[data-message-id="${id}"]`);
 
-  // Reaction pill: a peer reaction update replaces the list; focus stays on the
-  // same emoji pill instead of jumping to the bubble or body.
+  // Reaction update on another row patches only that row: the untouched row,
+  // its pill and its focus are preserved (no full list rebuild).
   const pill = rowOf('m-react').querySelector('.chat-reaction-pill');
   pill.focus();
   assert.equal(env.doc.activeElement, pill);
@@ -8177,12 +8203,14 @@ test('thread re-render keeps keyboard focus on the activated message control', a
     eventType: 'REACTION_UPDATED', conversationId: 'alice',
     payload: { messageId: 'm-own', reactions: [{ emoji: '❤️', count: 1, userIds: ['u-alice'] }] },
   });
-  const restoredPill = rowOf('m-react').querySelector('.chat-reaction-pill');
-  assert.notEqual(restoredPill, pill, 'the row was rebuilt');
-  assert.equal(env.doc.activeElement, restoredPill, 'focus follows the same reaction pill');
-  assert.equal(restoredPill.dataset.emoji, '👍');
+  const untouchedPill = rowOf('m-react').querySelector('.chat-reaction-pill');
+  assert.equal(untouchedPill, pill, 'untouched row keeps its pill element');
+  assert.equal(env.doc.activeElement, untouchedPill, 'focus stays on the untouched reaction pill');
+  assert.equal(untouchedPill.dataset.emoji, '👍');
+  assert.equal(rowOf('m-own').querySelector('.chat-reaction-pill').textContent, '❤️1');
 
-  // Open the message menu, focus an action, and rebuild: the menu action keeps focus.
+  // Open the message menu, focus an action, and patch the other row: the open
+  // menu and its focus survive untouched.
   const options = rowOf('m-own').querySelector('.chat-msg-options');
   options.open = true;
   options.dispatchEvent({ type: 'toggle' });
@@ -8192,10 +8220,31 @@ test('thread re-render keeps keyboard focus on the activated message control', a
     eventType: 'REACTION_UPDATED', conversationId: 'alice',
     payload: { messageId: 'm-react', reactions: [{ emoji: '👍', count: 2, userIds: ['u-alice', 'u-me'] }] },
   });
-  const restoredReply = rowOf('m-own').querySelector('[data-chat-action="reply"]');
-  assert.notEqual(restoredReply, reply);
-  assert.equal(env.doc.activeElement, restoredReply, 'focus stays on the same menu action');
+  const keptReply = rowOf('m-own').querySelector('[data-chat-action="reply"]');
+  assert.equal(keptReply, reply, 'untouched menu action keeps its element');
+  assert.equal(env.doc.activeElement, keptReply, 'focus stays on the same menu action');
   assert.equal(rowOf('m-own').querySelector('.chat-msg-options').open, true, 'the menu stays open');
+  assert.equal(rowOf('m-react').querySelector('.chat-reaction-pill').textContent, '👍2');
+
+  // Focused pill inside the row whose reaction strip is replaced keeps focus.
+  env.getStompHooks().onTopicEvent({
+    eventType: 'REACTION_UPDATED', conversationId: 'alice',
+    payload: { messageId: 'm-react', reactions: [{ emoji: '👍', count: 1, userIds: ['u-alice'] }, { emoji: '❤️', count: 1, userIds: ['u-me'] }] },
+  });
+  const keptRow = rowOf('m-own');
+  assert.equal(keptRow.querySelector('[data-chat-action="reply"]'), reply, 'other rows are not rebuilt');
+  keptRow.querySelector('.chat-msg-options').open = false;
+  keptRow.querySelector('.chat-msg-options').dispatchEvent({ type: 'toggle' });
+  const refreshedPill = rowOf('m-react').querySelector('.chat-reaction-pill[data-emoji="👍"]');
+  refreshedPill.focus();
+  env.getStompHooks().onTopicEvent({
+    eventType: 'REACTION_UPDATED', conversationId: 'alice',
+    payload: { messageId: 'm-react', reactions: [{ emoji: '❤️', count: 1, userIds: ['u-me'] }] },
+  });
+  const restoredPill = rowOf('m-react').querySelector('.chat-reaction-pill');
+  assert.notEqual(restoredPill, refreshedPill, 'updated row replaced its reaction strip');
+  assert.equal(env.doc.activeElement, rowOf('m-react').querySelector('.chat-msg-bubble'), 'focus falls back when the focused pill disappears');
+  assert.equal(restoredPill.dataset.emoji, '❤️');
 
   // If the focused pill disappears with the reaction, focus falls to the
   // focusable message bubble instead of <body>.
@@ -8208,6 +8257,210 @@ test('thread re-render keeps keyboard focus on the activated message control', a
   const bubble = rowOf('m-react').querySelector('.chat-msg-bubble');
   assert.equal(rowOf('m-react').querySelector('.chat-reaction-pill'), null);
   assert.equal(env.doc.activeElement, bubble, 'focus falls back to the message bubble');
+});
+
+test('WEB-P1-2: reaction, edit, recall and quote updates patch only the affected row in place', async (t) => {
+  const items = [
+    {
+      id: 'm-peer', conversationId: 'alice', seq: 1, senderId: 'u-alice', senderDisplayName: 'alice',
+      type: 'TEXT', content: 'Peer hello', createdAt: '2026-12-01T12:00:00Z',
+      reactions: [{ emoji: '👍', count: 1, userIds: ['u-alice'] }],
+    },
+    { id: 'm-own', conversationId: 'alice', seq: 2, senderId: 'u-me', senderDisplayName: 'Me', type: 'TEXT', content: 'Mine', createdAt: '2026-12-01T12:01:00Z' },
+    {
+      id: 'm-quote', conversationId: 'alice', seq: 3, senderId: 'u-alice', senderDisplayName: 'alice', type: 'TEXT',
+      content: 'Quoting you', createdAt: '2026-12-01T12:02:00Z',
+      replyTo: { id: 'm-own', senderId: 'u-me', content: 'Mine', type: 'TEXT' },
+    },
+    { id: 'm-own2', conversationId: 'alice', seq: 4, senderId: 'u-me', senderDisplayName: 'Me', type: 'TEXT', content: 'Second own', createdAt: '2026-12-01T12:03:00Z' },
+    { id: 'm-peer2', conversationId: 'alice', seq: 5, senderId: 'u-alice', senderDisplayName: 'alice', type: 'TEXT', content: 'Other peer', createdAt: '2026-12-01T12:04:00Z' },
+  ];
+  const env = await openMessengerFixture({
+    listMessages: async () => ({ items, hasMore: false }),
+    editMessage: async (convId, msgId, content) => ({
+      ...items.find((m) => m.id === msgId), id: msgId, content, editedAt: '2026-12-01T12:10:00Z',
+    }),
+  });
+  t.after(() => env.chat.clear());
+  await env.chat.openConversation('alice');
+  await flush();
+  const { get, doc } = env;
+  const list = get('chat-messages-list');
+  let replaceCalls = 0;
+  const nativeReplace = list.replaceChildren.bind(list);
+  list.replaceChildren = (...nodes) => { replaceCalls += 1; return nativeReplace(...nodes); };
+  const rowOf = (id) => list.querySelector(`[data-message-id="${id}"]`);
+  const snapshotRows = () => Object.fromEntries(items.map((m) => [m.id, rowOf(m.id)]));
+  const openMenu = (id) => {
+    const options = rowOf(id).querySelector('.chat-msg-options');
+    options.open = true;
+    options.dispatchEvent({ type: 'toggle' });
+    return options;
+  };
+
+  // 1) Reaction pill click: only m-peer's strip is replaced, focus follows the pill.
+  let rows = snapshotRows();
+  const pill = rowOf('m-peer').querySelector('.chat-reaction-pill');
+  pill.focus();
+  pill.click();
+  await flush();
+  await flush();
+  assert.equal(replaceCalls, 0, 'reaction must not rebuild the thread list');
+  assert.equal(rowOf('m-peer'), rows['m-peer']);
+  for (const id of ['m-own', 'm-quote', 'm-own2', 'm-peer2']) assert.equal(rowOf(id), rows[id], `${id} row element is untouched`);
+  const updatedPill = rowOf('m-peer').querySelector('.chat-reaction-pill');
+  assert.notEqual(updatedPill, pill, 'the reaction strip itself is replaced');
+  assert.match(updatedPill.textContent, /2/);
+  assert.equal(updatedPill.classList.contains('is-mine'), true);
+  assert.equal(doc.activeElement, updatedPill, 'focus follows the same emoji pill');
+
+  // 2) Realtime reaction: the strip is inserted before the message options.
+  rows = snapshotRows();
+  env.getStompHooks().onTopicEvent({
+    eventType: 'REACTION_UPDATED', conversationId: 'alice',
+    payload: { messageId: 'm-own', reactions: [{ emoji: '❤️', count: 1, userIds: ['u-alice'] }] },
+  });
+  assert.equal(replaceCalls, 0, 'realtime reaction must not rebuild the thread list');
+  for (const id of ['m-peer', 'm-quote', 'm-own2', 'm-peer2']) assert.equal(rowOf(id), rows[id]);
+  assert.equal(rowOf('m-own'), rows['m-own'], 'the updated row keeps its element');
+  const ownChildren = rowOf('m-own').children;
+  const ownTray = rowOf('m-own').querySelector('.chat-reactions-bar');
+  const ownOptions = rowOf('m-own').querySelector('.chat-msg-options');
+  assert.ok(ownTray && ownChildren.indexOf(ownTray) < ownChildren.indexOf(ownOptions), 'reaction strip sits before the options menu');
+  assert.match(ownTray.textContent, /❤️1/);
+
+  // 3) Edit: text node updated in place plus edited marker, no rebuild.
+  rows = snapshotRows();
+  const ownTextEl = rowOf('m-own').querySelector('.chat-msg-text');
+  openMenu('m-own').querySelector('[data-chat-action="edit"]').click();
+  get('chat-message-input').value = 'Edited own text';
+  get('chat-composer-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  await flush();
+  await flush();
+  assert.equal(replaceCalls, 0, 'edit must not rebuild the thread list');
+  for (const id of ['m-peer', 'm-quote', 'm-own2', 'm-peer2']) assert.equal(rowOf(id), rows[id]);
+  assert.equal(rowOf('m-own'), rows['m-own']);
+  assert.equal(rowOf('m-own').querySelector('.chat-msg-text'), ownTextEl, 'the text node element is reused');
+  assert.equal(ownTextEl.textContent, 'Edited own text');
+  const editedMeta = rowOf('m-own').querySelector('.chat-msg-meta');
+  assert.ok(editedMeta?.querySelector('.chat-msg-edited'));
+  assert.equal(editedMeta.children[0].classList.contains('chat-msg-time'), true, 'time disclosure stays first in meta');
+  assert.equal(editedMeta.children[1].classList.contains('chat-msg-edited'), true);
+  assert.equal(doc.activeElement?.id, 'chat-message-input', 'composer focus is unchanged');
+
+  // 4) Recall through the live delete frame also refreshes the quoting row in place.
+  rows = snapshotRows();
+  const oldBubble = rowOf('m-own').querySelector('.chat-msg-bubble');
+  env.getStompHooks().onTopicEvent({
+    eventType: 'MESSAGE_DELETED', conversationId: 'alice', payload: { messageId: 'm-own', seq: 2 },
+  });
+  assert.equal(replaceCalls, 0, 'recall must not rebuild the thread list');
+  for (const id of ['m-peer', 'm-own2', 'm-peer2']) assert.equal(rowOf(id), rows[id]);
+  assert.equal(rowOf('m-quote'), rows['m-quote'], 'quoting row keeps its element');
+  assert.equal(rowOf('m-own'), rows['m-own'], 'recalled row keeps its position element');
+  const recalledBubble = rowOf('m-own').querySelector('.chat-msg-bubble');
+  assert.notEqual(recalledBubble, oldBubble, 'recalled bubble is replaced');
+  assert.equal(recalledBubble.classList.contains('is-recalled'), true);
+  assert.equal(recalledBubble.querySelector('.chat-msg-text').textContent, 'Message recalled');
+  assert.equal(rowOf('m-own').querySelector('.chat-msg-options'), null, 'recalled row drops its options menu');
+  assert.equal(rowOf('m-own').querySelector('.chat-reactions-bar'), null, 'recalled row drops its reactions');
+  assert.equal(rowOf('m-quote').querySelector('.chat-quote-snippet').textContent, 'Message recalled');
+  assert.equal(rowOf('m-quote').querySelector('.chat-reaction-pill, .chat-msg-options') !== null, true, 'quoting row keeps its controls');
+
+  // 5) Recall through the message menu (own HTTP flow).
+  openMenu('m-own2').querySelector('[data-chat-action="recall"]').click();
+  await flush();
+  await flush();
+  assert.equal(replaceCalls, 0, 'menu recall must not rebuild the thread list');
+  for (const id of ['m-peer', 'm-peer2']) assert.equal(rowOf(id), rows[id]);
+  assert.equal(rowOf('m-own2'), rows['m-own2']);
+  assert.equal(rowOf('m-own2').querySelector('.chat-msg-bubble').classList.contains('is-recalled'), true);
+  assert.equal(rowOf('m-own2').querySelector('.chat-msg-options'), null);
+
+  // 6) painted messages stay in sync: a newer peer suffix still appends without a rebuild.
+  const beforeAppend = snapshotRows();
+  env.getStompHooks().onTopicEvent({
+    eventType: 'MESSAGE_CREATED', conversationId: 'alice',
+    payload: {
+      id: 'm-new', conversationId: 'alice', seq: 6, senderId: 'u-alice', senderDisplayName: 'alice',
+      type: 'TEXT', content: 'Fresh peer message', createdAt: '2026-12-01T12:05:00Z',
+    },
+  });
+  assert.equal(replaceCalls, 0, 'a new peer suffix appends after in-place updates');
+  for (const id of ['m-peer', 'm-quote', 'm-own2', 'm-peer2']) assert.equal(rowOf(id), beforeAppend[id]);
+  assert.equal(rowOf('m-new')?.querySelector('.chat-msg-text').textContent, 'Fresh peer message');
+
+  // 7) Structural updates still fall back to the full renderer.
+  env.getStompHooks().onTopicEvent({
+    eventType: 'MESSAGE_UPDATED', conversationId: 'alice',
+    payload: { id: 'm-peer2', replyTo: { id: 'm-own2', senderId: 'u-me', senderDisplayName: 'Me', content: 'Second own', type: 'TEXT' } },
+  });
+  assert.equal(replaceCalls, 1, 'a structural change falls back to a full render');
+  assert.match(rowOf('m-peer2').querySelector('.chat-quote-snippet').textContent, /Second own/);
+});
+
+test('WEB-P1-2: reaction tray and repeated reaction updates read fresh reaction state', async (t) => {
+  const items = [{
+    id: 'm-a', conversationId: 'alice', seq: 1, senderId: 'u-alice', senderDisplayName: 'alice',
+    type: 'TEXT', content: 'Hello', createdAt: '2026-12-01T12:00:00Z',
+    reactions: [{ emoji: '👍', count: 1, userIds: ['u-alice'] }],
+  }];
+  const env = await openMessengerFixture({ listMessages: async () => ({ items, hasMore: false }) });
+  t.after(() => env.chat.clear());
+  await env.chat.openConversation('alice');
+  await flush();
+  const { get, calls } = env;
+  const list = get('chat-messages-list');
+  let replaceCalls = 0;
+  const nativeReplace = list.replaceChildren.bind(list);
+  list.replaceChildren = (...nodes) => { replaceCalls += 1; return nativeReplace(...nodes); };
+
+  // Add my reaction through the pill, then open the bubble reaction tray.
+  list.querySelector('.chat-reaction-pill').click();
+  await flush();
+  await flush();
+  assert.deepEqual(calls.reactions.at(-1), { msgId: 'm-a', emoji: '👍', add: true });
+  const bubble = list.querySelector('.chat-msg-bubble');
+  bubble.dispatchEvent({ type: 'keydown', key: 'ArrowDown', preventDefault() {}, stopPropagation() {} });
+  const mine = list.querySelector('.reaction-picker-tray [data-emoji="👍"]');
+  assert.ok(mine, 'the reaction tray opens on the bubble');
+  assert.equal(mine.getAttribute('aria-pressed'), 'true', 'tray reflects the fresh by-me reaction');
+  mine.click();
+  await flush();
+  await flush();
+  assert.equal(calls.reactions.at(-1).add, false, 'choosing the active emoji removes my reaction');
+  assert.equal(replaceCalls, 0, 'all reaction updates stay in place');
+  assert.match(list.querySelector('.chat-reaction-pill').textContent, /1/);
+  assert.equal(list.querySelector('.chat-reaction-pill').classList.contains('is-mine'), false);
+});
+
+test('WEB-P1-2: recall of an off-page quoted message patches only the quoting row', async (t) => {
+  const items = [
+    {
+      id: 'reply-1', conversationId: 'alice', seq: 1, senderId: 'u-alice', senderDisplayName: 'alice', type: 'TEXT',
+      content: 'Replying', createdAt: '2026-12-01T12:00:00Z',
+      replyTo: { id: 'quoted-off-page', senderId: 'u-me', content: 'Original quote', type: 'TEXT' },
+    },
+    { id: 'plain', conversationId: 'alice', seq: 2, senderId: 'u-alice', senderDisplayName: 'alice', type: 'TEXT', content: 'Plain', createdAt: '2026-12-01T12:01:00Z' },
+  ];
+  const env = await openMessengerFixture({ listMessages: async () => ({ items, hasMore: false }) });
+  t.after(() => env.chat.clear());
+  await env.chat.openConversation('alice');
+  await flush();
+  const list = env.get('chat-messages-list');
+  let replaceCalls = 0;
+  const nativeReplace = list.replaceChildren.bind(list);
+  list.replaceChildren = (...nodes) => { replaceCalls += 1; return nativeReplace(...nodes); };
+  const rowOf = (id) => list.querySelector(`[data-message-id="${id}"]`);
+  const replyRow = rowOf('reply-1');
+  const plainRow = rowOf('plain');
+  env.getStompHooks().onTopicEvent({
+    eventType: 'MESSAGE_DELETED', conversationId: 'alice', payload: { messageId: 'quoted-off-page' },
+  });
+  assert.equal(replaceCalls, 0, 'quote-only recall stays in place');
+  assert.equal(rowOf('reply-1'), replyRow);
+  assert.equal(rowOf('plain'), plainRow);
+  assert.equal(rowOf('reply-1').querySelector('.chat-quote-snippet').textContent, 'Message recalled');
 });
 
 test('attachment-only send renders a visible upload placeholder until the upload finishes', async (t) => {

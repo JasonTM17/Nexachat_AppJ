@@ -40,6 +40,7 @@ function createStubDocument() {
     const node = {
       tagName: String(tag).toUpperCase(),
       id: '',
+      parentElement: null,
       children: [],
       dataset: {},
       hidden: false,
@@ -77,8 +78,39 @@ function createStubDocument() {
         for (const fn of list) fn.call(node, event);
         return true;
       },
-      append(...nodes) { this.children.push(...nodes); },
-      replaceChildren(...nodes) { this.children = [...nodes]; },
+      append(...nodes) {
+        for (const node of nodes) {
+          if (node && typeof node === 'object') node.parentElement = this;
+          this.children.push(node);
+        }
+      },
+      replaceChildren(...nodes) {
+        for (const child of this.children) {
+          if (child && typeof child === 'object') child.parentElement = null;
+        }
+        this.children = [];
+        this.append(...nodes);
+      },
+      remove() {
+        const parent = this.parentElement;
+        if (!parent) return;
+        const index = parent.children.indexOf(this);
+        if (index >= 0) parent.children.splice(index, 1);
+        this.parentElement = null;
+      },
+      querySelector(selector) {
+        const cls = String(selector || '').startsWith('.') ? String(selector).slice(1) : null;
+        if (!cls) return null;
+        const visit = (node) => {
+          for (const child of node?.children || []) {
+            if (child?.classList?.contains(cls)) return child;
+            const found = visit(child);
+            if (found) return found;
+          }
+          return null;
+        };
+        return visit(this);
+      },
       contains(target) { return target === this || this.children.some((child) => child === target || child?.contains?.(target)); },
       focus() { if (!this.hidden && !this.disabled) doc.activeElement = this; },
       blur() { if (doc.activeElement === this) doc.activeElement = doc.body; },
@@ -456,6 +488,7 @@ test('like toggles through comment reactions, preserves focus and surfaces failu
   const item = () => h.byId('shorts-comments-list').children[0];
   const like = () => findByClass(item(), 'shorts-comment-like')[0];
 
+  const originalItem = item();
   const originalLike = like();
   originalLike.focus();
   assert.equal(h.doc.activeElement, originalLike);
@@ -466,10 +499,11 @@ test('like toggles through comment reactions, preserves focus and surfaces failu
   assert.equal(unlike.path, `/comments/c-1/reactions/${encodeURIComponent('👍')}`);
   assert.equal(unlike.method, 'DELETE');
   const afterUnlike = like();
-  assert.notEqual(afterUnlike, originalLike, 'row re-rendered to sync reaction state');
+  assert.equal(item(), originalItem, 'like updates in place without rebuilding the row');
+  assert.equal(afterUnlike, originalLike, 'the like button itself is updated in place');
   assert.equal(afterUnlike.getAttribute('aria-pressed'), 'false');
   assert.equal(afterUnlike.textContent, 'Thích');
-  assert.equal(h.doc.activeElement, afterUnlike, 'focus returns to the refreshed like button');
+  assert.equal(h.doc.activeElement, afterUnlike, 'focus stays on the same like button');
 
   afterUnlike.dispatchEvent(new Event('click'));
   await flush();
@@ -488,6 +522,82 @@ test('like toggles through comment reactions, preserves focus and surfaces failu
   assert.equal(h.byId('shorts-comments-status').getAttribute('data-tone'), 'error');
   assert.equal(h.byId('shorts-comments-status').hidden, false);
   assert.equal(h.byId('shorts-comments-feedback').hidden, false);
+});
+
+test('comment like, reply-select, cancel and delete patch only the affected nodes in place', async () => {
+  const other = {
+    id: 'o-1', author: { id: 'u-1', displayName: 'Nguyễn An' }, body: 'Other comment', mine: false,
+    createdAt: '2026-12-18T10:00:00Z', reactions: [{ emoji: '👍', count: 2, mine: true }],
+  };
+  const parent = {
+    id: 'p-1', author: { id: 'me', displayName: 'Minh An' }, body: 'Parent comment', mine: true,
+    createdAt: '2026-12-18T11:00:00Z', reactions: [],
+  };
+  const reply = {
+    id: 'r-1', author: { id: 'u-2', displayName: 'Khánh Quốc' }, body: 'Reply comment',
+    createdAt: '2026-12-18T12:00:00Z', parentCommentId: 'p-1', parentAuthorName: 'Minh An', reactions: [],
+  };
+  let deletes = 0;
+  let reactionCalls = 0;
+  const h = harness({
+    page: { items: [other, parent, reply], nextCursor: null },
+    onRequest: (path, options) => {
+      if (path.startsWith('/comments/o-1/reactions/') && (options.method === 'PUT' || options.method === 'DELETE')) {
+        reactionCalls += 1;
+        return { reactions: [{ emoji: '👍', count: options.method === 'PUT' ? 3 : 2, mine: options.method === 'PUT' }] };
+      }
+      if (path === '/comments/p-1' && options.method === 'DELETE') { deletes += 1; return {}; }
+      return undefined;
+    },
+  });
+  await h.open();
+  const list = h.byId('shorts-comments-list');
+  const [otherRow, parentRow, replyRow] = list.children;
+  assert.equal(replyRow.className, 'shorts-comment-item is-reply');
+  assert.ok(replyRow.querySelector('.shorts-comment-parent'));
+  const likeButtons = () => findByClass(list, 'shorts-comment-like');
+  const replyButtons = () => findByClass(list, 'shorts-comment-reply');
+  const originalLike = likeButtons()[0];
+  const originalReply = replyButtons()[0];
+
+  // Like: only the button's state changes, every row node survives.
+  originalLike.dispatchEvent(new Event('click'));
+  await flush();
+  await flush();
+  assert.equal(reactionCalls, 1);
+  assert.deepEqual(list.children, [otherRow, parentRow, replyRow], 'like keeps every row node');
+  assert.equal(likeButtons()[0], originalLike, 'like button is updated in place');
+  assert.equal(originalLike.getAttribute('aria-pressed'), 'false');
+  assert.match(originalLike.textContent, /· 2/);
+
+  // Reply select / switch / cancel: aria-pressed moves between buttons and the reply bar follows.
+  const replyBar = h.byId('shorts-comment-reply-bar');
+  replyButtons()[0].dispatchEvent(new Event('click'));
+  assert.equal(replyBar.hidden, false);
+  assert.equal(replyButtons()[0].getAttribute('aria-pressed'), 'true');
+  assert.equal(replyButtons()[0], originalReply, 'reply button is updated in place');
+  assert.deepEqual(list.children, [otherRow, parentRow, replyRow], 'reply select keeps every row node');
+  replyButtons()[1].dispatchEvent(new Event('click'));
+  assert.equal(replyButtons()[0].getAttribute('aria-pressed'), 'false', 'previous reply button clears aria-pressed');
+  assert.equal(replyButtons()[1].getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(list.children, [otherRow, parentRow, replyRow]);
+  h.byId('shorts-comment-reply-cancel').dispatchEvent(new Event('click'));
+  assert.equal(replyButtons()[1].getAttribute('aria-pressed'), 'false');
+  assert.equal(replyBar.hidden, true);
+  assert.deepEqual(list.children, [otherRow, parentRow, replyRow], 'cancel keeps every row node');
+
+  // Delete the parent: only its article is removed; its reply is promoted in place
+  // and the unrelated row keeps its element.
+  const delBtn = findByClass(parentRow, 'shorts-comment-delete')[0];
+  delBtn.dispatchEvent(new Event('click'));
+  await flush();
+  await flush();
+  assert.equal(deletes, 1);
+  assert.equal(list.children.length, 2);
+  assert.equal(list.children[0], otherRow, 'unrelated row keeps its node');
+  assert.equal(list.children[1], replyRow, 'the reply row keeps its node');
+  assert.equal(replyRow.className, 'shorts-comment-item', 'reply becomes a top-level row in place');
+  assert.equal(replyRow.querySelector('.shorts-comment-parent'), null, 'reply parent label is removed in place');
 });
 
 test('reply selects a target, sends parentCommentId, groups the reply and can be cancelled', async () => {
