@@ -522,3 +522,58 @@ html[data-signed-in-hint] .social-layout {
   height: 4px;
   border-block: 1px solid currentColor;
 }
+
+/* ---------------------------------------------------------------------------
+ * Motion, loading and focus polish.
+ * ------------------------------------------------------------------------- */
+
+/* Skeletons: flat neutral blocks by default and under reduced motion; the
+   sheen sweep only runs when motion is welcome. */
+@keyframes social-skeleton-sweep {
+  from { background-position: 180% 0; }
+  to { background-position: -80% 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton-bar,
+  .skeleton-avatar,
+  .skeleton-circle,
+  .skeleton-media,
+  .skeleton-pills span {
+    background-image: linear-gradient(100deg, transparent 24%, var(--skeleton-sheen) 46%, transparent 68%);
+    background-size: 220% 100%;
+    background-repeat: no-repeat;
+    animation: social-skeleton-sweep 1.5s linear infinite;
+  }
+}
+
+.home-nav button,
+.home-person {
+  transition: background-color var(--motion-base) var(--ease-out), color var(--motion-base) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
+}
+
+.home-person:active { background: var(--surface-high); }
+
+.composer-head .composer-prompt {
+  transition: background-color var(--motion-base) var(--ease-out), color var(--motion-base) var(--ease-out),
+    border-color var(--motion-base) var(--ease-out);
+}
+
+.feed-filter-pill {
+  transition: background-color var(--motion-base) var(--ease-out), color var(--motion-base) var(--ease-out),
+    border-color var(--motion-base) var(--ease-out), transform var(--motion-fast) var(--ease-out);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .feed-filter-pill:active { transform: scale(0.97); }
+  .home-nav button:active,
+  .home-person:active { transform: scale(0.985); }
+}
+
+/* Two-tone keyboard focus: a surface-coloured gap ring inside the solid
+   primary outline already declared by the shared :focus-visible rule.
+   Pointer focus never matches, and text fields keep their own focus rings. */
+:where(a, button, summary, [role="button"]):focus-visible {
+  box-shadow: 0 0 0 2px var(--surface-lowest);
+}

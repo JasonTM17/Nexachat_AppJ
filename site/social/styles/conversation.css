@@ -1135,3 +1135,18 @@ body:has(.personal-wallpaper:not([hidden])) :is(.home-nav, .home-online) {
   color: var(--cta-text);
 }
 #chat-wallpaper-apply { margin: 0; }
+
+/* ---------------------------------------------------------------------------
+ * Motion & state feedback: call toast slides in below the safe area.
+ * ------------------------------------------------------------------------- */
+
+@keyframes chat-call-toast-in {
+  from { opacity: 0; transform: translate(-50%, -6px); }
+  to { opacity: 1; transform: translateX(-50%); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat-call-toast:not([hidden]) {
+    animation: chat-call-toast-in var(--motion-base) var(--ease-out);
+  }
+}

@@ -1,1 +1,0 @@
-import{r as a,aN as t}from"./index-BYR8AjAv.js";function s(e){a.useEffect(()=>{if(!e)return;const n=r=>{r.preventDefault(),r.returnValue=""};return window.addEventListener("beforeunload",n),()=>window.removeEventListener("beforeunload",n)},[e]),t(e)}export{s as u};

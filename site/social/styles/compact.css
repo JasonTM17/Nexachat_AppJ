@@ -449,3 +449,24 @@
 .chat-location-coords { margin: 0; font-variant-numeric: tabular-nums; }
 .chat-location-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .chat-location-dialog-actions .button { margin-top: 0; }
+
+/* ---------------------------------------------------------------------------
+ * Motion & state feedback (mobile dock tabs, attach menu).
+ * Overrides the compact block above so the shared easing tokens apply.
+ * ------------------------------------------------------------------------- */
+
+@media (max-width: 860px) {
+  .header-nav-tab {
+    transition: background-color var(--motion-base) var(--ease-out), color var(--motion-base) var(--ease-out),
+      border-color var(--motion-base) var(--ease-out), box-shadow var(--motion-base) var(--ease-out),
+      transform var(--motion-fast) var(--ease-out);
+  }
+}
+
+.chat-attach-menu-item {
+  transition: background-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat-attach-menu-item:active { transform: scale(0.98); }
+}

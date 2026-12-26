@@ -88,6 +88,13 @@ html:has(.workspace[data-active-view="chat"]:not([hidden])) {
   --scrollbar-thumb: rgb(24 24 27 / 0.16);
   --scrollbar-thumb-hover: rgb(24 24 27 / 0.3);
   --scrollbar-thumb-active: rgb(24 24 27 / 0.44);
+  /* Shared motion scale: short eased-out transitions; no continuous motion. */
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --motion-fast: 120ms;
+  --motion-base: 160ms;
+  --motion-slow: 200ms;
+  --skeleton-sheen: rgb(255 255 255 / 0.65);
   color-scheme: light;
 }
 
@@ -158,6 +165,7 @@ html:has(.workspace[data-active-view="chat"]:not([hidden])) {
   --scrollbar-thumb: rgb(255 255 255 / 0.14);
   --scrollbar-thumb-hover: rgb(255 255 255 / 0.26);
   --scrollbar-thumb-active: rgb(255 255 255 / 0.4);
+  --skeleton-sheen: rgb(255 255 255 / 0.07);
   color-scheme: dark;
 }
 
@@ -1845,3 +1853,37 @@ html:not([lang="en"]) .welcome-copy [lang="en"] {
   overflow-wrap: anywhere;
 }
 .auth-privacy-notice:hover { color: var(--primary); text-decoration-color: currentColor; }
+
+/* ---------------------------------------------------------------------------
+ * Motion & state feedback.
+ * Colour, border, shadow and <=2px transform transitions only; every entrance
+ * and press-scale is gated behind prefers-reduced-motion: no-preference. The
+ * global reduce rule in styles/dialogs.css keeps reduced users instant.
+ * ------------------------------------------------------------------------- */
+
+.button {
+  transition: background-color var(--motion-base) var(--ease-out), color var(--motion-base) var(--ease-out),
+    border-color var(--motion-base) var(--ease-out), box-shadow var(--motion-base) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
+}
+.composer-mark::after { transition: transform var(--motion-base) var(--ease-out); }
+
+.lang-button, .icon-text-button, .theme-toggle,
+.header-user-pill, .activity-trigger, .settings-trigger,
+.home-nav button, .home-person {
+  transition: background-color var(--motion-base) var(--ease-out), color var(--motion-base) var(--ease-out),
+    border-color var(--motion-base) var(--ease-out), box-shadow var(--motion-base) var(--ease-out);
+}
+
+.home-message-icon { transition: color var(--motion-base) var(--ease-out); }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Refines the pre-existing instant 0.985 press with the 0.98 motion scale. */
+  .button:active:not(:disabled) { transform: scale(0.98); }
+
+  .theme-toggle:active,
+  .icon-text-button:active,
+  .lang-button:active {
+    transform: scale(0.96);
+  }
+}
