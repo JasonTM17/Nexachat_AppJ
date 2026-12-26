@@ -434,6 +434,12 @@ test('command palette options never overlap on a 320px phone', async ({ page }) 
   await page.goto('/overview');
   await page.locator('.palette-trigger').click();
   await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeVisible();
+  await page.evaluate(async () => {
+    const palette = document.querySelector('.palette');
+    if (palette) {
+      await Promise.all(palette.getAnimations().map((a) => a.finished.catch(() => {})));
+    }
+  });
 
   const layout = await page.evaluate(() => {
     const list = document.querySelector('.palette-list') as HTMLElement;
