@@ -35,21 +35,28 @@ const DEFAULT_PURPOSE = 'routine_review';
 // IPv6 addresses are one long unbroken token. Inserting break opportunities
 // only after each colon keeps them readable in the full desktop table (where
 // the IP column is narrower than a 39-character address) instead of letting
-// `overflow-wrap: anywhere` split them mid-chunk.
+// `overflow-wrap: anywhere` split them mid-chunk. The parts sit inside one
+// `.audit-ip-value` wrapper so responsive card mode (where the cell is a grid
+// and every direct child becomes its own row) lays the address out as a single
+// flowing block instead of one grid row per colon chunk.
 function renderAuditIp(ip: string | null | undefined) {
   const value = ip ?? '-';
   if (!value.includes(':')) return value;
   const parts = value.split(':');
-  return parts.map((part, index) => (
-    <span key={index}>
-      {part}
-      {index < parts.length - 1 && (
-        <>
-          :<wbr />
-        </>
-      )}
+  return (
+    <span className="audit-ip-value">
+      {parts.map((part, index) => (
+        <span key={index}>
+          {part}
+          {index < parts.length - 1 && (
+            <>
+              :<wbr />
+            </>
+          )}
+        </span>
+      ))}
     </span>
-  ));
+  );
 }
 // Keep in sync with AdminAuditService callers. The quick-pick sends the exact
 // action string the server writes, so every entry returns matching rows.

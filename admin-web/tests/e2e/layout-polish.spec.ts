@@ -621,6 +621,138 @@ test('audit table fits 1025-1440px without sideways scroll, keeps IPv6 readable 
   await expect(card.locator('td[data-label="IP"]')).toContainText('2001:db8:1234:5678:9abc:def0:1234:5678');
 });
 
+test('audit card reflow keeps IPv6 in one flowing block at 1024px and 390px', async ({ page }) => {
+  await mockAdmin(page);
+
+  // Card mode turns every direct child of a <td> into its own grid row. The
+  // IPv6 colon chunks used to be eight direct <span> children, so the address
+  // stacked as eight one-chunk rows and the first card inflated to ~620px at
+  // 1024px and ~702px at 390px. The wrapper must keep the cell at one value
+  // child whose text flows across at most a couple of lines.
+  const measureCard = () => page.evaluate(() => {
+    const wrap = document.querySelector('.table-wrap.responsive-cards') as HTMLElement;
+    const first = wrap.querySelector('tbody tr') as HTMLElement;
+    const ipCell = first.querySelector('td.audit-ip-col') as HTMLElement;
+    const value = ipCell.querySelector('.audit-ip-value') as HTMLElement | null;
+    const parts = Array.from(ipCell.querySelectorAll('.audit-ip-value > span')) as HTMLElement[];
+    const clusterLines = (tops: number[]) => {
+      const sorted = [...tops].sort((a, b) => a - b);
+      let lines = 0;
+      let anchor: number | null = null;
+      for (const top of sorted) {
+        if (anchor === null || top - anchor > 3) {
+          lines += 1;
+          anchor = top;
+        }
+      }
+      return lines;
+    };
+    let valueLineCount = 0;
+    if (value) {
+      const range = document.createRange();
+      range.selectNodeContents(value);
+      const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 && r.height > 0);
+      valueLineCount = clusterLines(rects.map((r) => r.top));
+    }
+    const cells = Array.from(first.children).map((td) => ({
+      label: td.getAttribute('data-label'),
+      visible: td.getBoundingClientRect().width > 1 && td.getBoundingClientRect().height > 1,
+    }));
+    return {
+      cardH: Math.round(first.getBoundingClientRect().height),
+      wrapOverflow: wrap.scrollWidth - wrap.clientWidth,
+      docWidth: document.documentElement.scrollWidth,
+      cells,
+      ipDisplay: getComputedStyle(ipCell).display,
+      ipText: (ipCell.textContent ?? '').replace(/\s+/g, ' ').trim(),
+      ipCellH: Math.round(ipCell.getBoundingClientRect().height),
+      ipOverflow: ipCell.scrollWidth - ipCell.clientWidth,
+      ipChildCount: ipCell.children.length,
+      valueCount: ipCell.querySelectorAll('.audit-ip-value').length,
+      valueTag: value ? value.tagName : null,
+      valueText: value ? (value.textContent ?? '').trim() : null,
+      valueLines: valueLineCount,
+      partCount: parts.length,
+      partLines: clusterLines(parts.map((part) => part.getBoundingClientRect().top)),
+    };
+  });
+
+  for (const [width, height, maxCardH] of [[1024, 768, 470], [390, 844, 600]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.goto('/audit');
+    await expect(page.getByText('ALERT_RESOLVE', { exact: true })).toBeVisible();
+    const m = await measureCard();
+    // All seven cards keep their label and stay visible at <=1024px.
+    expect(m.cells.map((cell) => cell.label)).toEqual(
+      ['Time', 'Actor', 'Action', 'Target', 'Reason', 'IP', 'Detail'],
+    );
+    expect(m.cells.every((cell) => cell.visible), `card cells hidden at ${width}px`).toBe(true);
+    expect(m.ipDisplay).toBe('grid');
+    // The IP cell has exactly one value child: the wrapper, not eight spans.
+    expect(m.valueCount, `IPv6 wrappers at ${width}px`).toBe(1);
+    expect(m.valueTag, `IPv6 wrapper tag at ${width}px`).toBe('SPAN');
+    expect(m.ipChildCount, `IP cell grid children at ${width}px`).toBe(1);
+    expect(m.ipText).toBe('2001:db8:1234:5678:9abc:def0:1234:5678');
+    expect(m.valueText).toBe('2001:db8:1234:5678:9abc:def0:1234:5678');
+    // Eight colon chunks still exist, but they share 1-2 flowing lines instead
+    // of eight stacked grid rows.
+    expect(m.partCount, `IPv6 colon parts at ${width}px`).toBe(8);
+    expect(m.partLines, `IPv6 stacked part rows at ${width}px`).toBeLessThanOrEqual(2);
+    expect(m.valueLines, `IPv6 flowing lines at ${width}px`).toBeGreaterThan(0);
+    expect(m.valueLines, `IPv6 flowing lines at ${width}px`).toBeLessThanOrEqual(3);
+    expect(m.ipOverflow, `IPv6 overflows its cell at ${width}px`).toBeLessThanOrEqual(1);
+    expect(m.ipCellH, `IP card cell height at ${width}px`).toBeLessThan(100);
+    expect(m.cardH, `first audit card height at ${width}px`).toBeLessThan(maxCardH);
+    expect(m.wrapOverflow, `audit card wrap scrolls sideways at ${width}px`).toBeLessThanOrEqual(1);
+    expect(m.docWidth, `audit page overflows at ${width}px`).toBeLessThanOrEqual(width);
+  }
+
+  // Desktop 1280 keeps the Detail column, the non-wrapping "Show full" and the
+  // colon-chunk IPv6 wrapping inside a zero-overflow table.
+  await page.setViewportSize({ width: 1280, height: 768 });
+  await page.goto('/audit');
+  await expect(page.getByText('ALERT_RESOLVE', { exact: true })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Detail', exact: true })).toBeVisible();
+  const desktop = await page.evaluate(() => {
+    const wrap = document.querySelector('.table-wrap.responsive-cards') as HTMLElement;
+    const first = wrap.querySelector('tbody tr') as HTMLElement;
+    const ipCell = first.querySelector('td.audit-ip-col') as HTMLElement;
+    const detail = first.querySelector('td.audit-detail-col') as HTMLElement;
+    const toggle = detail.querySelector('.btn') as HTMLElement;
+    const range = document.createRange();
+    range.selectNodeContents(ipCell);
+    const ipTops = Array.from(range.getClientRects())
+      .filter((r) => r.width > 0 && r.height > 0)
+      .map((r) => Math.round(r.top));
+    return {
+      wrapOverflow: wrap.scrollWidth - wrap.clientWidth,
+      rowH: Math.round(first.getBoundingClientRect().height),
+      ipValueCount: ipCell.querySelectorAll('.audit-ip-value').length,
+      ipLines: new Set(ipTops).size,
+      ipOverflow: ipCell.scrollWidth - ipCell.clientWidth,
+      detailVisible: getComputedStyle(detail).display !== 'none',
+      toggleHeight: Math.round(toggle.getBoundingClientRect().height),
+      toggleLines: (() => {
+        const toggleRange = document.createRange();
+        toggleRange.selectNodeContents(toggle);
+        return new Set(
+          Array.from(toggleRange.getClientRects())
+            .filter((r) => r.width > 0 && r.height > 0)
+            .map((r) => Math.round(r.top)),
+        ).size;
+      })(),
+    };
+  });
+  expect(desktop.wrapOverflow, 'audit table scrolls sideways at 1280px').toBeLessThanOrEqual(1);
+  expect(desktop.rowH, 'audit row height at 1280px').toBeLessThan(160);
+  expect(desktop.detailVisible, 'Detail column hidden at 1280px').toBe(true);
+  expect(desktop.ipValueCount).toBe(1);
+  expect(desktop.ipLines, 'IPv6 lines at 1280px').toBeLessThanOrEqual(3);
+  expect(desktop.ipOverflow).toBeLessThanOrEqual(1);
+  expect(desktop.toggleLines, '"Show full" wrapped at 1280px').toBe(1);
+  expect(desktop.toggleHeight).toBeLessThanOrEqual(40);
+});
+
 test('reports summary balances 3x2 at 1025 and users keeps emails whole with grouped timestamps', async ({ page }) => {
   await mockAdmin(page);
   await page.setViewportSize({ width: 1025, height: 768 });

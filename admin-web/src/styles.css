@@ -1679,6 +1679,7 @@ a.kpi-link:hover { border-color: var(--primary); background: var(--row-hover); }
 .audit-detail-col .btn { white-space: nowrap; }
 /* IPv6 cells carry explicit <wbr> break points after each colon. */
 .audit-ip { overflow-wrap: normal; }
+.audit-ip-value { min-width: 0; }
 
 .drawer .table-wrap.responsive-cards {
   overflow: visible;
@@ -1842,6 +1843,9 @@ a.kpi-link:hover { border-color: var(--primary); background: var(--row-hover); }
     display: none;
   }
   .responsive-cards td.audit-detail-col { max-width: none; }
+  /* The wrapped IPv6 address is one card cell child; keep colon breaks first
+     and only fall back to an anywhere break if a chunk cannot fit its cell. */
+  .responsive-cards td.audit-ip-col .audit-ip-value { overflow-wrap: anywhere; }
   .responsive-cards td.truncate {
     max-width: none;
     overflow: visible;
