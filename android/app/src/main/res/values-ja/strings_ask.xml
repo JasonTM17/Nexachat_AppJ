@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ask_error_timed_out">Askの応答に時間がかかりすぎました。</string>
+    <string name="ask_error_temporarily_unavailable">現在回答できません。しばらくしてからもう一度お試しいただくか、特定の人物・場所・時期について質問してください。</string>
+    <string name="ask_error_context_changed">Askが回答を検索している間にチャットの内容が変更されました。</string>
+    <string name="ask_error_external_ai_unavailable">現在の権限設定では、この質問に外部AIを使用できません。</string>
+    <string name="ask_not_found_no_evidence">このチャットには該当する回答がまだありません。名前・トピック・時期を追加してみてください。</string>
+    <string name="ask_not_found_low_score">一致するメッセージはありますが、回答に十分な関連性がありません。人物・トピック・時期を指定してみてください。</string>
+    <string name="ask_not_found_context_suppressed">このチャット内の一部のメッセージはAIから除外されているため、回答に使用できません。チャット内の他の内容について質問してみてください。</string>
+    <string name="ask_clarify_hint_no_evidence">名前・トピック・時期を追加してみてください。</string>
+    <string name="ask_clarify_hint_low_score">メッセージや送信者をより具体的に指定して質問してみてください。</string>
+    <string name="ask_clarify_hint_context_suppressed">一部のメッセージがAIから除外されています。他の内容について質問してみてください。</string>
+    <string name="ask_clarify_hint_default">もう少し具体的に指定してみてください（例：名前や時期を追加）。</string>
+    <string name="ask_service_unavailable">このサーバーではAskを利用できません。</string>
+    <string name="ask_retry_available">もう一度質問できるようになりました。</string>
+    <string name="ask_conversation_fallback">会話</string>
+    <string name="ask_rate_limit_reached">Ask AIの利用上限に達しました。</string>
+    <plurals name="ask_rate_limited_retry_minutes">
+        <item quantity="other">約%d分後にもう一度お試しください。</item>
+    </plurals>
+</resources>

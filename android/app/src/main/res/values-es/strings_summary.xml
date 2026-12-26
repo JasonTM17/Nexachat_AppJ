@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="summary_overflow_action">Resumir conversación</string>
+    <plurals name="unread_banner_format">
+        <item quantity="one">%d sin leer · Resumen</item>
+        <item quantity="other">%d sin leer · Resumen</item>
+    </plurals>
+    <string name="unread_banner_dismiss">Descartar aviso</string>
+    <string name="summary_title">Resumen de la conversación</string>
+    <string name="summary_badge_local">Local</string>
+    <string name="summary_badge_ai">IA</string>
+    <string name="summary_language_title">Idioma del resumen</string>
+    <string name="summary_language_auto">Automático</string>
+    <string name="summary_language_follow_chat">Igual que la conversación</string>
+    <string name="summary_language_selection">Idioma del resumen, %1$s</string>
+    <string name="summary_language_fallback">El idioma seleccionado no estaba disponible. Mostrando el resumen en %1$s.</string>
+    <string name="summary_language_unknown">No se pudo verificar el idioma del resumen.</string>
+    <plurals name="summary_action_recent">
+        <item quantity="one">Resumir el último %1$d mensaje</item>
+        <item quantity="other">Resumir los últimos %1$d mensajes</item>
+    </plurals>
+    <string name="summary_note_cached">Resumen guardado</string>
+    <string name="summary_note_fallback_model">Escrito por el modelo de IA de respaldo.</string>
+    <string name="summary_note_no_consent">La IA externa está desactivada, por lo que este resumen se generó a partir de los mensajes.</string>
+    <string name="summary_note_llm_disabled">La IA externa no está disponible, por lo que este resumen se generó a partir de los mensajes.</string>
+    <string name="summary_note_llm_unavailable">La IA externa no respondió, por lo que este resumen se generó a partir de los mensajes.</string>
+    <string name="summary_note_no_external_context">Ningún mensaje de este rango puede enviarse a una IA externa.</string>
+    <string name="summary_note_context_omitted">Algunos mensajes se omitieron porque sus autores desactivaron la IA externa.</string>
+    <string name="summary_scope_unread">Sin leer</string>
+    <string name="summary_scope_last_n">Mensajes recientes</string>
+    <plurals name="summary_scope_last_n_format">
+        <item quantity="one">%1$d mensaje reciente</item>
+        <item quantity="other">%1$d mensajes recientes</item>
+    </plurals>
+    <string name="summary_scope_today">Hoy</string>
+    <string name="summary_section_overview">Vista general</string>
+    <string name="summary_section_key_points">Puntos clave</string>
+    <string name="summary_section_decisions">Decisiones</string>
+    <string name="summary_section_action_items">Acciones pendientes</string>
+    <string name="summary_section_questions">Preguntas abiertas</string>
+    <string name="summary_section_topics">Temas</string>
+    <string name="summary_citation_chip">↗ %1$s</string>
+    <string name="summary_citation_message">Mensaje</string>
+    <string name="summary_action_copy">Copiar</string>
+    <string name="summary_action_share">Compartir en el chat</string>
+    <string name="summary_action_regenerate">Regenerar</string>
+    <string name="summary_action_change_scope">Cambiar rango</string>
+    <string name="summary_action_retry">Reintentar</string>
+    <string name="summary_error_too_few">No hay suficientes mensajes</string>
+    <string name="summary_error_too_few_desc">El rango seleccionado necesita al menos 5 mensajes para generar un resumen.</string>
+    <string name="summary_error_rate_limited">Demasiadas solicitudes</string>
+    <string name="summary_error_rate_limited_desc">Inténtalo más tarde.</string>
+    <plurals name="summary_error_retry_seconds">
+        <item quantity="one">Inténtalo de nuevo en %d segundo.</item>
+        <item quantity="other">Inténtalo de nuevo en %d segundos.</item>
+    </plurals>
+    <plurals name="summary_error_retry_minutes">
+        <item quantity="one">Inténtalo de nuevo en aproximadamente %d minuto.</item>
+        <item quantity="other">Inténtalo de nuevo en aproximadamente %d minutos.</item>
+    </plurals>
+    <string name="summary_error_retry_ready">Ya puedes intentarlo de nuevo.</string>
+    <string name="summary_error_offline">Sin conexión. Revisa tu red e inténtalo de nuevo.</string>
+    <string name="summary_error_not_member">Ya no formas parte de esta conversación</string>
+    <string name="summary_error_consent_changed">El permiso para usar mensajes con IA ha cambiado</string>
+    <string name="summary_error_consent_changed_desc">Inténtalo de nuevo para generar un resumen con los permisos actuales.</string>
+    <string name="summary_error_e2ee_unavailable">Los resúmenes no están disponibles en chats cifrados</string>
+    <string name="summary_error_generic">No se pudo generar el resumen. Inténtalo de nuevo.</string>
+    <string name="summary_error_local_mode_unavailable">Este servidor no pudo proporcionar un resumen local.</string>
+    <string name="summary_copied_to_clipboard">Resumen copiado</string>
+    <string name="summary_loading_content_desc">Generando resumen…</string>
+    <string name="settings_ai_summary_consent_title">Funciones de IA externa</string>
+    <string name="dialog_ai_consent_title">¿Activar funciones de IA externa?</string>
+    <string name="dialog_ai_consent_message">NexaChat puede enviar tus preguntas de Ask, preguntas y respuestas recientes verificadas, fragmentos de mensajes para resúmenes y el texto completo de los mensajes que traduces a un servicio de IA externa. NexaChat oculta algunos datos, como correos electrónicos y números de teléfono, en preguntas, fragmentos y contexto del resumen; el mensaje que pides traducir y tu glosario se envían sin ocultar.</string>
+    <string name="dialog_ai_consent_confirm">Aceptar</string>
+    <string name="dialog_ai_consent_dismiss">Cancelar</string>
+    <string name="settings_consent_update_failed">No se pudieron actualizar los ajustes de IA. Inténtalo de nuevo.</string>
+    <string name="cd_summary_close">Cerrar resumen</string>
+    <string name="cd_summary_citation_from">Abrir mensaje de %1$s</string>
+</resources>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cd_sticker_button">Emojis y stickers</string>
+    <string name="emoji_tab_cd">Emoji</string>
+    <string name="emoji_cell_cd">Emoji %1$s</string>
+    <string name="sticker_panel_cd">Panel de emojis y stickers</string>
+    <string name="sticker_fallback">Sticker no disponible</string>
+    <string name="sticker_preview">Sticker</string>
+    <string name="sticker_content_description">Sticker %1$s</string>
+    <string name="sticker_grid_content_description">%1$s, sticker %2$d/%3$d</string>
+    <string name="sticker_pack_tab_cd">Paquete de stickers %1$s</string>
+    <string name="sticker_pack_name_gc_meo_may">Gatito de la Nube</string>
+    <string name="sticker_pack_name_gc_gau_bong">Osito de Peluche</string>
+    <string name="sticker_pack_name_gc_cun_con">Cachorrito</string>
+    <string name="sticker_pack_name_gc_tho_ngoc">Conejito Travieso</string>
+    <string name="sticker_pack_name_gc_vit_vang">Patito Amarillo</string>
+    <string name="sticker_pack_name_gc_capybara">Capibara</string>
+</resources>

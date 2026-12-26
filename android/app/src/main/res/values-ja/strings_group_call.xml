@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="group_call_active_banner">
+        <item quantity="other">グループ通話中・%1$d人</item>
+    </plurals>
+    <string name="group_call_join_audio">音声で参加</string>
+    <string name="group_call_join_video">ビデオで参加</string>
+    <string name="group_call_loading">グループ通話に参加中…</string>
+    <string name="group_call_failed">グループ通話を開けませんでした。もう一度お試しください。</string>
+    <string name="group_call_mic_permission_settings">マイクへのアクセスがブロックされています。参加するには設定で許可してください。</string>
+    <string name="group_call_notification_channel">グループ通話</string>
+    <string name="group_call_notification_channel_description">進行中のグループ通話</string>
+    <string name="group_call_notification_title_audio">グループ音声通話中</string>
+    <string name="group_call_notification_title_video">グループビデオ通話中</string>
+    <string name="group_call_notification_text">タップして通話に戻る</string>
+    <string name="group_call_notification_leave">通話を退出</string>
+    <string name="group_call_notification_short_critical">通話</string>
+    <string name="group_call_incoming_channel">グループ通話の着信</string>
+    <string name="group_call_incoming_channel_description">グループ通話が開始されたときに通知します</string>
+    <string name="group_call_incoming_title_audio">グループ音声通話・%1$s</string>
+    <string name="group_call_incoming_title_video">グループビデオ通話・%1$s</string>
+    <string name="group_call_incoming_body_audio">%1$sが音声通話を開始しました</string>
+    <string name="group_call_incoming_body_video">%1$sがビデオ通話を開始しました</string>
+    <string name="group_call_incoming_default_group">グループ</string>
+    <string name="group_call_incoming_default_starter">誰か</string>
+    <plurals name="group_call_inbox_badge">
+        <item quantity="other">通話中・%1$d</item>
+    </plurals>
+    <plurals name="group_call_inbox_cd_voice">
+        <item quantity="other">音声通話中、%1$d人</item>
+    </plurals>
+    <plurals name="group_call_inbox_cd_video">
+        <item quantity="other">ビデオ通話中、%1$d人</item>
+    </plurals>
+    <string name="group_call_alert_dismiss">閉じる</string>
+    <string name="group_call_leave_confirm_title">グループ通話から退出しますか？</string>
+    <string name="group_call_leave_confirm_message">現在のグループ通話から切断されます。</string>
+</resources>

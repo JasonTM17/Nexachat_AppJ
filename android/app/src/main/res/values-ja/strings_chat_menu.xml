@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Chat options bottom sheet: header, quick actions, section labels and supporting copy. -->
+    <string name="chat_menu_title">チャットオプション</string>
+    <string name="chat_menu_section_conversation">チャット・便利機能</string>
+    <string name="chat_menu_section_customize">カスタマイズ</string>
+    <string name="chat_menu_section_manage">管理</string>
+    <string name="chat_menu_section_privacy">プライバシーと安全</string>
+
+    <string name="chat_menu_quick_search">検索</string>
+    <string name="chat_menu_quick_mute">ミュート</string>
+    <string name="chat_menu_quick_unmute">ミュート解除</string>
+    <string name="chat_menu_quick_pin">固定</string>
+    <string name="chat_menu_quick_unpin">固定解除</string>
+    <string name="chat_menu_quick_ask">AIに質問</string>
+    <string name="chat_menu_quick_video_call">ビデオ通話</string>
+    <string name="chat_menu_quick_scheduled">予約送信</string>
+    <string name="chat_menu_quick_settings">設定</string>
+
+    <string name="chat_menu_desc_ask">この会話についてAIに質問</string>
+    <string name="chat_menu_desc_summary">この会話を要約</string>
+    <string name="chat_menu_desc_mute">このチャットの通知をミュート</string>
+    <string name="chat_menu_desc_unmute">通知を再びオンにする</string>
+    <string name="chat_menu_desc_archive">このチャットを受信トレイから非表示にする</string>
+    <string name="chat_menu_desc_unarchive">このチャットを受信トレイに戻す</string>
+    <string name="chat_menu_desc_settings">このチャットの各種設定を管理</string>
+    <string name="chat_menu_desc_shared_media">共有された写真・ファイル・リンク</string>
+    <string name="chat_menu_desc_group_board">リマインダーとグループボードを表示</string>
+    <string name="chat_menu_desc_pin">このチャットを受信トレイの上部に固定</string>
+    <string name="chat_menu_desc_unpin">固定リストからこのチャットを外す</string>
+    <string name="chat_menu_desc_label">ラベルでこのチャットを整理</string>
+    <string name="chat_menu_desc_search">メッセージ・メディア・リンクを検索</string>
+    <string name="chat_menu_desc_info">チャットの詳細とメンバーを表示</string>
+    <string name="chat_menu_desc_encryption">エンドツーエンド暗号化を確認</string>
+    <string name="chat_menu_desc_block">この相手からのメッセージを停止</string>
+    <string name="chat_menu_desc_unblock">この相手からのメッセージを再び許可</string>
+    <string name="chat_menu_desc_report">この会話をNexaChatに通報</string>
+    <string name="chat_menu_desc_starred">スターを付けて保存したメッセージ</string>
+    <string name="chat_menu_desc_disappearing">一定時間後にメッセージを自動削除</string>
+    <string name="chat_menu_desc_video_call">このチャットでビデオ通話を開始</string>
+    <string name="chat_menu_desc_scheduled">予約送信メッセージを表示・管理</string>
+    <string name="chat_menu_desc_schedule_draft">次のメッセージの送信日時を選択</string>
+    <string name="chat_menu_desc_color">このチャットのアクセントカラーを変更</string>
+    <string name="chat_menu_desc_wallpaper">このチャットの背景を選択</string>
+    <string name="chat_menu_desc_group_avatar">グループ写真を更新</string>
+    <string name="chat_menu_desc_remove_local">この端末でチャットを非表示にする</string>
+    <string name="chat_menu_desc_restore_local">受信トレイにこのチャットを再表示</string>
+    <string name="chat_menu_desc_bots">ボットを有効にしてコマンドを使用</string>
+</resources>

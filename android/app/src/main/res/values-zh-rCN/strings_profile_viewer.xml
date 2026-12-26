@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cd_profile_photo_close">关闭照片</string>
+    <string name="cd_profile_photo_cover">查看封面照片</string>
+    <string name="cd_profile_photo_avatar">查看头像</string>
+    <string name="cd_profile_photo_cover_named">查看 %1$s 的封面照片</string>
+    <string name="cd_profile_photo_avatar_named">查看 %1$s 的头像</string>
+    <string name="profile_photo_kind_cover">封面照片</string>
+    <string name="profile_photo_kind_avatar">头像</string>
+    <string name="profile_photo_load_error">无法加载此照片</string>
+    <string name="profile_photo_image_cd">照片：%1$s，%2$s。双击缩放</string>
+</resources>

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notes_title">노트</string>
+    <string name="notes_yours">내 노트</string>
+    <string name="notes_write">노트 작성</string>
+    <string name="notes_edit">노트 수정</string>
+    <string name="notes_save">저장</string>
+    <string name="notes_remove">삭제</string>
+    <string name="notes_cancel">취소</string>
+    <string name="notes_close">닫기</string>
+    <string name="notes_input_hint">노트 내용</string>
+    <string name="notes_reply_title">%1$s님에게 답장</string>
+    <string name="notes_reply_hint">개인 메시지</string>
+    <string name="notes_send_reply">개인 메시지로 보내기</string>
+    <string name="notes_audience">누가 볼 수 있나요?</string>
+    <string name="notes_audience_friends">친구</string>
+    <string name="notes_audience_everyone">모두</string>
+    <string name="notes_everyone_hint">로그인한 NexaChat 사용자에게 이 노트가 표시돼요.</string>
+    <string name="notes_legacy_audience">이 노트는 아직 친한 친구에게 공유되어 있어요. 저장하려면 공개 범위를 선택해 주세요.</string>
+    <string name="notes_reply_friends_only">서로 친구인 경우에만 개인 메시지로 답장할 수 있어요.</string>
+    <string name="notes_character_count">%1$d/80자</string>
+    <string name="notes_card_description">%1$s. 노트: %2$s</string>
+    <string name="notes_reload">노트 다시 불러오기</string>
+    <string name="notes_network_error">작업을 완료할 수 없어요. 다시 시도해 주세요.</string>
+    <string name="notes_invalid_text">최대 80자 이내의 한 줄로 입력해 주세요.</string>
+    <string name="notes_invalid_reply">답장할 개인 메시지를 입력해 주세요.</string>
+    <string name="notes_unavailable">이 노트는 더 이상 사용할 수 없어요.</string>
+    <string name="notes_report">노트 신고</string>
+    <string name="notes_report_changed">노트가 변경되었어요. 이 신고 창을 닫고 노트를 다시 연 후 신고해 주세요.</string>
+    <string name="notes_moderation_hidden">운영 정책 검토 후 노트가 숨겨졌어요. 삭제할 수 있어요.</string>
+    <string name="notes_conflict">노트가 변경되었어요. 편집기를 닫고 다시 열어 주세요.</string>
+    <string name="notes_encryption_required">이 채팅은 암호화된 메시지가 필요해요.</string>
+    <string name="notes_discard_title">이 노트를 삭제할까요?</string>
+    <string name="notes_discard_message">작성한 내용, 공개 범위 및 사진이 사라져요.</string>
+    <string name="notes_discard">삭제</string>
+    <string name="notes_keep_editing">계속 작성</string>
+    <string name="notes_remove_title">이 노트를 삭제할까요?</string>
+    <string name="notes_remove_message">모든 사람에게서 내 노트가 사라져요.</string>
+</resources>

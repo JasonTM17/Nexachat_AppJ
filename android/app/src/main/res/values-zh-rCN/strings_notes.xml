@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notes_title">笔记</string>
+    <string name="notes_yours">你的笔记</string>
+    <string name="notes_write">写一条笔记</string>
+    <string name="notes_edit">编辑笔记</string>
+    <string name="notes_save">保存</string>
+    <string name="notes_remove">移除</string>
+    <string name="notes_cancel">取消</string>
+    <string name="notes_close">关闭</string>
+    <string name="notes_input_hint">笔记内容</string>
+    <string name="notes_reply_title">回复 %1$s</string>
+    <string name="notes_reply_hint">私信</string>
+    <string name="notes_send_reply">私信发送</string>
+    <string name="notes_audience">谁可以看到？</string>
+    <string name="notes_audience_friends">好友</string>
+    <string name="notes_audience_everyone">所有人</string>
+    <string name="notes_everyone_hint">已登录的 NexaChat 用户都可以看到此笔记。</string>
+    <string name="notes_legacy_audience">此笔记当前仍对“密友”可见。请重新选择可见范围后再保存。</string>
+    <string name="notes_reply_friends_only">仅互为好友的用户可以私信回复。</string>
+    <string name="notes_character_count">%1$d/80 字符</string>
+    <string name="notes_card_description">%1$s。笔记：%2$s</string>
+    <string name="notes_reload">重试加载笔记</string>
+    <string name="notes_network_error">无法完成此操作，请重试。</string>
+    <string name="notes_invalid_text">请输入一行不超过 80 个字符的内容。</string>
+    <string name="notes_invalid_reply">请输入私信回复内容。</string>
+    <string name="notes_unavailable">此笔记已不可用。</string>
+    <string name="notes_report">举报笔记</string>
+    <string name="notes_report_changed">此笔记已变更。请关闭此举报窗口并重新打开笔记后再举报。</string>
+    <string name="notes_moderation_hidden">你的笔记经审核后已隐藏，你可以将其移除。</string>
+    <string name="notes_conflict">你的笔记已变更。请关闭编辑器后重新打开。</string>
+    <string name="notes_encryption_required">此聊天要求发送加密消息。</string>
+    <string name="notes_discard_title">放弃这条笔记？</string>
+    <string name="notes_discard_message">你输入的文字、可见范围和照片将会丢失。</string>
+    <string name="notes_discard">放弃</string>
+    <string name="notes_keep_editing">继续编辑</string>
+    <string name="notes_remove_title">移除这条笔记？</string>
+    <string name="notes_remove_message">移除后，所有人都将无法看到你的笔记。</string>
+</resources>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Chat media announcements: each cell names its position so TalkBack can tell cells apart. -->
+    <string name="cd_open_attachment_position">添付ファイル %1$d/%2$d を開く</string>
+    <string name="chat_ask_ai">AIに質問</string>
+    <string name="chat_typing_single">%1$sが入力中…</string>
+    <string name="chat_typing_pair">%1$sと%2$sが入力中…</string>
+    <plurals name="chat_typing_many">
+        <item quantity="other">%1$sと他%2$d人が入力中…</item>
+    </plurals>
+    <string name="chat_group_avatar_updated">グループ写真を更新しました</string>
+    <string name="chat_wallpaper_shared">この壁紙はチャット内の全員に表示されます。</string>
+    <string name="chat_color_local">このチャットのカラー</string>
+    <string name="chat_color_default">デフォルトのチャットカラーを使用</string>
+    <string name="chat_remove_local">この受信トレイから削除</string>
+    <string name="chat_remove_local_detail">次のメッセージが届くまで「%1$s」をこの端末で非表示にしますか？チャット履歴は全員に残ります。検索からいつでも見つけられます。</string>
+    <string name="chat_remove_confirm">削除</string>
+    <string name="chat_restore_local">受信トレイに再表示</string>
+    <string name="chat_restored">チャットを一覧に戻しました</string>
+</resources>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cd_profile_photo_close">Cerrar foto</string>
+    <string name="cd_profile_photo_cover">Ver foto de portada</string>
+    <string name="cd_profile_photo_avatar">Ver foto de perfil</string>
+    <string name="cd_profile_photo_cover_named">Ver foto de portada de %1$s</string>
+    <string name="cd_profile_photo_avatar_named">Ver foto de perfil de %1$s</string>
+    <string name="profile_photo_kind_cover">Foto de portada</string>
+    <string name="profile_photo_kind_avatar">Foto de perfil</string>
+    <string name="profile_photo_load_error">No se pudo cargar esta foto</string>
+    <string name="profile_photo_image_cd">Foto: %1$s, %2$s. Toca dos veces para hacer zoom</string>
+</resources>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cd_sticker_button">表情和贴纸</string>
+    <string name="emoji_tab_cd">表情</string>
+    <string name="emoji_cell_cd">表情 %1$s</string>
+    <string name="sticker_panel_cd">表情和贴纸面板</string>
+    <string name="sticker_fallback">贴纸不可用</string>
+    <string name="sticker_preview">贴纸</string>
+    <string name="sticker_content_description">贴纸 %1$s</string>
+    <string name="sticker_grid_content_description">%1$s，贴纸 %2$d/%3$d</string>
+    <string name="sticker_pack_tab_cd">贴纸包 %1$s</string>
+    <string name="sticker_pack_name_gc_meo_may">幸运云猫</string>
+    <string name="sticker_pack_name_gc_gau_bong">泰迪熊</string>
+    <string name="sticker_pack_name_gc_cun_con">小狗狗</string>
+    <string name="sticker_pack_name_gc_tho_ngoc">呆萌小兔</string>
+    <string name="sticker_pack_name_gc_vit_vang">小黄鸭</string>
+    <string name="sticker_pack_name_gc_capybara">水豚</string>
+</resources>

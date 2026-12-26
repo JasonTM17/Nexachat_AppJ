@@ -43,6 +43,27 @@ IDENTICAL_LOCALE_ALLOWLIST = frozenset(
     }
 )
 
+# Keys where a specific locale may legitimately equal English (exact cognates).
+LOCALE_IDENTICAL_ALLOWLIST: dict[str, frozenset[str]] = {
+    "values-es": frozenset(
+        {
+            "bot_title",
+            "inbox_title",
+            "nav_tab_chats",
+            "group_info_audio",
+            "emoji_tab_cd",
+            "emoji_cell_cd",
+            "sticker_preview",
+            "sticker_content_description",
+            "sticker_grid_content_description",
+            "report_reason_spam",
+            "summary_badge_local",
+            "lang_hi",
+            "live_location_duration_15m",
+        }
+    ),
+}
+
 # Format-only or protocol strings that must carry translatable="false" in values/.
 TECHNICAL_NAME_SUFFIXES = ("_pattern", "_format", "_separator")
 TECHNICAL_NAME_SNIPPETS = ("deep_link", "meta_separator", "blur", "https")
@@ -74,7 +95,7 @@ COUNT_NOUN_STRING_ALLOWLIST = frozenset(
     }
 )
 
-VI_PLURAL_LOCALE_SUFFIX = "-vi"
+OTHER_ONLY_PLURAL_SUFFIXES = ("-vi", "-ja", "-ko", "-zh-rCN")
 
 
 @dataclass
@@ -144,6 +165,20 @@ def normalized_placeholders(text: str) -> list[str]:
     return [m.group(0) for m in PLACEHOLDER_RE.finditer(text)]
 
 
+def placeholders_match(base_text: str, loc_text: str) -> bool:
+    base_ph = normalized_placeholders(base_text)
+    loc_ph = normalized_placeholders(loc_text)
+    if base_ph == loc_ph:
+        return True
+    # Explicitly numbered placeholders (%1$s, %2$d, ...) may be reordered to
+    # fit SOV/natural grammar across languages (e.g. ja, ko, zh-rCN).
+    if base_ph and all(re.match(r"%\d+\$", ph) for ph in base_ph) and all(
+        re.match(r"%\d+\$", ph) for ph in loc_ph
+    ):
+        return sorted(base_ph) == sorted(loc_ph)
+    return False
+
+
 def is_technical_string(name: str, body: str, translatable: bool) -> bool:
     if translatable is False:
         return False
@@ -206,7 +241,14 @@ def compare_locales(base: LocaleBundle, locale: LocaleBundle) -> list[Finding]:
                     f"{key}: values translatable={en_tr} vs locale translatable={vi_tr}",
                 )
             )
-        if en_tr and vi_tr and en_body == vi_body and key not in IDENTICAL_LOCALE_ALLOWLIST:
+        locale_allow = LOCALE_IDENTICAL_ALLOWLIST.get(locale.folder.name, frozenset())
+        if (
+            en_tr
+            and vi_tr
+            and en_body == vi_body
+            and key not in IDENTICAL_LOCALE_ALLOWLIST
+            and key not in locale_allow
+        ):
             findings.append(
                 Finding(
                     "untranslated_copy",
@@ -214,17 +256,16 @@ def compare_locales(base: LocaleBundle, locale: LocaleBundle) -> list[Finding]:
                     f"{key} still matches English: {en_body!r}",
                 )
             )
-        if en_tr and vi_tr:
+        if en_tr and vi_tr and not placeholders_match(en_body, vi_body):
             en_ph = normalized_placeholders(en_body)
             vi_ph = normalized_placeholders(vi_body)
-            if en_ph != vi_ph:
-                findings.append(
-                    Finding(
-                        "placeholder_mismatch",
-                        f"{locale.folder.name}/{vi_file}",
-                        f"{key}: en {en_ph} vs {locale.folder.name} {vi_ph}",
-                    )
+            findings.append(
+                Finding(
+                    "placeholder_mismatch",
+                    f"{locale.folder.name}/{vi_file}",
+                    f"{key}: en {en_ph} vs {locale.folder.name} {vi_ph}",
                 )
+            )
     base_pl = set(base.plurals)
     loc_pl = set(locale.plurals)
     for key in sorted(base_pl - loc_pl):
@@ -236,7 +277,7 @@ def compare_locales(base: LocaleBundle, locale: LocaleBundle) -> list[Finding]:
     for key in sorted(base_pl & loc_pl):
         en_items = base.plurals[key]
         vi_items = locale.plurals[key]
-        if locale.folder.name.endswith(VI_PLURAL_LOCALE_SUFFIX):
+        if locale.folder.name.endswith(OTHER_ONLY_PLURAL_SUFFIXES):
             if set(vi_items) != {"other"}:
                 continue
             if "other" not in en_items:
@@ -256,14 +297,14 @@ def compare_locales(base: LocaleBundle, locale: LocaleBundle) -> list[Finding]:
                 )
             )
         for qty in sorted(set(en_items) & set(vi_items)):
-            en_ph = normalized_placeholders(en_items[qty])
-            vi_ph = normalized_placeholders(vi_items[qty])
-            if en_ph != vi_ph:
+            if not placeholders_match(en_items[qty], vi_items[qty]):
+                en_ph = normalized_placeholders(en_items[qty])
+                vi_ph = normalized_placeholders(vi_items[qty])
                 findings.append(
                     Finding(
                         "plural_placeholder_mismatch",
                         locale.folder.name,
-                        f"{key} [{qty}]: en {en_ph} vs vi {vi_ph}",
+                        f"{key} [{qty}]: en {en_ph} vs {locale.folder.name} {vi_ph}",
                     )
                 )
     return findings
@@ -300,7 +341,7 @@ def check_values_rules(base: LocaleBundle) -> list[Finding]:
 
 def check_locale_plural_rules(locale: LocaleBundle) -> list[Finding]:
     findings: list[Finding] = []
-    if not locale.folder.name.endswith(VI_PLURAL_LOCALE_SUFFIX):
+    if not locale.folder.name.endswith(OTHER_ONLY_PLURAL_SUFFIXES):
         return findings
     for key, items in locale.plurals.items():
         extras = set(items) - {"other"}
@@ -309,7 +350,7 @@ def check_locale_plural_rules(locale: LocaleBundle) -> list[Finding]:
                 Finding(
                     "vi_plural_extra_quantity",
                     locale.folder.name,
-                    f"{key}: Vietnamese plurals must only define other, not {sorted(extras)}",
+                    f"{key}: {locale.folder.name} plurals must only define other, not {sorted(extras)}",
                 )
             )
     return findings
@@ -505,6 +546,7 @@ def run_self_test() -> int:
                 """\
                 <resources>
                     <string name="greeting">Hi %1$s</string>
+                    <string name="pair">%1$s from %2$s</string>
                     <string name="format_line" translatable="false">%1$s · %2$s</string>
                 </resources>
                 """
@@ -516,6 +558,7 @@ def run_self_test() -> int:
                 """\
                 <resources>
                     <string name="greeting">Chào %1$s</string>
+                    <string name="pair">Từ %2$s gửi %1$s</string>
                 </resources>
                 """
             ),

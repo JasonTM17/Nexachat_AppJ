@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notes_title">Notas</string>
+    <string name="notes_yours">Tu nota</string>
+    <string name="notes_write">Escribir una nota</string>
+    <string name="notes_edit">Editar nota</string>
+    <string name="notes_save">Guardar</string>
+    <string name="notes_remove">Quitar</string>
+    <string name="notes_cancel">Cancelar</string>
+    <string name="notes_close">Cerrar</string>
+    <string name="notes_input_hint">Texto de la nota</string>
+    <string name="notes_reply_title">Responder a %1$s</string>
+    <string name="notes_reply_hint">Mensaje privado</string>
+    <string name="notes_send_reply">Enviar en privado</string>
+    <string name="notes_audience">¿Quién puede ver esto?</string>
+    <string name="notes_audience_friends">Amigos</string>
+    <string name="notes_audience_everyone">Todos</string>
+    <string name="notes_everyone_hint">Los usuarios con sesión iniciada en NexaChat pueden ver esta nota.</string>
+    <string name="notes_legacy_audience">Esta nota sigue compartida con Mejores amigos. Elige un público para guardar.</string>
+    <string name="notes_reply_friends_only">Solo los amigos agregados mutuamente pueden responder en privado.</string>
+    <string name="notes_character_count">%1$d/80 caracteres</string>
+    <string name="notes_card_description">%1$s. Nota: %2$s</string>
+    <string name="notes_reload">Reintentar cargar notas</string>
+    <string name="notes_network_error">No se pudo completar esta acción. Inténtalo de nuevo.</string>
+    <string name="notes_invalid_text">Ingresa una línea de hasta 80 caracteres.</string>
+    <string name="notes_invalid_reply">Ingresa un mensaje privado para responder.</string>
+    <string name="notes_unavailable">Esta nota ya no está disponible.</string>
+    <string name="notes_report">Reportar nota</string>
+    <string name="notes_report_changed">Esta nota cambió. Cierra este reporte y vuelve a abrir la nota antes de reportar.</string>
+    <string name="notes_moderation_hidden">Tu nota está oculta tras la moderación. Puedes quitarla.</string>
+    <string name="notes_conflict">Tu nota cambió. Cierra este editor y vuelve a abrirlo.</string>
+    <string name="notes_encryption_required">Este chat requiere un mensaje cifrado.</string>
+    <string name="notes_discard_title">¿Descartar esta nota?</string>
+    <string name="notes_discard_message">Se perderán tu texto, público y foto.</string>
+    <string name="notes_discard">Descartar</string>
+    <string name="notes_keep_editing">Seguir editando</string>
+    <string name="notes_remove_title">¿Quitar esta nota?</string>
+    <string name="notes_remove_message">Tu nota desaparecerá para todos.</string>
+</resources>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cd_profile_photo_close">写真を閉じる</string>
+    <string name="cd_profile_photo_cover">カバー写真を表示</string>
+    <string name="cd_profile_photo_avatar">プロフィール写真を表示</string>
+    <string name="cd_profile_photo_cover_named">%1$sのカバー写真を表示</string>
+    <string name="cd_profile_photo_avatar_named">%1$sのプロフィール写真を表示</string>
+    <string name="profile_photo_kind_cover">カバー写真</string>
+    <string name="profile_photo_kind_avatar">プロフィール写真</string>
+    <string name="profile_photo_load_error">この写真を読み込めませんでした</string>
+    <string name="profile_photo_image_cd">写真：%1$s、%2$s。ダブルタップして拡大</string>
+</resources>

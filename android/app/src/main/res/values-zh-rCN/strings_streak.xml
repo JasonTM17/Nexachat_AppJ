@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="streak_title">连续互动</string>
+    <string name="streak_best">最佳 %1$d</string>
+    <string name="streak_at_risk">即将中断</string>
+    <plurals name="streak_days">
+        <item quantity="other">%d 天</item>
+    </plurals>
+    <plurals name="streak_badge_cd">
+        <item quantity="other">连续互动：%d 天</item>
+    </plurals>
+    <plurals name="streak_badge_at_risk_cd">
+        <item quantity="other">连续互动：%d 天，即将中断</item>
+    </plurals>
+    <plurals name="streak_milestone_title">
+        <item quantity="other">连续互动 %d 天</item>
+    </plurals>
+    <string name="streak_milestone_line">继续保持</string>
+    <string name="streak_milestone_done">完成</string>
+    <string name="streak_reminders_title">连续互动提醒</string>
+    <string name="streak_reminders_update_failed">无法更新，请重试</string>
+    <string name="streak_notification_title">连续互动即将中断</string>
+    <string name="streak_notification_text">继续保持与 %2$s 的 %1$d 天连续互动</string>
+    <string name="streak_notification_text_generic">继续保持你的连续互动</string>
+    <string name="streak_reminders_badge_cd">%1$s。管理连续互动提醒</string>
+    <string name="streak_reminders_description">若你当天尚未发消息且连续互动即将中断，每天最多会收到一次提醒。适用于除免打扰外的所有单聊。</string>
+    <string name="streak_reminders_blocked">此设备已屏蔽提醒。请允许 NexaChat 及“提醒”通知渠道发送通知。</string>
+    <string name="streak_reminders_settings">打开通知设置</string>
+    <string name="streak_reminders_fetch_failed">无法加载提醒设置。</string>
+    <string name="streak_reminders_loading">正在加载连续互动提醒设置</string>
+</resources>

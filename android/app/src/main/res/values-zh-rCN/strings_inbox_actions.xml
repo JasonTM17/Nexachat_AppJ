@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inbox_pick_conversation">选择一个会话</string>
+    <string name="inbox_search_messages_in">在聊天中搜索</string>
+    <string name="inbox_search_help">按姓名、群组或手机号搜索。要查找消息，请输入至少两个字符并选择一个聊天。</string>
+    <string name="inbox_block_options">拉黑或取消拉黑</string>
+    <string name="inbox_unblock_dialog">取消拉黑 %1$s？</string>
+</resources>

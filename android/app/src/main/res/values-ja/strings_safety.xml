@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Block -->
+    <string name="block_user">ブロック</string>
+    <string name="unblock_user">ブロック解除</string>
+    <string name="block_user_dialog_title">%1$sをブロックしますか？</string>
+    <string name="block_user_dialog_body">ブロックした相手は、あなたに通話したり直接連絡したりできなくなります。</string>
+    <string name="user_blocked_snackbar">ブロックしました</string>
+    <string name="user_unblocked_snackbar">ブロックを解除しました</string>
+    <string name="blocked_users_title">ブロック中のユーザー</string>
+    <string name="blocked_users_empty">ブロック中のユーザーはいません</string>
+    <string name="blocked_users_empty_hint">ブロックした相手がここに表示されます。</string>
+    <string name="blocked_composer_banner">この相手をブロックしています</string>
+    <string name="action_star">スターを付ける</string>
+    <string name="action_unstar">スターを外す</string>
+    <string name="action_star_desc">すぐに見返せるように保存</string>
+    <string name="action_unstar_desc">スター付きから削除</string>
+    <string name="action_report">通報</string>
+    <string name="action_report_desc">このメッセージを通報</string>
+    <string name="starred_messages_title">スター付きメッセージ</string>
+    <string name="starred_messages_empty">スター付きメッセージはありません</string>
+    <string name="starred_messages_empty_hint">チャットでメッセージにスターを付けるとここに表示されます。</string>
+    <string name="report_title">通報</string>
+    <string name="report_reason_spam">スパム</string>
+    <string name="report_reason_harassment">ハラスメント</string>
+    <string name="report_reason_violence">暴力</string>
+    <string name="report_reason_sexual">性的なコンテンツ</string>
+    <string name="report_reason_scam">詐欺</string>
+    <string name="report_reason_other">その他</string>
+    <string name="report_details_hint">詳細（任意）</string>
+    <string name="report_submit">通報を送信</string>
+    <string name="report_sent_snackbar">通報を送信しました</string>
+    <string name="report_error_snackbar">通報に失敗しました</string>
+    <string name="report_rate_limited">通報の回数が多すぎます。しばらくしてからお試しください</string>
+    <string name="safety_error_generic">問題が発生しました</string>
+    <string name="cd_starred_message">スター付きメッセージ</string>
+    <string name="cd_unblock">ブロック解除</string>
+    <string name="cd_unblock_user_named">%1$sのブロックを解除</string>
+    <string name="user_unblocked_with_name">%1$sのブロックを解除しました</string>
+    <string name="cd_starred_message_row">%1$sからのメッセージ：%2$s</string>
+    <string name="cd_contact_row">%1$s、%2$s</string>
+    <string name="cd_contact_row_name_only">%1$s</string>
+    <!-- Moderation notices -->
+    <string name="notices_title">お知らせ</string>
+    <string name="notices_kind_warning">運営からの警告</string>
+    <string name="notices_kind_generic">お知らせ</string>
+    <string name="notices_badge_new">新着</string>
+    <string name="notices_mark_read">既読にする</string>
+    <string name="notices_empty">お知らせはありません</string>
+    <string name="notices_empty_hint">アカウントに関する運営からの警告がここに表示されます。</string>
+    <string name="notices_error">お知らせを読み込めませんでした。接続を確認してもう一度お試しください。</string>
+    <string name="notices_mark_read_failed">既読にできませんでした。もう一度お試しください。</string>
+    <plurals name="notices_unread_badge">
+        <item quantity="other">新着 %d件</item>
+    </plurals>
+</resources>

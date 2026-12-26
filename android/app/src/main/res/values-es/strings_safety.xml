@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Block -->
+    <string name="block_user">Bloquear</string>
+    <string name="unblock_user">Desbloquear</string>
+    <string name="block_user_dialog_title">¿Bloquear a %1$s?</string>
+    <string name="block_user_dialog_body">Los contactos bloqueados no pueden llamarte ni contactarte directamente.</string>
+    <string name="user_blocked_snackbar">Bloqueado</string>
+    <string name="user_unblocked_snackbar">Desbloqueado</string>
+    <string name="blocked_users_title">Usuarios bloqueados</string>
+    <string name="blocked_users_empty">No hay usuarios bloqueados</string>
+    <string name="blocked_users_empty_hint">Las personas que bloquees aparecerán aquí.</string>
+    <string name="blocked_composer_banner">Bloqueaste a este contacto</string>
+    <string name="action_star">Destacar</string>
+    <string name="action_unstar">Quitar de destacados</string>
+    <string name="action_star_desc">Guardar para acceso rápido</string>
+    <string name="action_unstar_desc">Quitar de mensajes destacados</string>
+    <string name="action_report">Reportar</string>
+    <string name="action_report_desc">Reportar este mensaje</string>
+    <string name="starred_messages_title">Mensajes destacados</string>
+    <string name="starred_messages_empty">No hay mensajes destacados</string>
+    <string name="starred_messages_empty_hint">Destaca un mensaje en un chat para encontrarlo aquí.</string>
+    <string name="report_title">Reportar</string>
+    <string name="report_reason_spam">Spam</string>
+    <string name="report_reason_harassment">Acoso</string>
+    <string name="report_reason_violence">Violencia</string>
+    <string name="report_reason_sexual">Contenido sexual</string>
+    <string name="report_reason_scam">Estafa</string>
+    <string name="report_reason_other">Otro</string>
+    <string name="report_details_hint">Detalles (opcional)</string>
+    <string name="report_submit">Enviar reporte</string>
+    <string name="report_sent_snackbar">Reporte enviado</string>
+    <string name="report_error_snackbar">No se pudo enviar el reporte</string>
+    <string name="report_rate_limited">Demasiados reportes; inténtalo más tarde</string>
+    <string name="safety_error_generic">Algo salió mal</string>
+    <string name="cd_starred_message">Mensaje destacado</string>
+    <string name="cd_unblock">Desbloquear</string>
+    <string name="cd_unblock_user_named">Desbloquear a %1$s</string>
+    <string name="user_unblocked_with_name">Se desbloqueó a %1$s</string>
+    <string name="cd_starred_message_row">Mensaje de %1$s: %2$s</string>
+    <string name="cd_contact_row">%1$s, %2$s</string>
+    <string name="cd_contact_row_name_only">%1$s</string>
+    <!-- Moderation notices -->
+    <string name="notices_title">Avisos</string>
+    <string name="notices_kind_warning">Advertencia del equipo</string>
+    <string name="notices_kind_generic">Aviso</string>
+    <string name="notices_badge_new">Nuevo</string>
+    <string name="notices_mark_read">Marcar como leído</string>
+    <string name="notices_empty">No hay avisos</string>
+    <string name="notices_empty_hint">Las advertencias del equipo sobre tu cuenta aparecerán aquí.</string>
+    <string name="notices_error">No se pudieron cargar los avisos. Revisa tu conexión e inténtalo de nuevo.</string>
+    <string name="notices_mark_read_failed">No se pudo marcar como leído. Inténtalo de nuevo.</string>
+    <plurals name="notices_unread_badge">
+        <item quantity="one">%d nuevo</item>
+        <item quantity="other">%d nuevos</item>
+    </plurals>
+</resources>

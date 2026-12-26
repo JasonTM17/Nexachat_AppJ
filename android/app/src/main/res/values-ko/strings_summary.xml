@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="summary_overflow_action">대화 요약</string>
+    <plurals name="unread_banner_format">
+        <item quantity="other">읽지 않은 메시지 %d개 · 요약</item>
+    </plurals>
+    <string name="unread_banner_dismiss">배너 닫기</string>
+    <string name="summary_title">대화 요약</string>
+    <string name="summary_badge_local">로컬</string>
+    <string name="summary_badge_ai">AI</string>
+    <string name="summary_language_title">요약 언어</string>
+    <string name="summary_language_auto">자동</string>
+    <string name="summary_language_follow_chat">대화 언어에 맞춤</string>
+    <string name="summary_language_selection">요약 언어, %1$s</string>
+    <string name="summary_language_fallback">선택한 언어를 사용할 수 없어 %1$s(으)로 요약을 표시해요.</string>
+    <string name="summary_language_unknown">요약 언어를 확인할 수 없어요.</string>
+    <plurals name="summary_action_recent">
+        <item quantity="other">최근 메시지 %1$d개 요약</item>
+    </plurals>
+    <string name="summary_note_cached">저장된 요약</string>
+    <string name="summary_note_fallback_model">보조 AI 모델로 작성되었어요.</string>
+    <string name="summary_note_no_consent">외부 AI가 꺼져 있어 대화 메시지를 바탕으로 요약했어요.</string>
+    <string name="summary_note_llm_disabled">외부 AI를 사용할 수 없어 대화 메시지를 바탕으로 요약했어요.</string>
+    <string name="summary_note_llm_unavailable">외부 AI 응답이 없어 대화 메시지를 바탕으로 요약했어요.</string>
+    <string name="summary_note_no_external_context">이 범위의 메시지는 외부 AI로 전송할 수 없어요.</string>
+    <string name="summary_note_context_omitted">작성자가 외부 AI를 꺼 둔 일부 메시지가 제외되었어요.</string>
+    <string name="summary_scope_unread">읽지 않음</string>
+    <string name="summary_scope_last_n">최근 메시지</string>
+    <plurals name="summary_scope_last_n_format">
+        <item quantity="other">최근 메시지 %1$d개</item>
+    </plurals>
+    <string name="summary_scope_today">오늘</string>
+    <string name="summary_section_overview">개요</string>
+    <string name="summary_section_key_points">핵심 내용</string>
+    <string name="summary_section_decisions">결정 사항</string>
+    <string name="summary_section_action_items">할 일</string>
+    <string name="summary_section_questions">미해결 질문</string>
+    <string name="summary_section_topics">주제</string>
+    <string name="summary_citation_chip">↗ %1$s</string>
+    <string name="summary_citation_message">메시지</string>
+    <string name="summary_action_copy">복사</string>
+    <string name="summary_action_share">채팅에 공유</string>
+    <string name="summary_action_regenerate">다시 생성</string>
+    <string name="summary_action_change_scope">범위 변경</string>
+    <string name="summary_action_retry">다시 시도</string>
+    <string name="summary_error_too_few">메시지 수 부족</string>
+    <string name="summary_error_too_few_desc">요약하려면 선택한 범위에 최소 5개의 메시지가 필요해요.</string>
+    <string name="summary_error_rate_limited">요청이 너무 많아요</string>
+    <string name="summary_error_rate_limited_desc">잠시 후 다시 시도해 주세요.</string>
+    <plurals name="summary_error_retry_seconds">
+        <item quantity="other">%d초 후에 다시 시도해 주세요.</item>
+    </plurals>
+    <plurals name="summary_error_retry_minutes">
+        <item quantity="other">약 %d분 후에 다시 시도해 주세요.</item>
+    </plurals>
+    <string name="summary_error_retry_ready">이제 다시 시도할 수 있어요.</string>
+    <string name="summary_error_offline">인터넷 연결이 없어요. 네트워크를 확인한 후 다시 시도해 주세요.</string>
+    <string name="summary_error_not_member">더 이상 이 대화의 참여자가 아니에요</string>
+    <string name="summary_error_consent_changed">AI에 메시지를 사용하는 권한이 변경되었어요</string>
+    <string name="summary_error_consent_changed_desc">현재 권한으로 요약을 생성하려면 다시 시도해 주세요.</string>
+    <string name="summary_error_e2ee_unavailable">암호화된 채팅에서는 요약을 사용할 수 없어요</string>
+    <string name="summary_error_generic">요약을 생성할 수 없어요. 다시 시도해 주세요.</string>
+    <string name="summary_error_local_mode_unavailable">이 서버에서는 로컬 요약을 제공할 수 없어요.</string>
+    <string name="summary_copied_to_clipboard">요약이 복사되었어요</string>
+    <string name="summary_loading_content_desc">요약 생성 중…</string>
+    <string name="settings_ai_summary_consent_title">외부 AI 기능</string>
+    <string name="dialog_ai_consent_title">외부 AI 기능을 활성화할까요?</string>
+    <string name="dialog_ai_consent_message">NexaChat은 Ask AI 질문, 검증된 최근 질문 및 답변, 요약용 메시지 발췌, 번역할 메시지의 전체 텍스트를 외부 AI 서비스로 전송할 수 있어요. 질문, 발췌 및 요약 컨텍스트에서는 이메일 주소, 전화번호 등 일부 개인정보를 마스킹 처리하지만, 번역 요청 메시지와 용어집은 마스킹 없이 전송돼요.</string>
+    <string name="dialog_ai_consent_confirm">동의</string>
+    <string name="dialog_ai_consent_dismiss">취소</string>
+    <string name="settings_consent_update_failed">AI 설정을 업데이트할 수 없어요. 다시 시도해 주세요.</string>
+    <string name="cd_summary_close">요약 닫기</string>
+    <string name="cd_summary_citation_from">%1$s님의 메시지 열기</string>
+</resources>

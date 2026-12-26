@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_info_audio">音声通話</string>
+    <string name="group_info_video">ビデオ通話</string>
+    <string name="group_info_add">追加</string>
+    <string name="group_info_search">検索</string>
+    <string name="group_info_description">グループの説明</string>
+    <string name="group_info_describe">グループの説明を追加</string>
+    <string name="group_info_media">メディア・リンク・書類</string>
+    <string name="group_info_theme">チャットテーマ</string>
+    <string name="group_info_save">写真に保存</string>
+    <string name="group_info_off">ミュート中</string>
+    <string name="group_info_always">常に</string>
+    <string name="group_info_never">しない</string>
+    <string name="group_info_save_detail">このチャットを開いている間に受信した新しい写真のみ保存されます。デフォルトではオフです。暗号化されたメッセージや自動削除メッセージは除外されます。</string>
+    <string name="group_info_legacy">自動保存にはAndroid 10以降が必要です。写真は手動で保存できます。</string>
+    <string name="group_info_admin">この設定を変更できるのはグループ管理者のみです。</string>
+    <plurals name="group_info_join">
+        <item quantity="other">通話に参加・%1$d人</item>
+    </plurals>
+    <plurals name="group_info_join_voice">
+        <item quantity="other">音声通話に参加・%1$d人</item>
+    </plurals>
+    <plurals name="group_info_join_video">
+        <item quantity="other">ビデオ通話に参加・%1$d人</item>
+    </plurals>
+    <string name="group_info_error">グループ設定を読み込めませんでした。タップして再試行してください。</string>
+    <string name="group_info_update_error">変更を保存できませんでした。もう一度お試しください。</string>
+    <string name="group_member_search">メンバーを検索</string>
+    <string name="group_member_missing">一致するメンバーがいません</string>
+    <string name="group_pins_label">固定メッセージ</string>
+</resources>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="schedule_preview_label">予約送信メッセージ</string>
+    <string name="schedule_send_hint">選択した日時にメッセージが自動で送信されます。</string>
+    <string name="scheduled_list_hint">メッセージは指定した日時に自動で送信されます。</string>
+    <string name="schedule_preset_tonight">今夜 20:00</string>
+    <string name="schedule_preset_tomorrow_morning">明日 09:00</string>
+    <string name="schedule_preset_tomorrow_night">明日の夜 20:00</string>
+</resources>

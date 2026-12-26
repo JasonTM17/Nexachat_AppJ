@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Chat media announcements: each cell names its position so TalkBack can tell cells apart. -->
+    <string name="cd_open_attachment_position">첨부파일 열기 %1$d/%2$d</string>
+    <string name="chat_ask_ai">AI에게 묻기</string>
+    <string name="chat_typing_single">%1$s님이 입력 중…</string>
+    <string name="chat_typing_pair">%1$s님과 %2$s님이 입력 중…</string>
+    <plurals name="chat_typing_many">
+        <item quantity="other">%1$s님 외 %2$d명이 입력 중…</item>
+    </plurals>
+    <string name="chat_group_avatar_updated">그룹 사진이 변경되었어요</string>
+    <string name="chat_wallpaper_shared">이 채팅방의 모든 사람이 이 배경화면을 볼 수 있어요.</string>
+    <string name="chat_color_local">이 채팅방 색상</string>
+    <string name="chat_color_default">기본 채팅 색상 사용</string>
+    <string name="chat_remove_local">채팅 목록에서 숨기기</string>
+    <string name="chat_remove_local_detail">다음 메시지가 올 때까지 이 기기에서 “%1$s” 채팅을 숨길까요? 모든 참여자의 대화 기록은 유지되며 검색에서 다시 찾을 수 있어요.</string>
+    <string name="chat_remove_confirm">숨기기</string>
+    <string name="chat_restore_local">채팅 목록에 다시 표시</string>
+    <string name="chat_restored">채팅이 목록에 복원되었어요</string>
+</resources>

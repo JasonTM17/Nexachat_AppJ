@@ -37,6 +37,15 @@ public final class AppLocaleManagerTest {
     public void fromTagMapsEnAndViToTheirOptions() {
         assertEquals(LanguageOption.ENGLISH, LanguageOption.fromTag("en"));
         assertEquals(LanguageOption.VIETNAMESE, LanguageOption.fromTag("vi"));
+        assertEquals(LanguageOption.JAPANESE, LanguageOption.fromTag("ja"));
+        assertEquals(LanguageOption.JAPANESE, LanguageOption.fromTag("ja-JP"));
+        assertEquals(LanguageOption.KOREAN, LanguageOption.fromTag("ko"));
+        assertEquals(LanguageOption.KOREAN, LanguageOption.fromTag("ko-KR"));
+        assertEquals(LanguageOption.CHINESE, LanguageOption.fromTag("zh"));
+        assertEquals(LanguageOption.CHINESE, LanguageOption.fromTag("zh-CN"));
+        assertEquals(LanguageOption.CHINESE, LanguageOption.fromTag("zh-Hans-CN"));
+        assertEquals(LanguageOption.SPANISH, LanguageOption.fromTag("es"));
+        assertEquals(LanguageOption.SPANISH, LanguageOption.fromTag("es-ES"));
     }
 
     @Test
@@ -44,6 +53,7 @@ public final class AppLocaleManagerTest {
         assertEquals(LanguageOption.SYSTEM, LanguageOption.fromTag(null));
         assertEquals(LanguageOption.SYSTEM, LanguageOption.fromTag(""));
         assertEquals(LanguageOption.SYSTEM, LanguageOption.fromTag("fr"));
+        assertEquals(LanguageOption.SYSTEM, LanguageOption.fromTag("zh-TW"));
     }
 
     @Test

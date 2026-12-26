@@ -27,8 +27,24 @@ public final class LanguageSettingsFragment extends Fragment {
     @Override public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
         binding.languageToolbar.setNavigationOnClickListener(v -> NavHostFragment.findNavController(this).navigateUp());
         LanguageOption selected = AppLocaleManager.current(requireContext());
-        LanguageOption[] options = {LanguageOption.SYSTEM, LanguageOption.VIETNAMESE, LanguageOption.ENGLISH};
-        int[] labels = {R.string.language_system_default, R.string.language_name_vietnamese, R.string.language_name_english};
+        LanguageOption[] options = {
+                LanguageOption.SYSTEM,
+                LanguageOption.VIETNAMESE,
+                LanguageOption.ENGLISH,
+                LanguageOption.JAPANESE,
+                LanguageOption.KOREAN,
+                LanguageOption.CHINESE,
+                LanguageOption.SPANISH
+        };
+        int[] labels = {
+                R.string.language_system_default,
+                R.string.language_name_vietnamese,
+                R.string.language_name_english,
+                R.string.language_name_japanese,
+                R.string.language_name_korean,
+                R.string.language_name_chinese,
+                R.string.language_name_spanish
+        };
         int padH = getResources().getDimensionPixelSize(R.dimen.space_md);
         int padV = getResources().getDimensionPixelSize(R.dimen.space_sm);
         for (int i = 0; i < options.length; i++) {

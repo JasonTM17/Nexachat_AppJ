@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Chat options bottom sheet: header, quick actions, section labels and supporting copy. -->
+    <string name="chat_menu_title">채팅 옵션</string>
+    <string name="chat_menu_section_conversation">채팅 &amp; 편의 기능</string>
+    <string name="chat_menu_section_customize">꾸미기</string>
+    <string name="chat_menu_section_manage">관리</string>
+    <string name="chat_menu_section_privacy">개인정보 &amp; 안전</string>
+
+    <string name="chat_menu_quick_search">검색</string>
+    <string name="chat_menu_quick_mute">알림 끄기</string>
+    <string name="chat_menu_quick_unmute">알림 켜기</string>
+    <string name="chat_menu_quick_pin">고정</string>
+    <string name="chat_menu_quick_unpin">고정 해제</string>
+    <string name="chat_menu_quick_ask">AI에게 묻기</string>
+    <string name="chat_menu_quick_video_call">영상 통화</string>
+    <string name="chat_menu_quick_scheduled">예약</string>
+    <string name="chat_menu_quick_settings">설정</string>
+
+    <string name="chat_menu_desc_ask">이 대화에 대해 AI에게 질문하기</string>
+    <string name="chat_menu_desc_summary">이 대화 요약하기</string>
+    <string name="chat_menu_desc_mute">이 채팅의 알림 끄기</string>
+    <string name="chat_menu_desc_unmute">알림 다시 켜기</string>
+    <string name="chat_menu_desc_archive">채팅 목록에서 이 채팅 숨기기</string>
+    <string name="chat_menu_desc_unarchive">이 채팅을 채팅 목록으로 다시 이동</string>
+    <string name="chat_menu_desc_settings">이 채팅의 환경설정 관리</string>
+    <string name="chat_menu_desc_shared_media">여기서 공유한 사진, 파일 및 링크</string>
+    <string name="chat_menu_desc_group_board">리마인더 및 그룹 게시판 보기</string>
+    <string name="chat_menu_desc_pin">이 채팅을 목록 상단에 고정</string>
+    <string name="chat_menu_desc_unpin">고정 목록에서 이 채팅 제거</string>
+    <string name="chat_menu_desc_label">라벨로 이 채팅 정리하기</string>
+    <string name="chat_menu_desc_search">메시지, 미디어 및 링크 찾기</string>
+    <string name="chat_menu_desc_info">채팅 정보 및 멤버 보기</string>
+    <string name="chat_menu_desc_encryption">종단간 암호화 확인</string>
+    <string name="chat_menu_desc_block">이 사람이 메시지를 보내지 못하도록 차단</string>
+    <string name="chat_menu_desc_unblock">이 사람이 다시 메시지를 보낼 수 있도록 허용</string>
+    <string name="chat_menu_desc_report">이 대화를 NexaChat에 신고</string>
+    <string name="chat_menu_desc_starred">별표로 저장한 메시지</string>
+    <string name="chat_menu_desc_disappearing">설정한 시간 후 메시지 자동 삭제</string>
+    <string name="chat_menu_desc_video_call">이 채팅에서 영상 통화 시작</string>
+    <string name="chat_menu_desc_scheduled">예약된 메시지 보기 및 관리</string>
+    <string name="chat_menu_desc_schedule_draft">다음 메시지를 보낼 시간 선택</string>
+    <string name="chat_menu_desc_color">이 채팅의 강조 색상 변경</string>
+    <string name="chat_menu_desc_wallpaper">이 채팅의 배경화면 선택</string>
+    <string name="chat_menu_desc_group_avatar">그룹 사진 변경</string>
+    <string name="chat_menu_desc_remove_local">이 기기에서 이 채팅 숨기기</string>
+    <string name="chat_menu_desc_restore_local">채팅 목록에 이 채팅 다시 표시</string>
+    <string name="chat_menu_desc_bots">봇 활성화 및 명령어 사용</string>
+</resources>

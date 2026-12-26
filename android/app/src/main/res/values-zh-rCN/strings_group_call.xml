@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="group_call_active_banner">
+        <item quantity="other">群通话进行中 · %1$d 人</item>
+    </plurals>
+    <string name="group_call_join_audio">加入语音</string>
+    <string name="group_call_join_video">加入视频</string>
+    <string name="group_call_loading">正在加入群通话…</string>
+    <string name="group_call_failed">无法打开群通话，请重试。</string>
+    <string name="group_call_mic_permission_settings">麦克风权限已被阻止。请在“设置”中允许访问以加入通话。</string>
+    <string name="group_call_notification_channel">群通话</string>
+    <string name="group_call_notification_channel_description">进行中的群通话</string>
+    <string name="group_call_notification_title_audio">群语音通话中</string>
+    <string name="group_call_notification_title_video">群视频通话中</string>
+    <string name="group_call_notification_text">点击返回通话</string>
+    <string name="group_call_notification_leave">离开通话</string>
+    <string name="group_call_notification_short_critical">通话</string>
+    <string name="group_call_incoming_channel">群通话来电</string>
+    <string name="group_call_incoming_channel_description">群通话开始时的提醒</string>
+    <string name="group_call_incoming_title_audio">群语音通话 · %1$s</string>
+    <string name="group_call_incoming_title_video">群视频通话 · %1$s</string>
+    <string name="group_call_incoming_body_audio">%1$s 发起了语音通话</string>
+    <string name="group_call_incoming_body_video">%1$s 发起了视频通话</string>
+    <string name="group_call_incoming_default_group">群组</string>
+    <string name="group_call_incoming_default_starter">有人</string>
+    <plurals name="group_call_inbox_badge">
+        <item quantity="other">通话中 · %1$d</item>
+    </plurals>
+    <plurals name="group_call_inbox_cd_voice">
+        <item quantity="other">语音通话进行中，%1$d 人</item>
+    </plurals>
+    <plurals name="group_call_inbox_cd_video">
+        <item quantity="other">视频通话进行中，%1$d 人</item>
+    </plurals>
+    <string name="group_call_alert_dismiss">忽略</string>
+    <string name="group_call_leave_confirm_title">离开群通话？</string>
+    <string name="group_call_leave_confirm_message">你将断开当前群通话的连接。</string>
+</resources>

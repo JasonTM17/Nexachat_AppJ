@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="group_name_too_long">
+        <item quantity="other">群名称不能超过 %1$d 个字符。</item>
+    </plurals>
+    <plurals name="group_members_minimum">
+        <item quantity="other">请至少选择 %1$d 位联系人（含你在内共 %2$d 人）</item>
+    </plurals>
+    <string name="group_create_progress">正在创建群组…</string>
+    <plurals name="group_create_selection">
+        <item quantity="other">创建群组 · 已选 %1$d 人</item>
+    </plurals>
+</resources>

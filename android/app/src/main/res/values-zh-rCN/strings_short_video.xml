@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="short_video_title">短视频</string>
+    <string name="short_video_player">短视频播放器</string>
+    <string name="short_video_previous">上一个视频</string>
+    <string name="short_video_next">下一个视频</string>
+    <string name="short_video_swipe_hint">上下滑动切换视频</string>
+    <string name="short_video_swipe_next">上滑查看下一个视频</string>
+    <string name="short_video_swipe_previous">下滑查看上一个视频</string>
+    <string name="short_video_send_chat">发送至聊天</string>
+    <string name="short_video_original">原帖</string>
+    <string name="short_video_loading">正在加载短视频…</string>
+    <string name="short_video_load_failed">无法播放此视频。</string>
+    <string name="short_video_empty">暂无短视频。</string>
+    <string name="short_video_end">已浏览到底部。</string>
+    <string name="short_video_paging_failed">无法加载更多视频。</string>
+    <string name="short_video_unavailable">此视频已不可用。</string>
+    <string name="short_video_sign_in">请登录以观看此视频。</string>
+    <string name="short_video_no_chats">暂无可用聊天。可复制链接稍后分享。</string>
+    <string name="short_video_copy_link">复制链接</string>
+    <string name="short_video_link_copied">视频链接已复制。</string>
+    <string name="short_video_keep_draft">你的聊天草稿仍已保留。请复制链接自行添加。</string>
+    <string name="short_video_open_from_chat">在 NexaChat 中打开短视频</string>
+    <string name="short_video_show_more">展开</string>
+    <string name="short_video_show_less">收起</string>
+    <string name="short_video_share_label">分享</string>
+    <string name="short_video_original_label">原帖</string>
+    <string name="short_video_like_cd">点赞视频</string>
+    <string name="short_video_unlike_cd">取消点赞</string>
+    <string name="short_video_comments_title">评论</string>
+    <string name="short_video_comments_close_cd">关闭评论</string>
+    <string name="short_video_comments_load_more">加载更多评论</string>
+    <string name="short_video_comments_loading_more">正在加载更多评论…</string>
+    <string name="short_video_comments_load_failed">无法加载评论</string>
+    <string name="short_video_feed_tabs">短视频频道</string>
+    <string name="short_video_tab_following">关注</string>
+    <string name="short_video_tab_for_you">推荐</string>
+    <string name="short_video_empty_following">你关注的人暂无短视频。</string>
+    <string name="short_video_empty_following_action">查看推荐</string>
+    <string name="short_video_rate_limited">请求过于频繁，请稍后再试。</string>
+</resources>

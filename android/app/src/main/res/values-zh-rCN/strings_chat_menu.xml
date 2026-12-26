@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Chat options bottom sheet: header, quick actions, section labels and supporting copy. -->
+    <string name="chat_menu_title">聊天选项</string>
+    <string name="chat_menu_section_conversation">聊天与工具</string>
+    <string name="chat_menu_section_customize">个性化</string>
+    <string name="chat_menu_section_manage">管理</string>
+    <string name="chat_menu_section_privacy">隐私与安全</string>
+
+    <string name="chat_menu_quick_search">搜索</string>
+    <string name="chat_menu_quick_mute">免打扰</string>
+    <string name="chat_menu_quick_unmute">取消免打扰</string>
+    <string name="chat_menu_quick_pin">置顶</string>
+    <string name="chat_menu_quick_unpin">取消置顶</string>
+    <string name="chat_menu_quick_ask">问 AI</string>
+    <string name="chat_menu_quick_video_call">视频通话</string>
+    <string name="chat_menu_quick_scheduled">定时消息</string>
+    <string name="chat_menu_quick_settings">设置</string>
+
+    <string name="chat_menu_desc_ask">就此会话向 AI 提问</string>
+    <string name="chat_menu_desc_summary">总结此会话内容</string>
+    <string name="chat_menu_desc_mute">为此聊天开启消息免打扰</string>
+    <string name="chat_menu_desc_unmute">重新开启消息通知</string>
+    <string name="chat_menu_desc_archive">从收件箱中隐藏此聊天</string>
+    <string name="chat_menu_desc_unarchive">将此聊天移回收件箱</string>
+    <string name="chat_menu_desc_settings">管理此聊天的偏好设置</string>
+    <string name="chat_menu_desc_shared_media">这里共享的照片、文件和链接</string>
+    <string name="chat_menu_desc_group_board">查看提醒和群公告板</string>
+    <string name="chat_menu_desc_pin">将此聊天保持在收件箱顶部</string>
+    <string name="chat_menu_desc_unpin">将此聊天从置顶列表中移除</string>
+    <string name="chat_menu_desc_label">使用标签整理此聊天</string>
+    <string name="chat_menu_desc_search">查找消息、媒体和链接</string>
+    <string name="chat_menu_desc_info">查看聊天详情和成员</string>
+    <string name="chat_menu_desc_encryption">验证端到端加密</string>
+    <string name="chat_menu_desc_block">阻止对方给你发消息</string>
+    <string name="chat_menu_desc_unblock">允许对方再次给你发消息</string>
+    <string name="chat_menu_desc_report">向 NexaChat 举报此会话</string>
+    <string name="chat_menu_desc_starred">你已标星保存的消息</string>
+    <string name="chat_menu_desc_disappearing">在设定时间后自动删除消息</string>
+    <string name="chat_menu_desc_video_call">在此聊天中发起视频通话</string>
+    <string name="chat_menu_desc_scheduled">查看和管理定时消息</string>
+    <string name="chat_menu_desc_schedule_draft">选择下一条消息的发送时间</string>
+    <string name="chat_menu_desc_color">更改此聊天的强调色</string>
+    <string name="chat_menu_desc_wallpaper">为此聊天选择背景壁纸</string>
+    <string name="chat_menu_desc_group_avatar">更新群头像</string>
+    <string name="chat_menu_desc_remove_local">在此设备上隐藏此聊天</string>
+    <string name="chat_menu_desc_restore_local">重新在收件箱中显示此聊天</string>
+    <string name="chat_menu_desc_bots">启用机器人并使用其指令</string>
+</resources>

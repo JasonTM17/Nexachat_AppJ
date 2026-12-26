@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cd_profile_photo_close">사진 닫기</string>
+    <string name="cd_profile_photo_cover">커버 사진 보기</string>
+    <string name="cd_profile_photo_avatar">프로필 사진 보기</string>
+    <string name="cd_profile_photo_cover_named">%1$s님의 커버 사진 보기</string>
+    <string name="cd_profile_photo_avatar_named">%1$s님의 프로필 사진 보기</string>
+    <string name="profile_photo_kind_cover">커버 사진</string>
+    <string name="profile_photo_kind_avatar">프로필 사진</string>
+    <string name="profile_photo_load_error">이 사진을 불러올 수 없어요</string>
+    <string name="profile_photo_image_cd">사진: %1$s, %2$s. 두 번 탭하여 확대</string>
+</resources>

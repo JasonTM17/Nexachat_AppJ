@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compact chip label: emoji glyph followed by the typed shortcut. -->
+    <string name="emoji_shortcut_suggestion_cd">%2$s の代わりに %1$s を挿入</string>
+</resources>

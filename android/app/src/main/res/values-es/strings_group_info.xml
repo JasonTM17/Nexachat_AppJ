@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_info_audio">Audio</string>
+    <string name="group_info_video">Videollamada</string>
+    <string name="group_info_add">Agregar</string>
+    <string name="group_info_search">Buscar</string>
+    <string name="group_info_description">Descripción del grupo</string>
+    <string name="group_info_describe">Agregar descripción del grupo</string>
+    <string name="group_info_media">Archivos, enlaces y documentos</string>
+    <string name="group_info_theme">Tema del chat</string>
+    <string name="group_info_save">Guardar en fotos</string>
+    <string name="group_info_off">Silenciado</string>
+    <string name="group_info_always">Siempre</string>
+    <string name="group_info_never">Nunca</string>
+    <string name="group_info_save_detail">Solo se guardarán las fotos nuevas recibidas mientras este chat esté abierto. Está desactivado de forma predeterminada. Se excluyen los mensajes cifrados y temporales.</string>
+    <string name="group_info_legacy">El guardado automático requiere Android 10 o posterior. Aún puedes guardar fotos manualmente.</string>
+    <string name="group_info_admin">Solo los administradores del grupo pueden cambiar este ajuste.</string>
+    <plurals name="group_info_join">
+        <item quantity="one">Unirse a la llamada · %1$d participante</item>
+        <item quantity="other">Unirse a la llamada · %1$d participantes</item>
+    </plurals>
+    <plurals name="group_info_join_voice">
+        <item quantity="one">Unirse a llamada de voz · %1$d participante</item>
+        <item quantity="other">Unirse a llamada de voz · %1$d participantes</item>
+    </plurals>
+    <plurals name="group_info_join_video">
+        <item quantity="one">Unirse a videollamada · %1$d participante</item>
+        <item quantity="other">Unirse a videollamada · %1$d participantes</item>
+    </plurals>
+    <string name="group_info_error">No se pudieron cargar los ajustes del grupo. Toca para reintentar.</string>
+    <string name="group_info_update_error">No se pudieron guardar los cambios. Inténtalo de nuevo.</string>
+    <string name="group_member_search">Buscar un miembro</string>
+    <string name="group_member_missing">No hay miembros coincidentes</string>
+    <string name="group_pins_label">Mensajes fijados</string>
+</resources>

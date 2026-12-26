@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="streak_title">連続記録</string>
+    <string name="streak_best">最高 %1$d</string>
+    <string name="streak_at_risk">途切れそう</string>
+    <plurals name="streak_days">
+        <item quantity="other">%d日</item>
+    </plurals>
+    <plurals name="streak_badge_cd">
+        <item quantity="other">連続記録：%d日</item>
+    </plurals>
+    <plurals name="streak_badge_at_risk_cd">
+        <item quantity="other">連続記録：%d日、途切れそう</item>
+    </plurals>
+    <plurals name="streak_milestone_title">
+        <item quantity="other">%d日連続達成</item>
+    </plurals>
+    <string name="streak_milestone_line">この調子で続けましょう</string>
+    <string name="streak_milestone_done">完了</string>
+    <string name="streak_reminders_title">連続記録のリマインダー</string>
+    <string name="streak_reminders_update_failed">更新できませんでした。もう一度お試しください</string>
+    <string name="streak_notification_title">連続記録が途切れそうです</string>
+    <string name="streak_notification_text">%2$sとの%1$d日連続記録を続けましょう</string>
+    <string name="streak_notification_text_generic">連続記録を続けましょう</string>
+    <string name="streak_reminders_badge_cd">%1$s。連続記録のリマインダーを管理</string>
+    <string name="streak_reminders_description">メッセージをまだ送っておらず連続記録が途切れそうな場合、1日1回までリマインダーを受け取れます。ミュート中のチャットを除くすべての個別チャットに適用されます。</string>
+    <string name="streak_reminders_blocked">この端末ではリマインダーがブロックされています。NexaChatの通知と「リマインダー」チャンネルを許可してください。</string>
+    <string name="streak_reminders_settings">通知設定を開く</string>
+    <string name="streak_reminders_fetch_failed">リマインダー設定を読み込めませんでした。</string>
+    <string name="streak_reminders_loading">連続記録のリマインダー設定を読み込み中</string>
+</resources>

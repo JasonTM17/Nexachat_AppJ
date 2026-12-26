@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="group_name_too_long">
+        <item quantity="other">グループ名は%1$d文字以内で入力してください。</item>
+    </plurals>
+    <plurals name="group_members_minimum">
+        <item quantity="other">連絡先を%1$d件以上選択してください（あなたを含め%2$d人）</item>
+    </plurals>
+    <string name="group_create_progress">グループを作成中…</string>
+    <plurals name="group_create_selection">
+        <item quantity="other">グループを作成・%1$d件選択中</item>
+    </plurals>
+</resources>

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Block -->
+    <string name="block_user">차단</string>
+    <string name="unblock_user">차단 해제</string>
+    <string name="block_user_dialog_title">%1$s님을 차단할까요?</string>
+    <string name="block_user_dialog_body">차단한 연락처는 전화를 걸거나 직접 연락할 수 없어요.</string>
+    <string name="user_blocked_snackbar">차단됨</string>
+    <string name="user_unblocked_snackbar">차단 해제됨</string>
+    <string name="blocked_users_title">차단된 사용자</string>
+    <string name="blocked_users_empty">차단된 사용자가 없어요</string>
+    <string name="blocked_users_empty_hint">차단한 사람이 여기에 표시돼요.</string>
+    <string name="blocked_composer_banner">차단한 연락처예요</string>
+    <string name="action_star">별표 표시</string>
+    <string name="action_unstar">별표 해제</string>
+    <string name="action_star_desc">빠르게 찾을 수 있도록 저장</string>
+    <string name="action_unstar_desc">별표 목록에서 제거</string>
+    <string name="action_report">신고</string>
+    <string name="action_report_desc">이 메시지 신고하기</string>
+    <string name="starred_messages_title">별표 표시한 메시지</string>
+    <string name="starred_messages_empty">별표 표시한 메시지가 없어요</string>
+    <string name="starred_messages_empty_hint">채팅에서 메시지에 별표를 표시하면 여기에서 찾을 수 있어요.</string>
+    <string name="report_title">신고</string>
+    <string name="report_reason_spam">스팸</string>
+    <string name="report_reason_harassment">괴롭힘</string>
+    <string name="report_reason_violence">폭력</string>
+    <string name="report_reason_sexual">성적인 콘텐츠</string>
+    <string name="report_reason_scam">사기</string>
+    <string name="report_reason_other">기타</string>
+    <string name="report_details_hint">상세 내용 (선택)</string>
+    <string name="report_submit">신고 제출</string>
+    <string name="report_sent_snackbar">신고가 제출되었어요</string>
+    <string name="report_error_snackbar">신고하지 못했어요</string>
+    <string name="report_rate_limited">신고 횟수가 너무 많아요. 잠시 후 다시 시도해 주세요</string>
+    <string name="safety_error_generic">문제가 발생했어요</string>
+    <string name="cd_starred_message">별표 표시한 메시지</string>
+    <string name="cd_unblock">차단 해제</string>
+    <string name="cd_unblock_user_named">%1$s님 차단 해제</string>
+    <string name="user_unblocked_with_name">%1$s님의 차단을 해제했어요</string>
+    <string name="cd_starred_message_row">%1$s님의 메시지: %2$s</string>
+    <string name="cd_contact_row">%1$s, %2$s</string>
+    <string name="cd_contact_row_name_only">%1$s</string>
+    <!-- Moderation notices -->
+    <string name="notices_title">안내</string>
+    <string name="notices_kind_warning">운영자 경고</string>
+    <string name="notices_kind_generic">안내</string>
+    <string name="notices_badge_new">새 안내</string>
+    <string name="notices_mark_read">읽음으로 표시</string>
+    <string name="notices_empty">안내가 없어요</string>
+    <string name="notices_empty_hint">계정에 대한 운영자 경고가 여기에 표시돼요.</string>
+    <string name="notices_error">안내를 불러올 수 없어요. 네트워크 연결을 확인한 후 다시 시도해 주세요.</string>
+    <string name="notices_mark_read_failed">읽음으로 표시할 수 없어요. 다시 시도해 주세요.</string>
+    <plurals name="notices_unread_badge">
+        <item quantity="other">새 항목 %d개</item>
+    </plurals>
+</resources>

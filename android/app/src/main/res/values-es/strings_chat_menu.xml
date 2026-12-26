@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Chat options bottom sheet: header, quick actions, section labels and supporting copy. -->
+    <string name="chat_menu_title">Opciones del chat</string>
+    <string name="chat_menu_section_conversation">Chat y utilidades</string>
+    <string name="chat_menu_section_customize">Personalizar</string>
+    <string name="chat_menu_section_manage">Gestionar</string>
+    <string name="chat_menu_section_privacy">Privacidad y seguridad</string>
+
+    <string name="chat_menu_quick_search">Buscar</string>
+    <string name="chat_menu_quick_mute">Silenciar</string>
+    <string name="chat_menu_quick_unmute">Activar sonido</string>
+    <string name="chat_menu_quick_pin">Fijar</string>
+    <string name="chat_menu_quick_unpin">Desfijar</string>
+    <string name="chat_menu_quick_ask">Preguntar a la IA</string>
+    <string name="chat_menu_quick_video_call">Videollamada</string>
+    <string name="chat_menu_quick_scheduled">Programados</string>
+    <string name="chat_menu_quick_settings">Ajustes</string>
+
+    <string name="chat_menu_desc_ask">Pregunta a la IA sobre esta conversación</string>
+    <string name="chat_menu_desc_summary">Resume esta conversación</string>
+    <string name="chat_menu_desc_mute">Silencia las notificaciones de este chat</string>
+    <string name="chat_menu_desc_unmute">Vuelve a activar las notificaciones</string>
+    <string name="chat_menu_desc_archive">Oculta este chat de tu bandeja de entrada</string>
+    <string name="chat_menu_desc_unarchive">Mueve este chat de vuelta a tu bandeja de entrada</string>
+    <string name="chat_menu_desc_settings">Gestiona las preferencias de este chat</string>
+    <string name="chat_menu_desc_shared_media">Fotos, archivos y enlaces compartidos aquí</string>
+    <string name="chat_menu_desc_group_board">Ver recordatorios y el tablón del grupo</string>
+    <string name="chat_menu_desc_pin">Mantén este chat arriba en tu bandeja de entrada</string>
+    <string name="chat_menu_desc_unpin">Quita este chat de tu lista de fijados</string>
+    <string name="chat_menu_desc_label">Organiza este chat con etiquetas</string>
+    <string name="chat_menu_desc_search">Encuentra mensajes, archivos multimedia y enlaces</string>
+    <string name="chat_menu_desc_info">Ver detalles del chat y miembros</string>
+    <string name="chat_menu_desc_encryption">Verificar el cifrado de extremo a extremo</string>
+    <string name="chat_menu_desc_block">Impide que esta persona te envíe mensajes</string>
+    <string name="chat_menu_desc_unblock">Permite que esta persona vuelva a enviarte mensajes</string>
+    <string name="chat_menu_desc_report">Reportar esta conversación a NexaChat</string>
+    <string name="chat_menu_desc_starred">Mensajes que guardaste con estrella</string>
+    <string name="chat_menu_desc_disappearing">Elimina mensajes automáticamente tras un tiempo</string>
+    <string name="chat_menu_desc_video_call">Inicia una videollamada con este chat</string>
+    <string name="chat_menu_desc_scheduled">Ver y gestionar mensajes programados</string>
+    <string name="chat_menu_desc_schedule_draft">Elige cuándo enviar tu próximo mensaje</string>
+    <string name="chat_menu_desc_color">Cambia el color de acento de este chat</string>
+    <string name="chat_menu_desc_wallpaper">Elige un fondo para este chat</string>
+    <string name="chat_menu_desc_group_avatar">Actualiza la foto del grupo</string>
+    <string name="chat_menu_desc_remove_local">Oculta este chat en este dispositivo</string>
+    <string name="chat_menu_desc_restore_local">Muestra este chat de nuevo en tu bandeja</string>
+    <string name="chat_menu_desc_bots">Activa bots y usa sus comandos</string>
+</resources>

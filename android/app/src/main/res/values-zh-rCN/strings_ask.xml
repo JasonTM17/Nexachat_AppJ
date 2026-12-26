@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ask_error_timed_out">问 AI 响应超时。</string>
+    <string name="ask_error_temporarily_unavailable">暂时无法回答。请稍后重试，或指定具体的人物、地点或时间提问。</string>
+    <string name="ask_error_context_changed">在问 AI 查找答案时，此聊天内容发生了变化。</string>
+    <string name="ask_error_external_ai_unavailable">在当前权限下，无法使用外部 AI 回答此问题。</string>
+    <string name="ask_not_found_no_evidence">此聊天中暂无能回答该问题的消息。请尝试补充姓名、主题或时间。</string>
+    <string name="ask_not_found_low_score">匹配到的消息相关度不足，无法回答。请尝试指定具体的人物、主题或时间。</string>
+    <string name="ask_not_found_context_suppressed">此聊天中的部分消息已排除在 AI 之外，无法用于回答。请尝试询问聊天中的其他内容。</string>
+    <string name="ask_clarify_hint_no_evidence">请尝试补充姓名、主题或时间。</string>
+    <string name="ask_clarify_hint_low_score">请尝试更具体地询问某条消息或发送者。</string>
+    <string name="ask_clarify_hint_context_suppressed">部分消息已排除在 AI 之外。请尝试询问聊天中的其余内容。</string>
+    <string name="ask_clarify_hint_default">请描述得更具体——例如补充姓名或时间。</string>
+    <string name="ask_service_unavailable">此服务器上的问 AI 服务不可用。</string>
+    <string name="ask_retry_available">现在可以重新提问了。</string>
+    <string name="ask_conversation_fallback">会话</string>
+    <string name="ask_rate_limit_reached">你已达到问 AI 的使用上限。</string>
+    <plurals name="ask_rate_limited_retry_minutes">
+        <item quantity="other">请约 %d 分钟后再试。</item>
+    </plurals>
+</resources>

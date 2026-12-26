@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cd_sticker_button">이모지 및 스티커</string>
+    <string name="emoji_tab_cd">이모지</string>
+    <string name="emoji_cell_cd">이모지 %1$s</string>
+    <string name="sticker_panel_cd">이모지 및 스티커 패널</string>
+    <string name="sticker_fallback">스티커를 사용할 수 없음</string>
+    <string name="sticker_preview">스티커</string>
+    <string name="sticker_content_description">스티커 %1$s</string>
+    <string name="sticker_grid_content_description">%1$s, 스티커 %2$d/%3$d</string>
+    <string name="sticker_pack_tab_cd">스티커 팩 %1$s</string>
+    <string name="sticker_pack_name_gc_meo_may">행운의 구름 고양이</string>
+    <string name="sticker_pack_name_gc_gau_bong">테디베어</string>
+    <string name="sticker_pack_name_gc_cun_con">아기 강아지</string>
+    <string name="sticker_pack_name_gc_tho_ngoc">엉뚱한 토끼</string>
+    <string name="sticker_pack_name_gc_vit_vang">노란 오리</string>
+    <string name="sticker_pack_name_gc_capybara">카피바라</string>
+</resources>

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="short_video_title">Videos cortos</string>
+    <string name="short_video_player">Reproductor de videos cortos</string>
+    <string name="short_video_previous">Video anterior</string>
+    <string name="short_video_next">Siguiente video</string>
+    <string name="short_video_swipe_hint">Desliza hacia arriba o abajo para cambiar de video</string>
+    <string name="short_video_swipe_next">Desliza hacia arriba para ver el siguiente video</string>
+    <string name="short_video_swipe_previous">Desliza hacia abajo para ver el video anterior</string>
+    <string name="short_video_send_chat">Enviar por chat</string>
+    <string name="short_video_original">Publicación original</string>
+    <string name="short_video_loading">Cargando videos cortos…</string>
+    <string name="short_video_load_failed">No se pudo reproducir este video.</string>
+    <string name="short_video_empty">Aún no hay videos cortos.</string>
+    <string name="short_video_end">Llegaste al final de la lista.</string>
+    <string name="short_video_paging_failed">No se pudieron cargar más videos.</string>
+    <string name="short_video_unavailable">Este video ya no está disponible.</string>
+    <string name="short_video_sign_in">Inicia sesión para ver este video.</string>
+    <string name="short_video_no_chats">No hay chats disponibles. Copia el enlace para compartirlo más tarde.</string>
+    <string name="short_video_copy_link">Copiar enlace</string>
+    <string name="short_video_link_copied">Enlace del video copiado.</string>
+    <string name="short_video_keep_draft">Tu borrador del chat sigue aquí. Copia el enlace para agregarlo tú mismo.</string>
+    <string name="short_video_open_from_chat">Abrir video corto en NexaChat</string>
+    <string name="short_video_show_more">Mostrar más</string>
+    <string name="short_video_show_less">Mostrar menos</string>
+    <string name="short_video_share_label">Compartir</string>
+    <string name="short_video_original_label">Publicación original</string>
+    <string name="short_video_like_cd">Dar me gusta al video</string>
+    <string name="short_video_unlike_cd">Quitar me gusta</string>
+    <string name="short_video_comments_title">Comentarios</string>
+    <string name="short_video_comments_close_cd">Cerrar comentarios</string>
+    <string name="short_video_comments_load_more">Cargar más comentarios</string>
+    <string name="short_video_comments_loading_more">Cargando más comentarios…</string>
+    <string name="short_video_comments_load_failed">No se pudieron cargar los comentarios</string>
+    <string name="short_video_feed_tabs">Feed de videos cortos</string>
+    <string name="short_video_tab_following">Siguiendo</string>
+    <string name="short_video_tab_for_you">Para ti</string>
+    <string name="short_video_empty_following">Aún no hay videos cortos de las personas que sigues.</string>
+    <string name="short_video_empty_following_action">Ver Para ti</string>
+    <string name="short_video_rate_limited">Demasiadas solicitudes. Inténtalo más tarde.</string>
+</resources>

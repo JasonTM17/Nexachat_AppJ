@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Chat media announcements: each cell names its position so TalkBack can tell cells apart. -->
+    <string name="cd_open_attachment_position">打开附件 %1$d/%2$d</string>
+    <string name="chat_ask_ai">问 AI</string>
+    <string name="chat_typing_single">%1$s 正在输入…</string>
+    <string name="chat_typing_pair">%1$s 和 %2$s 正在输入…</string>
+    <plurals name="chat_typing_many">
+        <item quantity="other">%1$s 和其他 %2$d 人正在输入…</item>
+    </plurals>
+    <string name="chat_group_avatar_updated">群头像已更新</string>
+    <string name="chat_wallpaper_shared">此聊天中的所有人都可以看到此壁纸。</string>
+    <string name="chat_color_local">此聊天的颜色</string>
+    <string name="chat_color_default">使用默认聊天颜色</string>
+    <string name="chat_remove_local">从收件箱中移除</string>
+    <string name="chat_remove_local_detail">在收到新消息前，在此设备上隐藏“%1$s”？所有人的聊天记录都会保留，你仍可在搜索中找到此聊天。</string>
+    <string name="chat_remove_confirm">移除</string>
+    <string name="chat_restore_local">重新在收件箱中显示</string>
+    <string name="chat_restored">聊天已恢复到列表</string>
+</resources>

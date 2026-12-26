@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inbox_pick_conversation">会話を選択</string>
+    <string name="inbox_search_messages_in">チャット内を検索</string>
+    <string name="inbox_search_help">名前・グループ名・電話番号で検索できます。メッセージを検索するには、2文字以上入力してからチャットを選択してください。</string>
+    <string name="inbox_block_options">ブロックまたはブロック解除</string>
+    <string name="inbox_unblock_dialog">%1$sのブロックを解除しますか？</string>
+</resources>

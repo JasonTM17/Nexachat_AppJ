@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compact chip label: emoji glyph followed by the typed shortcut. -->
+    <string name="emoji_shortcut_suggestion_cd">输入 %2$s 以插入 %1$s</string>
+</resources>

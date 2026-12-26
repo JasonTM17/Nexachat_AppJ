@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="invite_manage_title">Enlace de invitación al grupo</string>
+    <string name="invite_join_title">Unirse a un grupo</string>
+    <string name="invite_manage_action">Enlace de invitación</string>
+    <string name="invite_expiry">Vencimiento del enlace</string>
+    <string name="invite_expiry_value">Vencimiento: %1$s</string>
+    <string name="invite_expiry_never">Nunca</string>
+    <string name="invite_expiry_one_day">1 día</string>
+    <string name="invite_expiry_one_week">7 días</string>
+    <string name="invite_expiry_thirty_days">30 días</string>
+    <string name="invite_max_uses">Usos máximos</string>
+    <string name="invite_max_uses_value">Usos: %1$s</string>
+    <string name="invite_uses_unlimited">Ilimitados</string>
+    <string name="invite_uses_one">1 uso</string>
+    <string name="invite_uses_ten">10 usos</string>
+    <string name="invite_uses_fifty">50 usos</string>
+    <string name="invite_approval_required">Requerir aprobación del administrador</string>
+    <string name="invite_create">Crear enlace</string>
+    <string name="invite_rotate">Renovar enlace</string>
+    <string name="invite_copy">Copiar enlace</string>
+    <string name="invite_share">Compartir enlace</string>
+    <string name="invite_revoke">Revocar enlace</string>
+    <string name="invite_revoke_title">¿Revocar este enlace de invitación?</string>
+    <string name="invite_revoke_message">Las personas ya no podrán usar este enlace.</string>
+    <string name="invite_active_link">Enlace de invitación activo</string>
+    <string name="invite_no_link">No hay ningún enlace activo.</string>
+    <string name="invite_link_needs_rotation">El enlace solo se puede copiar cuando se crea. Renuévalo para compartir un enlace nuevo.</string>
+    <plurals name="invite_usage_unlimited">
+        <item quantity="one">Usado %d vez · sin límite de usos</item>
+        <item quantity="other">Usado %d veces · sin límite de usos</item>
+    </plurals>
+    <plurals name="invite_usage_limited">
+        <item quantity="one">Usado %1$d de %2$d vez</item>
+        <item quantity="other">Usado %1$d de %2$d veces</item>
+    </plurals>
+    <string name="invite_expiry_line">Vence %1$s</string>
+    <string name="invite_requests_title">Solicitudes pendientes</string>
+    <string name="invite_refresh_requests">Actualizar solicitudes</string>
+    <string name="invite_no_requests">No hay solicitudes pendientes.</string>
+    <string name="invite_request_time">Solicitado %1$s</string>
+    <string name="invite_approve">Aprobar</string>
+    <string name="invite_reject">Rechazar</string>
+    <string name="invite_approve_for">Aprobar a %1$s</string>
+    <string name="invite_reject_for">Rechazar a %1$s</string>
+    <string name="invite_requester_unknown">Miembro desconocido</string>
+    <string name="invite_copy_done">Enlace de invitación copiado</string>
+    <string name="invite_share_chooser">Compartir invitación del grupo</string>
+    <string name="invite_group_avatar_cd">Avatar del grupo</string>
+    <string name="invite_requester_avatar_cd">Avatar del solicitante</string>
+    <string name="invite_join_button">Unirse</string>
+    <string name="invite_request_button">Solicitar unirse</string>
+    <plurals name="invite_member_count">
+        <item quantity="one">%d miembro</item>
+        <item quantity="other">%d miembros</item>
+    </plurals>
+    <string name="invite_approval_note">Un administrador debe aprobar tu solicitud.</string>
+    <string name="invite_status_pending">Solicitud enviada. Esperando aprobación del administrador.</string>
+    <string name="invite_status_approved">Tu solicitud fue aprobada.</string>
+    <string name="invite_status_joined">Te uniste al grupo.</string>
+    <string name="invite_status_already_member">Ya eres miembro.</string>
+    <string name="invite_status_rejected">No puedes unirte con esta invitación.</string>
+    <string name="invite_check_status">Ver estado de la solicitud</string>
+    <string name="invite_open_chat">Abrir chat grupal</string>
+    <string name="invite_retry">Inténtalo de nuevo</string>
+    <string name="invite_sign_in">Iniciar sesión</string>
+    <string name="invite_sign_in_required">Inicia sesión para ver esta invitación al grupo.</string>
+    <string name="invite_unavailable">Esta invitación no está disponible.</string>
+    <string name="invite_not_allowed">No puedes unirte con esta invitación.</string>
+    <string name="invite_rate_limited">Demasiados intentos. Inténtalo más tarde.</string>
+    <string name="invite_offline">No tienes conexión. Revisa tu red e inténtalo de nuevo.</string>
+    <string name="invite_validation_error">El grupo no puede aceptar esta solicitud en este momento.</string>
+    <string name="invite_generic_error">No se pudo cargar la invitación. Inténtalo de nuevo.</string>
+</resources>

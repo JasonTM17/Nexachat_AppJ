@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cd_sticker_button">絵文字とスタンプ</string>
+    <string name="emoji_tab_cd">絵文字</string>
+    <string name="emoji_cell_cd">絵文字 %1$s</string>
+    <string name="sticker_panel_cd">絵文字とスタンプパネル</string>
+    <string name="sticker_fallback">スタンプを表示できません</string>
+    <string name="sticker_preview">スタンプ</string>
+    <string name="sticker_content_description">スタンプ %1$s</string>
+    <string name="sticker_grid_content_description">%1$s、スタンプ %2$d/%3$d</string>
+    <string name="sticker_pack_tab_cd">スタンプパック %1$s</string>
+    <string name="sticker_pack_name_gc_meo_may">ラッキークラウドキャット</string>
+    <string name="sticker_pack_name_gc_gau_bong">テディベア</string>
+    <string name="sticker_pack_name_gc_cun_con">こいぬちゃん</string>
+    <string name="sticker_pack_name_gc_tho_ngoc">おとぼけうさぎ</string>
+    <string name="sticker_pack_name_gc_vit_vang">黄色いアヒル</string>
+    <string name="sticker_pack_name_gc_capybara">カピバラ</string>
+</resources>

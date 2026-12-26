@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="schedule_preview_label">定时消息</string>
+    <string name="schedule_send_hint">你的消息将在选定的时间自动发送。</string>
+    <string name="scheduled_list_hint">消息将在预定时间自动发送。</string>
+    <string name="schedule_preset_tonight">今晚 20:00</string>
+    <string name="schedule_preset_tomorrow_morning">明天 09:00</string>
+    <string name="schedule_preset_tomorrow_night">明晚 20:00</string>
+</resources>

@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="summary_overflow_action">总结会话</string>
+    <plurals name="unread_banner_format">
+        <item quantity="other">%d 条未读 · 总结</item>
+    </plurals>
+    <string name="unread_banner_dismiss">忽略横幅</string>
+    <string name="summary_title">会话总结</string>
+    <string name="summary_badge_local">本地</string>
+    <string name="summary_badge_ai">AI</string>
+    <string name="summary_language_title">总结语言</string>
+    <string name="summary_language_auto">自动</string>
+    <string name="summary_language_follow_chat">跟随会话语言</string>
+    <string name="summary_language_selection">总结语言，%1$s</string>
+    <string name="summary_language_fallback">所选语言不可用，已使用 %1$s 显示总结。</string>
+    <string name="summary_language_unknown">无法验证总结语言。</string>
+    <plurals name="summary_action_recent">
+        <item quantity="other">总结最近 %1$d 条消息</item>
+    </plurals>
+    <string name="summary_note_cached">已保存的总结</string>
+    <string name="summary_note_fallback_model">由备用 AI 模型生成。</string>
+    <string name="summary_note_no_consent">外部 AI 已关闭，因此此总结基于本地消息生成。</string>
+    <string name="summary_note_llm_disabled">外部 AI 不可用，因此此总结基于本地消息生成。</string>
+    <string name="summary_note_llm_unavailable">外部 AI 未响应，因此此总结基于本地消息生成。</string>
+    <string name="summary_note_no_external_context">此范围内的所有消息均不允许发送至外部 AI。</string>
+    <string name="summary_note_context_omitted">部分消息因发送者关闭了外部 AI 而被忽略。</string>
+    <string name="summary_scope_unread">未读</string>
+    <string name="summary_scope_last_n">最近消息</string>
+    <plurals name="summary_scope_last_n_format">
+        <item quantity="other">最近 %1$d 条消息</item>
+    </plurals>
+    <string name="summary_scope_today">今天</string>
+    <string name="summary_section_overview">概述</string>
+    <string name="summary_section_key_points">要点</string>
+    <string name="summary_section_decisions">决定</string>
+    <string name="summary_section_action_items">待办事项</string>
+    <string name="summary_section_questions">待讨论问题</string>
+    <string name="summary_section_topics">话题</string>
+    <string name="summary_citation_chip">↗ %1$s</string>
+    <string name="summary_citation_message">消息</string>
+    <string name="summary_action_copy">复制</string>
+    <string name="summary_action_share">分享到聊天</string>
+    <string name="summary_action_regenerate">重新生成</string>
+    <string name="summary_action_change_scope">更改范围</string>
+    <string name="summary_action_retry">重试</string>
+    <string name="summary_error_too_few">消息数量不足</string>
+    <string name="summary_error_too_few_desc">所选范围至少需要 5 条消息才能生成总结。</string>
+    <string name="summary_error_rate_limited">请求过于频繁</string>
+    <string name="summary_error_rate_limited_desc">请稍后再试。</string>
+    <plurals name="summary_error_retry_seconds">
+        <item quantity="other">请在 %d 秒后重试。</item>
+    </plurals>
+    <plurals name="summary_error_retry_minutes">
+        <item quantity="other">请约 %d 分钟后重试。</item>
+    </plurals>
+    <string name="summary_error_retry_ready">现在可以重试了。</string>
+    <string name="summary_error_offline">无网络连接，请检查网络后重试。</string>
+    <string name="summary_error_not_member">你已不在此会话中</string>
+    <string name="summary_error_consent_changed">允许用于 AI 的消息权限已变更</string>
+    <string name="summary_error_consent_changed_desc">请重试以按当前权限生成总结。</string>
+    <string name="summary_error_e2ee_unavailable">加密聊天暂不支持生成总结</string>
+    <string name="summary_error_generic">无法生成总结，请重试。</string>
+    <string name="summary_error_local_mode_unavailable">此服务器无法提供本地总结。</string>
+    <string name="summary_copied_to_clipboard">总结已复制</string>
+    <string name="summary_loading_content_desc">正在生成总结…</string>
+    <string name="settings_ai_summary_consent_title">外部 AI 功能</string>
+    <string name="dialog_ai_consent_title">启用外部 AI 功能？</string>
+    <string name="dialog_ai_consent_message">NexaChat 可能会将你的提问、经验证的近期问答、用于总结的消息摘录以及你请求翻译的消息全文发送至外部 AI 服务。NexaChat 会在提问、摘录和总结上下文中对电子邮箱和电话号码等部分信息进行脱敏处理；你请求翻译的消息及你的术语表将按原文发送，不作脱敏处理。</string>
+    <string name="dialog_ai_consent_confirm">同意</string>
+    <string name="dialog_ai_consent_dismiss">取消</string>
+    <string name="settings_consent_update_failed">无法更新 AI 设置，请重试。</string>
+    <string name="cd_summary_close">关闭总结</string>
+    <string name="cd_summary_citation_from">打开来自 %1$s 的消息</string>
+</resources>

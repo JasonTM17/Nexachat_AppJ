@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inbox_pick_conversation">대화 선택</string>
+    <string name="inbox_search_messages_in">채팅 내 검색</string>
+    <string name="inbox_search_help">이름, 그룹 또는 전화번호로 검색하세요. 메시지를 찾으려면 두 글자 이상 입력하고 채팅을 선택하세요.</string>
+    <string name="inbox_block_options">차단 또는 차단 해제</string>
+    <string name="inbox_unblock_dialog">%1$s님의 차단을 해제할까요?</string>
+</resources>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ask_error_timed_out">Ask tardó demasiado en responder.</string>
+    <string name="ask_error_temporarily_unavailable">No se pudo responder ahora mismo. Inténtalo más tarde o pregunta por una persona, lugar o momento específico.</string>
+    <string name="ask_error_context_changed">Este chat cambió mientras Ask buscaba una respuesta.</string>
+    <string name="ask_error_external_ai_unavailable">La IA externa no está disponible para esta pregunta con los permisos actuales.</string>
+    <string name="ask_not_found_no_evidence">Ningún mensaje de este chat responde eso todavía. Prueba agregando un nombre, tema o fecha.</string>
+    <string name="ask_not_found_low_score">Los mensajes coincidentes no son lo suficientemente cercanos para responder esto. Prueba mencionando una persona, tema o fecha.</string>
+    <string name="ask_not_found_context_suppressed">Algunos mensajes de este chat están excluidos de la IA, por lo que no pueden usarse para responder. Prueba preguntando sobre otra cosa del chat.</string>
+    <string name="ask_clarify_hint_no_evidence">Prueba agregando un nombre, tema o fecha.</string>
+    <string name="ask_clarify_hint_low_score">Prueba preguntando de forma más específica sobre un mensaje o remitente.</string>
+    <string name="ask_clarify_hint_context_suppressed">Algunos mensajes se excluyeron de la IA. Prueba preguntando sobre el resto del chat.</string>
+    <string name="ask_clarify_hint_default">Intenta ser más específico; por ejemplo, agrega un nombre o una fecha.</string>
+    <string name="ask_service_unavailable">Ask no está disponible en este servidor.</string>
+    <string name="ask_retry_available">Ya puedes volver a preguntar.</string>
+    <string name="ask_conversation_fallback">Conversación</string>
+    <string name="ask_rate_limit_reached">Alcanzaste el límite de Ask IA.</string>
+    <plurals name="ask_rate_limited_retry_minutes">
+        <item quantity="one">Inténtalo de nuevo en aproximadamente %d minuto.</item>
+        <item quantity="other">Inténtalo de nuevo en aproximadamente %d minutos.</item>
+    </plurals>
+</resources>

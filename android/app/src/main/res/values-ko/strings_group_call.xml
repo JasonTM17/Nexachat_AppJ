@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="group_call_active_banner">
+        <item quantity="other">그룹 통화 진행 중 · %1$d명</item>
+    </plurals>
+    <string name="group_call_join_audio">음성 통화 참여</string>
+    <string name="group_call_join_video">영상 통화 참여</string>
+    <string name="group_call_loading">그룹 통화에 참여하는 중…</string>
+    <string name="group_call_failed">그룹 통화를 열 수 없어요. 다시 시도해 주세요.</string>
+    <string name="group_call_mic_permission_settings">마이크 권한이 차단되어 있어요. 통화에 참여하려면 설정에서 허용해 주세요.</string>
+    <string name="group_call_notification_channel">그룹 통화</string>
+    <string name="group_call_notification_channel_description">진행 중인 그룹 통화</string>
+    <string name="group_call_notification_title_audio">그룹 음성 통화 중</string>
+    <string name="group_call_notification_title_video">그룹 영상 통화 중</string>
+    <string name="group_call_notification_text">탭하여 통화로 돌아가기</string>
+    <string name="group_call_notification_leave">통화 나가기</string>
+    <string name="group_call_notification_short_critical">통화</string>
+    <string name="group_call_incoming_channel">수신 그룹 통화</string>
+    <string name="group_call_incoming_channel_description">그룹 통화가 시작될 때 알림</string>
+    <string name="group_call_incoming_title_audio">그룹 음성 통화 · %1$s</string>
+    <string name="group_call_incoming_title_video">그룹 영상 통화 · %1$s</string>
+    <string name="group_call_incoming_body_audio">%1$s님이 음성 통화를 시작했어요</string>
+    <string name="group_call_incoming_body_video">%1$s님이 영상 통화를 시작했어요</string>
+    <string name="group_call_incoming_default_group">그룹</string>
+    <string name="group_call_incoming_default_starter">누군가</string>
+    <plurals name="group_call_inbox_badge">
+        <item quantity="other">통화 중 · %1$d</item>
+    </plurals>
+    <plurals name="group_call_inbox_cd_voice">
+        <item quantity="other">음성 통화 진행 중, %1$d명</item>
+    </plurals>
+    <plurals name="group_call_inbox_cd_video">
+        <item quantity="other">영상 통화 진행 중, %1$d명</item>
+    </plurals>
+    <string name="group_call_alert_dismiss">닫기</string>
+    <string name="group_call_leave_confirm_title">그룹 통화를 나갈까요?</string>
+    <string name="group_call_leave_confirm_message">현재 그룹 통화 연결이 해제돼요.</string>
+</resources>

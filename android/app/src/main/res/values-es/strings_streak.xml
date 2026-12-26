@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="streak_title">Racha</string>
+    <string name="streak_best">Mejor %1$d</string>
+    <string name="streak_at_risk">En riesgo</string>
+    <plurals name="streak_days">
+        <item quantity="one">%d día</item>
+        <item quantity="other">%d días</item>
+    </plurals>
+    <plurals name="streak_badge_cd">
+        <item quantity="one">Racha: %d día</item>
+        <item quantity="other">Racha: %d días</item>
+    </plurals>
+    <plurals name="streak_badge_at_risk_cd">
+        <item quantity="one">Racha: %d día, en riesgo</item>
+        <item quantity="other">Racha: %d días, en riesgo</item>
+    </plurals>
+    <plurals name="streak_milestone_title">
+        <item quantity="one">Racha de %d día</item>
+        <item quantity="other">Racha de %d días</item>
+    </plurals>
+    <string name="streak_milestone_line">Sigue así</string>
+    <string name="streak_milestone_done">Listo</string>
+    <string name="streak_reminders_title">Recordatorios de racha</string>
+    <string name="streak_reminders_update_failed">No se pudo actualizar. Inténtalo de nuevo</string>
+    <string name="streak_notification_title">Racha en riesgo</string>
+    <string name="streak_notification_text">Mantén tu racha de %1$d días con %2$s</string>
+    <string name="streak_notification_text_generic">Mantén tu racha activa</string>
+    <string name="streak_reminders_badge_cd">%1$s. Gestionar recordatorios de racha</string>
+    <string name="streak_reminders_description">Recibe hasta un recordatorio al día si no has enviado mensajes y una racha está en riesgo. Esto se aplica a todos tus chats directos excepto los silenciados.</string>
+    <string name="streak_reminders_blocked">Los recordatorios están bloqueados en este dispositivo. Permite las notificaciones para NexaChat y el canal Recordatorios.</string>
+    <string name="streak_reminders_settings">Abrir ajustes de notificaciones</string>
+    <string name="streak_reminders_fetch_failed">No se pudieron cargar los ajustes de recordatorios.</string>
+    <string name="streak_reminders_loading">Cargando ajustes de recordatorios de racha</string>
+</resources>

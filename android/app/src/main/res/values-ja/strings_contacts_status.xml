@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="contact_add_searching">検索中…</string>
+    <string name="contact_add_saving">連絡先を追加中…</string>
+</resources>

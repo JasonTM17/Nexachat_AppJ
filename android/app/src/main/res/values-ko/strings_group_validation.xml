@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="group_name_too_long">
+        <item quantity="other">그룹 이름은 %1$d자 이하로 입력해 주세요.</item>
+    </plurals>
+    <plurals name="group_members_minimum">
+        <item quantity="other">연락처를 최소 %1$d명 선택해 주세요 (본인 포함 %2$d명)</item>
+    </plurals>
+    <string name="group_create_progress">그룹 만드는 중…</string>
+    <plurals name="group_create_selection">
+        <item quantity="other">그룹 만들기 · %1$d명 선택됨</item>
+    </plurals>
+</resources>

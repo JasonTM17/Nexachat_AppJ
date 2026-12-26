@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Block -->
+    <string name="block_user">拉黑</string>
+    <string name="unblock_user">取消拉黑</string>
+    <string name="block_user_dialog_title">拉黑 %1$s？</string>
+    <string name="block_user_dialog_body">被拉黑的联系人无法向你致电或直接联系你。</string>
+    <string name="user_blocked_snackbar">已拉黑</string>
+    <string name="user_unblocked_snackbar">已取消拉黑</string>
+    <string name="blocked_users_title">黑名单</string>
+    <string name="blocked_users_empty">暂无已拉黑用户</string>
+    <string name="blocked_users_empty_hint">你拉黑的用户会显示在这里。</string>
+    <string name="blocked_composer_banner">你已拉黑此联系人</string>
+    <string name="action_star">标星</string>
+    <string name="action_unstar">取消标星</string>
+    <string name="action_star_desc">保存以便快速访问</string>
+    <string name="action_unstar_desc">从星标消息中移除</string>
+    <string name="action_report">举报</string>
+    <string name="action_report_desc">举报此消息</string>
+    <string name="starred_messages_title">星标消息</string>
+    <string name="starred_messages_empty">暂无星标消息</string>
+    <string name="starred_messages_empty_hint">在聊天中给消息标星后，即可在这里找到。</string>
+    <string name="report_title">举报</string>
+    <string name="report_reason_spam">垃圾信息</string>
+    <string name="report_reason_harassment">骚扰</string>
+    <string name="report_reason_violence">暴力内容</string>
+    <string name="report_reason_sexual">色情内容</string>
+    <string name="report_reason_scam">诈骗</string>
+    <string name="report_reason_other">其他</string>
+    <string name="report_details_hint">补充说明（可选）</string>
+    <string name="report_submit">提交举报</string>
+    <string name="report_sent_snackbar">举报已提交</string>
+    <string name="report_error_snackbar">举报失败</string>
+    <string name="report_rate_limited">举报过于频繁，请稍后再试</string>
+    <string name="safety_error_generic">出错了</string>
+    <string name="cd_starred_message">星标消息</string>
+    <string name="cd_unblock">取消拉黑</string>
+    <string name="cd_unblock_user_named">取消拉黑 %1$s</string>
+    <string name="user_unblocked_with_name">已取消拉黑 %1$s</string>
+    <string name="cd_starred_message_row">来自 %1$s 的消息：%2$s</string>
+    <string name="cd_contact_row">%1$s，%2$s</string>
+    <string name="cd_contact_row_name_only">%1$s</string>
+    <!-- Moderation notices -->
+    <string name="notices_title">通知</string>
+    <string name="notices_kind_warning">官方警告</string>
+    <string name="notices_kind_generic">通知</string>
+    <string name="notices_badge_new">新</string>
+    <string name="notices_mark_read">标为已读</string>
+    <string name="notices_empty">暂无通知</string>
+    <string name="notices_empty_hint">关于你账号的官方警告会显示在这里。</string>
+    <string name="notices_error">无法加载通知，请检查网络连接后重试。</string>
+    <string name="notices_mark_read_failed">无法标为已读，请重试。</string>
+    <plurals name="notices_unread_badge">
+        <item quantity="other">%d 条未读</item>
+    </plurals>
+</resources>

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_info_audio">语音</string>
+    <string name="group_info_video">视频通话</string>
+    <string name="group_info_add">添加</string>
+    <string name="group_info_search">搜索</string>
+    <string name="group_info_description">群描述</string>
+    <string name="group_info_describe">添加群描述</string>
+    <string name="group_info_media">媒体、链接和文档</string>
+    <string name="group_info_theme">聊天主题</string>
+    <string name="group_info_save">保存到相册</string>
+    <string name="group_info_off">已免打扰</string>
+    <string name="group_info_always">始终</string>
+    <string name="group_info_never">从不</string>
+    <string name="group_info_save_detail">仅保存打开此聊天时收到的新照片。默认关闭，不含加密和阅后即焚消息。</string>
+    <string name="group_info_legacy">自动保存需要 Android 10 或更高版本。你仍可手动保存照片。</string>
+    <string name="group_info_admin">只有群管理员可以更改此设置。</string>
+    <plurals name="group_info_join">
+        <item quantity="other">加入通话 · %1$d 位成员</item>
+    </plurals>
+    <plurals name="group_info_join_voice">
+        <item quantity="other">加入语音通话 · %1$d 位成员</item>
+    </plurals>
+    <plurals name="group_info_join_video">
+        <item quantity="other">加入视频通话 · %1$d 位成员</item>
+    </plurals>
+    <string name="group_info_error">无法加载群设置，点击重试。</string>
+    <string name="group_info_update_error">无法保存更改，请重试。</string>
+    <string name="group_member_search">查找成员</string>
+    <string name="group_member_missing">没有匹配的成员</string>
+    <string name="group_pins_label">置顶消息</string>
+</resources>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ask_error_timed_out">Ask AI 응답 시간이 초과되었어요.</string>
+    <string name="ask_error_temporarily_unavailable">지금은 답변할 수 없어요. 잠시 후 다시 시도하거나 특정 인물, 장소, 시간을 포함해 질문해 보세요.</string>
+    <string name="ask_error_context_changed">Ask AI가 답변을 찾는 동안 대화 내용이 변경되었어요.</string>
+    <string name="ask_error_external_ai_unavailable">현재 권한으로는 이 질문에 외부 AI를 사용할 수 없어요.</string>
+    <string name="ask_not_found_no_evidence">아직 이 대화에 해당 질문의 답이 되는 메시지가 없어요. 이름, 주제 또는 시간을 추가해 보세요.</string>
+    <string name="ask_not_found_low_score">일치하는 메시지가 답변하기에 충분히 관련이 없어요. 사람, 주제 또는 시간을 지정해 보세요.</string>
+    <string name="ask_not_found_context_suppressed">이 대화의 일부 메시지는 AI에서 제외되어 답변에 사용할 수 없어요. 대화의 다른 내용을 질문해 보세요.</string>
+    <string name="ask_clarify_hint_no_evidence">이름, 주제 또는 시간을 추가해 보세요.</string>
+    <string name="ask_clarify_hint_low_score">메시지나 보낸 사람을 더 구체적으로 지정해 질문해 보세요.</string>
+    <string name="ask_clarify_hint_context_suppressed">일부 메시지가 AI에서 제외되었어요. 나머지 대화 내용을 질문해 보세요.</string>
+    <string name="ask_clarify_hint_default">이름이나 시간을 추가하는 등 더 구체적으로 질문해 보세요.</string>
+    <string name="ask_service_unavailable">이 서버에서는 Ask AI를 사용할 수 없어요.</string>
+    <string name="ask_retry_available">이제 다시 질문할 수 있어요.</string>
+    <string name="ask_conversation_fallback">대화</string>
+    <string name="ask_rate_limit_reached">Ask AI 사용 한도에 도달했어요.</string>
+    <plurals name="ask_rate_limited_retry_minutes">
+        <item quantity="other">약 %d분 후에 다시 시도해 주세요.</item>
+    </plurals>
+</resources>

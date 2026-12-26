@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="group_call_active_banner">
+        <item quantity="one">Llamada grupal en curso · %1$d persona</item>
+        <item quantity="other">Llamada grupal en curso · %1$d personas</item>
+    </plurals>
+    <string name="group_call_join_audio">Unirse con voz</string>
+    <string name="group_call_join_video">Unirse con video</string>
+    <string name="group_call_loading">Uniéndose a la llamada grupal…</string>
+    <string name="group_call_failed">No se pudo abrir la llamada grupal. Inténtalo de nuevo.</string>
+    <string name="group_call_mic_permission_settings">El acceso al micrófono está bloqueado. Permítelo en Ajustes para unirte a la llamada.</string>
+    <string name="group_call_notification_channel">Llamadas grupales</string>
+    <string name="group_call_notification_channel_description">Llamadas grupales en curso</string>
+    <string name="group_call_notification_title_audio">Llamada de voz grupal en curso</string>
+    <string name="group_call_notification_title_video">Videollamada grupal en curso</string>
+    <string name="group_call_notification_text">Toca para volver a la llamada</string>
+    <string name="group_call_notification_leave">Salir de la llamada</string>
+    <string name="group_call_notification_short_critical">Llamada</string>
+    <string name="group_call_incoming_channel">Llamadas grupales entrantes</string>
+    <string name="group_call_incoming_channel_description">Alertas cuando comienza una llamada grupal</string>
+    <string name="group_call_incoming_title_audio">Llamada de voz grupal · %1$s</string>
+    <string name="group_call_incoming_title_video">Videollamada grupal · %1$s</string>
+    <string name="group_call_incoming_body_audio">%1$s inició una llamada de voz</string>
+    <string name="group_call_incoming_body_video">%1$s inició una videollamada</string>
+    <string name="group_call_incoming_default_group">Grupo</string>
+    <string name="group_call_incoming_default_starter">Alguien</string>
+    <plurals name="group_call_inbox_badge">
+        <item quantity="one">En llamada · %1$d</item>
+        <item quantity="other">En llamada · %1$d</item>
+    </plurals>
+    <plurals name="group_call_inbox_cd_voice">
+        <item quantity="one">Llamada de voz en curso, %1$d persona</item>
+        <item quantity="other">Llamada de voz en curso, %1$d personas</item>
+    </plurals>
+    <plurals name="group_call_inbox_cd_video">
+        <item quantity="one">Videollamada en curso, %1$d persona</item>
+        <item quantity="other">Videollamada en curso, %1$d personas</item>
+    </plurals>
+    <string name="group_call_alert_dismiss">Descartar</string>
+    <string name="group_call_leave_confirm_title">¿Salir de la llamada grupal?</string>
+    <string name="group_call_leave_confirm_message">Te desconectarás de la llamada grupal actual.</string>
+</resources>

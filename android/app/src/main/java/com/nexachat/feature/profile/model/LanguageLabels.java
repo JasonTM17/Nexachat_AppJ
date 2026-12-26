@@ -17,6 +17,14 @@ public final class LanguageLabels {
                 return R.string.language_name_vietnamese;
             case ENGLISH:
                 return R.string.language_name_english;
+            case JAPANESE:
+                return R.string.language_name_japanese;
+            case KOREAN:
+                return R.string.language_name_korean;
+            case CHINESE:
+                return R.string.language_name_chinese;
+            case SPANISH:
+                return R.string.language_name_spanish;
             default:
                 throw new IllegalArgumentException("Unsupported language option: " + option);
         }
