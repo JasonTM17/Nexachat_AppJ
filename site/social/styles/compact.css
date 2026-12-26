@@ -22,13 +22,13 @@
 @media (max-width: 860px) {
   /* Neutral mobile canvas. A saved theme, custom accent or chat wallpaper takes precedence. */
   :root:not([data-theme="dark"]):not([data-app-color]) {
-    --canvas: #fff;
-    --header-bg: #fff;
+    --canvas: #f6f6f7;
+    --header-bg: rgb(255 255 255 / 0.92);
     --hero-glow-a: transparent;
     --hero-glow-b: transparent;
-    --surface-container: #f0f2f5;
-    --surface-nested: #f5f6f8;
-    --hairline: #dedfe3;
+    --surface-container: #eaeaf0;
+    --surface-nested: #f3f3f6;
+    --hairline: #e3e3e8;
   }
 
   .header-inner {
@@ -153,20 +153,25 @@
     position: fixed;
     inset-inline: 0;
     inset-block-end: 0;
-    --dock-gap: 8px;
+    --dock-gap: 7px;
     --dock-edge: max(16px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
-    --dock-selected: color-mix(in srgb, var(--ink) 7%, var(--surface));
+    --dock-selected: color-mix(in srgb, var(--ink) 8%, transparent);
     margin: 0 auto calc(12px + env(safe-area-inset-bottom, 0px));
-    width: min(408px, 100% - 2 * var(--dock-edge));
+    width: min(380px, 100% - 2 * var(--dock-edge));
     z-index: 40;
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     padding: var(--dock-gap);
-    gap: 0;
-    background: var(--surface);
-    border-radius: 32px;
+    gap: 2px;
+    background: color-mix(in srgb, var(--surface-lowest) 92%, transparent);
+    -webkit-backdrop-filter: blur(18px) saturate(1.4);
+    backdrop-filter: blur(18px) saturate(1.4);
+    border: 1px solid var(--hairline);
+    border-radius: 24px;
     box-shadow: var(--popover-shadow);
+    margin-inline: auto;
   }
+  :root[data-theme="dark"] .header-nav-tabs { background: color-mix(in srgb, var(--surface-container) 92%, transparent); }
 
   /* Lift the header drawer above the floating dock and reserve the dock's
      footprint so the last settings control (Delete account) can never sit or
@@ -195,14 +200,18 @@
     min-height: 48px;
     min-width: 0;
     padding: 0;
-    color: var(--ink);
-    border-radius: 24px;
-    transition: background-color 150ms ease-out;
+    color: var(--muted);
+    border-radius: 16px;
+    border-color: transparent;
+    box-shadow: none;
+    transition: background-color 150ms ease-out, color 150ms ease-out;
   }
 
   .header-nav-tab.is-active {
     background: var(--dock-selected);
     color: var(--ink);
+    border-color: transparent;
+    box-shadow: none;
   }
 
   .header-nav-tab:focus-visible {
@@ -210,9 +219,10 @@
     outline-offset: 1px;
   }
 
-  .header-nav-icon { width: 28px; height: 28px; stroke-width: 2; }
+  .header-nav-icon { width: 24px; height: 24px; stroke-width: 1.9; }
   #nav-tab-feed.is-active .header-nav-icon { fill: currentColor; }
-  #nav-tab-chat.is-active .header-nav-icon { stroke-width: 2.5; }
+  #nav-tab-chat.is-active .header-nav-icon { stroke-width: 2.2; }
+  .header-nav-tab.is-active .header-nav-icon { color: var(--primary); }
   #nav-profile-avatar:empty,
   #nav-profile-avatar:not(:empty) + .header-nav-icon { display: none; }
   #nav-profile-avatar { display: flex; }
@@ -300,13 +310,13 @@
   .header-inner:has(.header-session:not([hidden])) :is(.settings-trigger, .activity-trigger, .header-user-pill) {
     border: none;
     background: transparent;
-    border-radius: 24px;
+    border-radius: var(--radius-md);
   }
   .chat-inbox-header { padding: 4px 2px 10px; }
   .chat-inbox-title-row { display: grid; gap: 4px; }
   .chat-inbox-controls { padding-inline: 2px; }
   .chat-inbox-list { padding-inline: 0; }
-  .chat-inbox-header .chat-new-btn { min-height: 48px; border-radius: 24px; margin: 0; }
+  .chat-inbox-header .chat-new-btn { min-height: 48px; border-radius: var(--radius-md); margin: 0; }
   .chat-inbox-row.is-active { background: transparent; }
   .chat-sync-pill { justify-self: start; padding: 0; }
   .chat-sync-pill[data-sync-state="fallback"] { background: transparent; color: var(--muted); }
@@ -349,7 +359,7 @@
   box-shadow: var(--popover-shadow);
 }
 .chat-sticker-dialog[open] { display: flex; flex-direction: column; gap: 10px; }
-.chat-sticker-dialog::backdrop { background: rgb(10 14 22 / .44); }
+.chat-sticker-dialog::backdrop { background: rgb(10 11 14 / .5); backdrop-filter: blur(5px); }
 .chat-sticker-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .chat-sticker-title { margin: 0; font-size: 1.1rem; }
 .chat-sticker-packs { display: flex; gap: 3px; padding: 3px; overflow-x: auto; flex-shrink: 0; }
@@ -381,13 +391,14 @@
 .chat-attach-menu-btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .chat-attach-menu {
   position: absolute;
-  bottom: calc(100% + 6px);
+  bottom: calc(100% + 8px);
   left: 0;
-  min-width: 160px;
+  min-width: 168px;
   padding: 6px;
-  background: var(--surface-container);
-  border: 1px solid var(--outline);
-  border-radius: var(--control-radius);
+  background: var(--surface-lowest);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--popover-shadow);
   z-index: 5;
 }
 .chat-attach-menu[hidden] { display: none; }
@@ -398,11 +409,12 @@
   padding: 10px 12px;
   border: 0;
   background: transparent;
+  color: var(--ink);
   border-radius: var(--control-radius);
   cursor: pointer;
 }
 .chat-attach-menu-item:hover,
-.chat-attach-menu-item:focus-visible { background: var(--surface-nested); }
+.chat-attach-menu-item:focus-visible { background: var(--surface-low); }
 
 .chat-msg-location-card {
   margin-top: 6px;

@@ -628,22 +628,22 @@ function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, a
   return { doc, storage, requests, copied, revokedUrls, windowStub, historyStub, ready, navigatorStub, idleCallbacks, timers, runIdle, intersectionObservers };
 }
 
-test('Social has a white canvas and layered surfaces, shared brand colors and a hidden rule', () => {
-  assert.match(CSS, /--canvas:\s*#ffffff;/);
+test('Social has a porcelain canvas and layered graphite surfaces, shared plum brand accent and a hidden rule', () => {
+  assert.match(CSS, /--canvas:\s*#f6f6f7;/);
   assert.match(CSS, /--surface-lowest:\s*#ffffff;/);
-  assert.match(CSS, /--surface-low:\s*oklch\(96% 0\.012 333\);/);
-  assert.match(CSS, /--primary:\s*#75436d;/);
-  assert.match(CSS, /--primary-tonal:\s*#f5dcec;/);
-  assert.match(CSS, /--accent:\s*#246b57;/);
-  assert.match(CSS, /--canvas:\s*#151316;/);
-  assert.match(CSS, /--surface-lowest:\s*#100d11;/);
-  assert.match(CSS, /--surface-low:\s*#1d1b1e;/);
-  assert.match(CSS, /--surface-container:\s*#211f22;/);
-  assert.match(CSS, /--surface-high:\s*#2c292d;/);
-  assert.match(CSS, /--surface-highest:\s*#383337;/);
-  assert.match(CSS, /--primary:\s*#f4b2e2;/);
-  assert.match(CSS, /--primary-tonal:\s*#67355d;/);
-  assert.match(CSS, /--accent:\s*#8cd6b7;/);
+  assert.match(CSS, /--surface-low:\s*#f1f1f4;/);
+  assert.match(CSS, /--primary:\s*#7a3e70;/);
+  assert.match(CSS, /--primary-tonal:\s*#e8c9dc;/);
+  assert.match(CSS, /--accent:\s*#1d6f5a;/);
+  assert.match(CSS, /--canvas:\s*#0c0d10;/);
+  assert.match(CSS, /--surface-lowest:\s*#111216;/);
+  assert.match(CSS, /--surface-low:\s*#16171c;/);
+  assert.match(CSS, /--surface-container:\s*#1c1e24;/);
+  assert.match(CSS, /--surface-high:\s*#252831;/);
+  assert.match(CSS, /--surface-highest:\s*#2f323d;/);
+  assert.match(CSS, /--primary:\s*#dea5d0;/);
+  assert.match(CSS, /--primary-tonal:\s*#3a2236;/);
+  assert.match(CSS, /--accent:\s*#7fd4b6;/);
   assert.match(CSS, /\[hidden\]\s*\{\s*display:\s*none !important;\s*\}/);
   assert.match(HTML, /class="brand__name">NexaChat <span class="brand__context">Social<\/span>/);
   assert.match(HTML, /id="theme-toggle"/);

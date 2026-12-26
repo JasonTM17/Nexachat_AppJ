@@ -9,12 +9,14 @@
   gap: 6px;
   padding: 8px 12px;
   min-height: 44px;
-  background: var(--primary-tonal);
-  color: var(--primary-tonal-text);
-  border-radius: 24px;
+  background: var(--surface-lowest);
+  color: var(--ink);
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 1px var(--hairline);
   font-size: .875rem;
+  font-weight: 600;
 }
-.chat-ask-open:hover { background: var(--secondary-container); }
+.chat-ask-open:hover { background: var(--surface-container); color: var(--ink); }
 .chat-ask-open svg, #chat-ask-close svg {
   width: 20px;
   height: 20px;
@@ -31,14 +33,14 @@
   padding: 0;
   margin: auto;
   border: 1px solid var(--hairline);
-  border-radius: 20px;
-  background: var(--surface);
+  border-radius: var(--radius-xl);
+  background: var(--surface-lowest);
   color: var(--ink);
   box-shadow: var(--popover-shadow);
   overflow-wrap: anywhere;
   overscroll-behavior: contain;
 }
-.chat-ask::backdrop { background: rgb(20 10 20 / 50%); }
+.chat-ask::backdrop { background: rgb(10 11 14 / 52%); backdrop-filter: blur(5px); }
 .chat-ask-head, .chat-ask-actions {
   display: flex;
   justify-content: space-between;
@@ -328,9 +330,11 @@ button.chat-ask-source small { color: var(--primary); font-weight: 600; }
   margin: 0;
   border-radius: 50%;
   border: 1px solid var(--hairline);
-  background: var(--surface-nested);
-  color: var(--primary);
+  background: var(--surface-lowest);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgb(16 17 20 / 0.04);
   cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
 .chat-header-call-btn svg {
@@ -339,9 +343,13 @@ button.chat-ask-source small { color: var(--primary); font-weight: 600; }
 }
 
 .chat-header-call-btn:hover {
-  background: var(--primary-tonal);
-  border-color: var(--primary);
+  background: var(--surface-container);
+  border-color: var(--hairline);
+  color: var(--ink);
 }
+
+:root[data-theme="dark"] .chat-header-call-btn { background: var(--surface-container); box-shadow: none; }
+:root[data-theme="dark"] .chat-header-call-btn:hover { background: var(--surface-high); }
 
 .chat-header-call-btn:focus-visible {
   outline: 2px solid var(--primary);

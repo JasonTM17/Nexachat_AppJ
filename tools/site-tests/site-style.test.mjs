@@ -84,10 +84,10 @@ test('home highlights both products in each language and Social applies small co
   assert.match(SOCIAL_CSS, /\.search-input\s*\{[^}]*border-radius:\s*var\(--control-radius\);/);
 });
 
-test('Social uses system fonts on welcome and the shared families when signed in', () => {
+test('Social keeps the shared self-hosted families on the welcome screen and when signed in', () => {
   const social = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
   assert.match(social, /href="\/assets\/fonts\/nexa-fonts\.css"/);
-  assert.match(SOCIAL_CSS, /--social-welcome-font:\s*system-ui,/);
+  assert.match(SOCIAL_CSS, /--social-welcome-font:\s*var\(--nexa-font-text\);/);
   assert.match(SOCIAL_CSS, /body\s*\{[^}]*font-family:\s*var\(--nexa-font-text\);/);
   assert.match(SOCIAL_CSS, /h1, h2, h3\s*\{[^}]*font-family:\s*var\(--nexa-font-heading\);/);
   assert.match(SOCIAL_CSS, /body:has\(\.welcome:not\(\[hidden\]\)\)\s*\{[^}]*font-family:\s*var\(--social-welcome-font\);/);
