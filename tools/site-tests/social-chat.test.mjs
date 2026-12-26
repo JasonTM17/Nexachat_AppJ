@@ -6609,8 +6609,8 @@ test('comment thread uses compact inline bubbles and low-noise text action links
 
   // Palette: soft surface-tinted bubble in both themes, action tint derived from ink.
   const region = rule('.comments-region');
-  assert.match(region, /--comment-bubble-bg:\s*var\(--surface-container\);/);
-  assert.match(region, /--comment-bubble-border:\s*color-mix\(in srgb, var\(--hairline\) 72%, transparent\);/);
+  assert.match(region, /--comment-bubble-bg:\s*var\(--surface-low\);/);
+  assert.match(region, /--comment-bubble-border:\s*var\(--hairline\);/);
   assert.match(region, /--comment-action-hover:\s*color-mix\(in srgb, var\(--ink\) 7%, transparent\);/);
   assert.match(css, /:root\[data-theme="dark"\] \.comments-region\s*\{[^}]*--comment-bubble-bg:\s*var\(--surface-high\);/);
 
@@ -6619,7 +6619,7 @@ test('comment thread uses compact inline bubbles and low-noise text action links
   assert.match(bubble, /width:\s*fit-content;/);
   assert.match(bubble, /max-width:\s*min\(100%,\s*34rem\);/);
   assert.match(bubble, /padding:\s*7px 12px 8px;/);
-  assert.match(bubble, /border-radius:\s*4px 16px 16px 16px;/);
+  assert.match(bubble, /border-radius:\s*6px 16px 16px 16px;/);
   assert.match(bubble, /background:\s*var\(--comment-bubble-bg\);/);
   assert.match(bubble, /line-height:\s*1\.45;/);
   assert.match(rule('.comment-bubble:has(.inline-edit-form)'), /width:\s*100%;/);

@@ -16,14 +16,14 @@
   margin: auto;
   overflow-wrap: anywhere;
   overscroll-behavior: contain;
-  background: var(--surface);
+  background: var(--surface-lowest);
   color: var(--ink);
   border: 1px solid var(--hairline);
-  border-radius: 22px;
+  border-radius: var(--radius-2xl);
   box-shadow: var(--popover-shadow);
   --inset: clamp(14px, 4vw, 24px);
 }
-#prefs-dialog::backdrop { background: rgb(20 10 20 / 50%); }
+#prefs-dialog::backdrop { background: rgb(10 11 14 / 54%); backdrop-filter: blur(5px); }
 #prefs-dialog header { padding: 20px var(--inset) 0; }
 #prefs-title { margin: 0; font-size: 1.2rem; line-height: 1.35; outline: none; }
 #prefs-dialog p, #prefs-dialog small {
@@ -121,10 +121,10 @@ html:has(#account-dialog[open]) {
   max-block-size: calc(100dvh - 32px);
   overflow: hidden auto;
   overscroll-behavior: contain;
-  border: 1px solid color-mix(in srgb, var(--hairline) 65%, transparent);
-  border-radius: var(--card-radius);
-  background: var(--canvas);
-  box-shadow: 0 16px 56px rgb(0 0 0 / 22%);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-2xl);
+  background: var(--surface-lowest);
+  box-shadow: var(--popover-shadow);
   outline-offset: -3px;
 }
 
@@ -403,11 +403,11 @@ html:has(#account-dialog[open]) {
   color: var(--ink);
 }
 .report-dialog::backdrop {
-  background: rgb(21 19 22 / 0.56);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+  background: rgb(10 11 14 / 0.56);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
 }
-.report-card { width: 100%; background: var(--surface); }
+.report-card { width: 100%; background: var(--surface-lowest); border-radius: var(--radius-xl); border: 1px solid var(--hairline); box-shadow: var(--popover-shadow); }
 .report-details-input { min-height: 84px; resize: vertical; }
 .report-details-counter { display: block; margin-top: 4px; font-size: 12px; text-align: right; }
 .dialog-actions { flex-wrap: wrap; justify-content: flex-end; margin-top: 16px; }
@@ -1203,7 +1203,7 @@ html:has(#account-dialog[open]) {
 }
 
 .notes-panel {
-  background: var(--surface-low);
+  background: var(--surface);
 }
 
 .notes-heading-row {
@@ -1219,9 +1219,9 @@ html:has(#account-dialog[open]) {
   margin: 0;
 }
 
-.notes-heading-row h2 { font-size: 1.125rem; }
+.notes-heading-row h2 { font-size: 1.125rem; font-weight: 750; letter-spacing: -0.015em; }
 
-.notes-heading-row .button { padding-inline: 12px; font-size: 0.9375rem; }
+.notes-heading-row .button { padding-inline: 12px; font-size: 0.875rem; }
 
 .notes-list {
   display: grid;
@@ -1255,28 +1255,34 @@ html:has(#account-dialog[open]) {
   min-width: 0;
   padding: 12px;
   color: var(--ink);
-  background: var(--surface-nested);
+  background: var(--surface-low);
   border: 1px solid var(--hairline);
-  border-radius: var(--control-radius);
+  border-radius: var(--radius-md);
   text-align: start;
   scroll-snap-align: start;
+  transition: border-color 140ms ease, background-color 140ms ease;
 }
 
-.note-card:hover,
+.note-card:hover {
+  border-color: color-mix(in srgb, var(--primary) 36%, var(--hairline));
+  background: var(--surface-container);
+}
+
 .note-card-own {
-  border-color: var(--primary);
+  border-color: color-mix(in srgb, var(--primary) 34%, var(--hairline));
 }
 
 .note-card.has-photo {
   overflow: hidden;
   color: #fff;
-  background: #1b1720;
-  border-color: rgb(255 255 255 / 0.22);
+  background: #17181c;
+  border-color: rgb(255 255 255 / 0.16);
 }
 
 .note-card.has-photo:hover,
 .note-card.has-photo.note-card-own {
-  border-color: var(--primary);
+  border-color: rgb(255 255 255 / 0.34);
+  background: #17181c;
 }
 
 .note-photo-layer {
@@ -1338,8 +1344,10 @@ html:has(#account-dialog[open]) {
 .note-meta,
 .note-hint,
 .note-counter {
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
 }
+
+.note-meta { color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .note-body {
   margin-top: 8px;

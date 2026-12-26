@@ -3,11 +3,11 @@
 .header-nav-tabs {
   display: inline-flex;
   align-items: stretch;
-  gap: 4px;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-low);
   margin-inline: auto;
   flex-shrink: 0;
 }
@@ -31,25 +31,26 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 48px;
-  padding: 6px 18px;
-  border: 0;
+  gap: 7px;
+  min-height: 44px;
+  padding: 6px 14px;
+  border: 1px solid transparent;
   border-radius: var(--control-radius);
   background: transparent;
   color: var(--muted);
-  font: 650 0.9375rem / 1.2 inherit;
+  font: 600 0.9rem / 1.2 inherit;
+  letter-spacing: -0.005em;
   white-space: nowrap;
   flex-shrink: 0;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
 }
 
 .mobile-shortcut { display: none; }
 
 .header-nav-icon {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   fill: none;
   stroke: currentColor;
   stroke-linecap: round;
@@ -64,14 +65,19 @@
 
 .header-nav-tab:hover {
   color: var(--ink);
-  background: var(--surface-high);
+  background: color-mix(in srgb, var(--surface-container) 70%, transparent);
 }
 
 .header-nav-tab.is-active {
-  background: var(--primary-tonal);
-  color: var(--primary-tonal-text);
-  font-weight: 700;
-  border-radius: 24px;
+  background: var(--tab-active-bg);
+  color: var(--tab-active-text);
+  border-color: var(--tab-active-border);
+  box-shadow: var(--tab-active-shadow);
+  font-weight: 650;
+}
+
+.header-nav-tab.is-active .header-nav-icon {
+  color: var(--primary);
 }
 
 .nav-unread-badge {
@@ -84,7 +90,8 @@
   border-radius: 999px;
   background: var(--primary);
   color: var(--primary-text);
-  font: 700 0.75rem / 1 inherit;
+  font: 700 0.72rem / 1 inherit;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Keep the header and banners in the height calculation, including when
@@ -96,7 +103,7 @@
 
 .messenger-workspace {
   display: grid;
-  grid-template-columns: clamp(320px, 26%, 400px) minmax(0, 1fr);
+  grid-template-columns: clamp(304px, 25%, 380px) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
   background: var(--surface);
@@ -135,8 +142,8 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  border-inline-end: 1px solid color-mix(in srgb, var(--hairline) 48%, transparent);
-  background: var(--canvas);
+  border-inline-end: 1px solid var(--hairline);
+  background: var(--surface);
 }
 
 /* "New chat" takes over the inbox list area: one search field, one result list. */
@@ -149,7 +156,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 12px 14px 8px;
+  padding: 16px 16px 10px;
 }
 
 .chat-inbox-title-row {
@@ -161,7 +168,9 @@
 
 .chat-inbox-heading {
   margin: 0;
-  font-size: 1.38rem;
+  font-size: 1.375rem;
+  font-weight: 750;
+  letter-spacing: -0.025em;
 }
 
 .chat-sync-pill {
@@ -171,7 +180,7 @@
   border-radius: 999px;
   background: var(--surface-container);
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   font-weight: 600;
 }
 
@@ -184,16 +193,22 @@
 }
 
 .chat-new-btn {
-  min-height: 48px;
-  padding: 6px 12px;
+  min-height: 44px;
+  padding: 6px 14px;
+  border-radius: var(--radius-md);
+  background: var(--cta-bg);
+  color: var(--cta-text);
+  box-shadow: var(--cta-shadow);
   font-size: 0.875rem;
+  font-weight: 650;
 }
+.chat-new-btn:hover:not(:disabled) { background: var(--cta-hover); box-shadow: var(--cta-shadow-hover); }
 
 .chat-inbox-controls {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 6px;
-  padding: 0 14px 4px;
+  padding: 0 16px 6px;
 }
 
 .chat-inbox-controls .chat-search-input,
@@ -215,22 +230,23 @@
 }
 
 .chat-filter-tab {
-  min-height: 48px;
-  padding: 4px 10px;
+  min-height: 44px;
+  padding: 4px 12px;
   flex: 1 0 auto;
-  border-radius: 24px;
+  border-radius: var(--control-radius);
   border: 0;
   background: transparent;
   color: var(--muted);
-  font-size: 0.875rem;
-  font-weight: 550;
+  font-size: 0.8125rem;
+  font-weight: 600;
   cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 .chat-filter-tab:focus-visible { outline-offset: -3px; }
 .chat-filter-tab:hover { background: var(--surface-container); }
 .chat-filter-tab.is-active {
-  background: var(--primary-tonal);
-  color: var(--primary-tonal-text);
+  background: var(--surface-container);
+  color: var(--ink);
   font-weight: 700;
 }
 
@@ -294,7 +310,7 @@
   min-height: 56px;
   padding: 8px 10px;
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   background: transparent;
   color: var(--ink);
   text-align: start;
@@ -404,10 +420,10 @@
 .chat-inbox-list {
   flex: 1 1 auto;
   overflow-y: auto;
-  padding: 8px;
+  padding: 8px 10px 12px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   overscroll-behavior: contain;
 }
 
@@ -436,15 +452,15 @@
 .chat-inbox-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
   min-height: 72px;
   flex-shrink: 0;
   user-select: none;
   -webkit-touch-callout: none;
-  padding: 10px 12px;
+  padding: 10px 10px;
   border: 0;
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   background: transparent;
   color: var(--ink);
   text-align: start;
@@ -453,39 +469,40 @@
 }
 
 .chat-inbox-row:hover {
-  background: var(--surface-container);
+  background: var(--surface-low);
 }
 
-.chat-inbox-row.is-active {
-  background: var(--primary-tonal);
-  color: var(--primary-tonal-text);
+.chat-inbox-row.is-active,
+.chat-inbox-row.is-active:hover {
+  background: var(--surface-container);
+  color: var(--ink);
 }
 
 .inbox-actions-dialog {
   width: min(21rem, calc(100% - 32px));
   color: var(--ink);
-  background: var(--surface);
+  background: var(--surface-lowest);
   border: 0;
-  border-radius: 20px;
-  padding: 8px;
+  border-radius: var(--radius-xl);
+  padding: 6px;
   box-shadow: var(--popover-shadow);
   overflow-wrap: anywhere;
 }
-.inbox-actions-dialog::backdrop { background: rgb(15 10 17 / 46%); backdrop-filter: blur(5px); }
+.inbox-actions-dialog::backdrop { background: rgb(10 11 14 / 48%); backdrop-filter: blur(6px); }
 .inbox-actions-dialog h2, .inbox-actions-dialog button {
   display: flex;
   align-items: center;
   gap: 14px;
   margin: 0;
-  padding: 10px 16px;
+  padding: 10px 14px;
   width: 100%;
   font-size: 1rem;
   text-align: start;
 }
-.inbox-actions-dialog h2 { border-bottom: 1px solid var(--surface-container); }
-.inbox-actions-dialog button { min-height: 48px; color: inherit; border: 0; background: none; border-radius: 14px; }
+.inbox-actions-dialog h2 { border-bottom: 1px solid var(--hairline); font-size: .8125rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.inbox-actions-dialog button { min-height: 48px; color: inherit; border: 0; background: none; border-radius: var(--radius-md); }
 .inbox-actions-dialog button.remove-local { color: var(--danger); }
-.inbox-actions-dialog button:hover { background: var(--surface-container); }
+.inbox-actions-dialog button:hover { background: var(--surface-low); }
 .inbox-actions-dialog button:last-child { justify-content: center; color: var(--primary); font-weight: bold; }
 .inbox-actions-dialog svg { width: 22px; height: 22px; flex-shrink: 0; }
 .inbox-actions-dialog p { margin: 4px 16px; color: var(--danger); }
@@ -531,8 +548,9 @@
 }
 
 .chat-row-title {
-  font-weight: 550;
-  font-size: 1rem;
+  font-weight: 600;
+  font-size: .9375rem;
+  letter-spacing: -.005em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -554,14 +572,15 @@
 }
 
 .chat-row-time {
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   color: var(--muted);
   flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
 }
 
 .chat-row-snippet {
   flex: 1;
-  font-size: 0.875rem;
+  font-size: 0.85rem;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -602,8 +621,9 @@
   border-radius: 999px;
   background: var(--primary);
   color: var(--primary-text);
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   flex: 0 0 auto;
 }
 
