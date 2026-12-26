@@ -528,7 +528,7 @@
       ]
     },
     {
-      "source": "/social/(?!v/)(.*)\\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)",
+      "source": "/social/((?!v/).*)\\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)",
       "headers": [
         {
           "key": "Cache-Control",
@@ -537,7 +537,7 @@
       ]
     },
     {
-      "source": "/social/v/[0-9a-f]+/(.*)\\.(js|css|woff2|webp|png|svg)",
+      "source": "/social/v/([0-9a-f]+)/(.*)\\.(js|css|woff2|webp|png|svg)",
       "headers": [
         {
           "key": "Cache-Control",

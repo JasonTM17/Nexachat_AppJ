@@ -567,10 +567,10 @@ STATIC_ASSET_REVALIDATE_CACHE_CONTROL = "public, max-age=0, must-revalidate"
 ADMIN_ASSET_IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable"
 VERSIONED_SOCIAL_IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable"
 ADMIN_ASSET_IMMUTABLE_SOURCE = r"/admin/assets/(.*)"
-VERSIONED_SOCIAL_IMMUTABLE_SOURCE = r"/social/v/[0-9a-f]+/(.*)\.(js|css|woff2|webp|png|svg)"
+VERSIONED_SOCIAL_IMMUTABLE_SOURCE = r"/social/v/([0-9a-f]+)/(.*)\.(js|css|woff2|webp|png|svg)"
 ROOT_STATIC_REVALIDATE_SOURCE = r"/(lang\.js|download\.js|delete-account\.js|style\.css|favicon\.svg|favicon-32x32\.png|apple-touch-icon\.png|icon-192\.png|icon-512\.png|og-image\.png|og-image\.svg)"
 ASSETS_REVALIDATE_SOURCE = r"/assets/(.*)\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)"
-UNVERSIONED_SOCIAL_REVALIDATE_SOURCE = r"/social/(?!v/)(.*)\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)"
+UNVERSIONED_SOCIAL_REVALIDATE_SOURCE = r"/social/((?!v/).*)\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)"
 VERSIONED_SOCIAL_DIR = "social/v"
 VERSIONED_SOCIAL_MANIFEST = "social/v/manifest.json"
 VERSIONED_SOCIAL_HASH_RULE = "nexa-social-assets-v1"
@@ -652,6 +652,11 @@ def validate_static_asset_cache_headers(headers_by_source):
     failures = []
     compiled = []
     for source, hdrs in headers_by_source.items():
+        if re.search(r"(?<!\()\(\?!", source):
+            failures.append(
+                f"Header source {source!r} contains bare '(?!' lookahead rejected by Vercel path-to-regexp; wrap as '((?!...)...)'"
+            )
+            continue
         try:
             compiled.append((source, re.compile(f"^{source}$"), hdrs))
         except re.error as exc:

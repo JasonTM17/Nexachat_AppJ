@@ -99,13 +99,13 @@ test('unversioned static assets revalidate, only the hashed /social/v/<hash>/ tr
   }
   const socialRevalidate = revalidateRules.find((rule) => rule.source.startsWith('/social/'));
   assert.ok(socialRevalidate, '/social/ unversioned static rule must exist');
-  assert.match(socialRevalidate.source, /^\/social\/\(\?!v\/\)/, 'the revalidate rule must exclude the /social/v/ tree');
+  assert.match(socialRevalidate.source, /^\/social\/\(\(\?!v\/\)\.\*\)/, 'the revalidate rule must exclude the /social/v/ tree');
 
   const immutableRules = (VERCEL.headers || []).filter((entry) =>
     (entry.headers || []).some(({ key, value }) => key.toLowerCase() === 'cache-control' && value === IMMUTABLE));
   assert.deepEqual(immutableRules.map((rule) => rule.source).sort(), [
     '/admin/assets/(.*)',
-    '/social/v/[0-9a-f]+/(.*)\\.(js|css|woff2|webp|png|svg)',
+    '/social/v/([0-9a-f]+)/(.*)\\.(js|css|woff2|webp|png|svg)',
   ].sort(), 'only the hex-versioned /social/v/<hash>/ asset tree and /admin/assets may be immutable');
   for (const rule of immutableRules) {
     assert.doesNotMatch(rule.source, /^\/\(/, 'immutable rules must not be root catch-alls');
