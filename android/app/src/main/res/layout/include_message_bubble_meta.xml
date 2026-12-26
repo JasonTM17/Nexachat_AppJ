@@ -6,91 +6,101 @@
     android:layout_height="wrap_content"
     android:layout_gravity="end"
     android:layout_marginTop="@dimen/bubble_group_gap"
-    android:gravity="center_vertical"
-    android:orientation="horizontal">
+    android:gravity="end"
+    android:orientation="vertical">
 
-    <ImageView
-        android:id="@+id/starIcon"
-        android:layout_width="@dimen/metadata_icon_size"
-        android:layout_height="@dimen/metadata_icon_size"
-        android:layout_marginEnd="@dimen/space_xs"
-        android:contentDescription="@string/cd_starred_message"
-        android:src="@drawable/ic_star"
-        android:visibility="gone"
-        app:tint="?attr/colorOnSurfaceVariant" />
-
-    <TextView
-        android:id="@+id/editedLabel"
+    <LinearLayout
+        android:id="@+id/bubbleMetaPrimaryRow"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginEnd="@dimen/space_xs"
-        android:textAppearance="?attr/textAppearanceBodySmall"
-        android:textColor="?attr/colorOnSurfaceVariant"
-        android:textStyle="italic"
-        android:visibility="gone" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-    <TextView
-        android:id="@+id/timeLabel"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:fontFeatureSettings="tnum"
-        android:textAppearance="?attr/textAppearanceBodySmall"
-        android:textColor="?attr/colorOnSurfaceVariant" />
+        <ImageView
+            android:id="@+id/starIcon"
+            android:layout_width="@dimen/metadata_icon_size"
+            android:layout_height="@dimen/metadata_icon_size"
+            android:layout_marginEnd="@dimen/space_xs"
+            android:contentDescription="@string/cd_starred_message"
+            android:src="@drawable/ic_star"
+            android:visibility="gone"
+            app:tint="?attr/colorOnSurfaceVariant" />
 
-    <ImageView
-        android:id="@+id/timerIcon"
-        android:contentDescription="@string/cd_disappearing_bubble"
-        android:layout_width="@dimen/metadata_icon_size"
-        android:layout_height="@dimen/metadata_icon_size"
-        android:layout_marginStart="@dimen/space_xs"
-        android:src="@drawable/ic_hourglass_top"
-        android:visibility="gone"
-        app:tint="?attr/colorOnSurfaceVariant" />
+        <TextView
+            android:id="@+id/editedLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="@dimen/space_xs"
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textStyle="italic"
+            android:visibility="gone" />
 
-    <com.google.android.material.progressindicator.CircularProgressIndicator
-        android:id="@+id/sendingProgress"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="@dimen/space_xs"
-        android:indeterminate="true"
-        android:visibility="gone"
-        app:indicatorSize="@dimen/metadata_icon_size"
-        app:trackThickness="2dp" />
+        <TextView
+            android:id="@+id/timeLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFeatureSettings="tnum"
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:textColor="?attr/colorOnSurfaceVariant" />
 
-    <ImageView
-        android:id="@+id/deliveryIcon"
-        android:layout_width="@dimen/metadata_icon_size"
-        android:layout_height="@dimen/metadata_icon_size"
-        android:layout_marginStart="@dimen/space_xs"
-        android:contentDescription="@string/cd_delivered"
-        android:visibility="gone"
-        app:tint="?attr/colorOnSurfaceVariant" />
+        <ImageView
+            android:id="@+id/timerIcon"
+            android:contentDescription="@string/cd_disappearing_bubble"
+            android:layout_width="@dimen/metadata_icon_size"
+            android:layout_height="@dimen/metadata_icon_size"
+            android:layout_marginStart="@dimen/space_xs"
+            android:src="@drawable/ic_hourglass_top"
+            android:visibility="gone"
+            app:tint="?attr/colorOnSurfaceVariant" />
 
-    <com.nexachat.core.ui.components.AvatarView
-        android:id="@+id/seenAvatar1"
-        android:layout_width="14dp"
-        android:layout_height="14dp"
-        android:layout_marginStart="@dimen/space_xs"
-        android:importantForAccessibility="no"
-        android:visibility="gone" />
+        <com.google.android.material.progressindicator.CircularProgressIndicator
+            android:id="@+id/sendingProgress"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/space_xs"
+            android:indeterminate="true"
+            android:visibility="gone"
+            app:indicatorSize="@dimen/metadata_icon_size"
+            app:trackThickness="2dp" />
 
-    <TextView
-        android:id="@+id/deliveryStatusText"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="@dimen/space_xs"
-        android:ellipsize="end"
-        android:maxLines="3"
-        android:maxWidth="@dimen/bubble_meta_status_max_width"
-        android:textAppearance="?attr/textAppearanceBodySmall"
-        android:textColor="?attr/colorOnSurfaceVariant"
-        android:visibility="gone" />
+        <ImageView
+            android:id="@+id/deliveryIcon"
+            android:layout_width="@dimen/metadata_icon_size"
+            android:layout_height="@dimen/metadata_icon_size"
+            android:layout_marginStart="@dimen/space_xs"
+            android:contentDescription="@string/cd_delivered"
+            android:visibility="gone"
+            app:tint="?attr/colorOnSurfaceVariant" />
+
+        <com.nexachat.core.ui.components.AvatarView
+            android:id="@+id/seenAvatar1"
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:layout_marginStart="@dimen/space_xs"
+            android:importantForAccessibility="no"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/deliveryStatusText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/space_xs"
+            android:ellipsize="end"
+            android:maxLines="3"
+            android:maxWidth="@dimen/bubble_meta_status_max_width"
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:visibility="gone" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/groupReceiptText"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginStart="@dimen/space_xs"
+        android:layout_gravity="end"
+        android:layout_marginTop="2dp"
+        android:gravity="end"
         android:maxWidth="@dimen/bubble_meta_status_max_width"
         android:textAppearance="?attr/textAppearanceBodySmall"
         android:textColor="?attr/colorOnSurfaceVariant"

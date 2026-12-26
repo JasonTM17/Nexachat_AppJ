@@ -145,7 +145,10 @@ public final class QuietConfidenceRound2ContractTest {
         assertEquals("@drawable/bg_people_card", root.getAttributeNS(ANDROID, "background"));
         assertEquals("true", root.getAttributeNS(ANDROID, "clipToOutline"));
         assertEquals("@dimen/space_md", root.getAttributeNS(ANDROID, "layout_marginStart"));
-        assertEquals("@dimen/space_md", root.getAttributeNS(ANDROID, "padding"));
+        assertEquals("@dimen/space_md", root.getAttributeNS(ANDROID, "paddingStart"));
+        assertEquals("@dimen/space_md", root.getAttributeNS(ANDROID, "paddingEnd"));
+        assertEquals("@dimen/space_sm", root.getAttributeNS(ANDROID, "paddingTop"));
+        assertEquals("@dimen/space_sm", root.getAttributeNS(ANDROID, "paddingBottom"));
 
         Document owner = parse("layout/item_bot_owner.xml");
         assertEquals("androidx.constraintlayout.widget.ConstraintLayout", owner.getDocumentElement().getTagName());

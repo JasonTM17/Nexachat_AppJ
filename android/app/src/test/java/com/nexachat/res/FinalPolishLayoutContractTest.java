@@ -67,11 +67,19 @@ public final class FinalPolishLayoutContractTest {
         NodeList views = row.getElementsByTagName("View");
         for (int i = 0; i < views.getLength(); i++) {
             Element view = (Element) views.item(i);
+            String expectedBg = i == 0
+                    ? "@drawable/bg_skeleton_avatar"
+                    : "@drawable/bg_skeleton_block";
             assertEquals("skeleton block must use the contrasting skeleton drawable",
-                    "@drawable/bg_skeleton_block", android(view, "background"));
+                    expectedBg, android(view, "background"));
             blocks++;
         }
         assertEquals("avatar slot plus two text bars", 3, blocks);
+        Document avatar = parse("drawable/bg_skeleton_avatar.xml");
+        assertEquals("oval", android(avatar.getDocumentElement(), "shape"));
+        Element avatarSolid = (Element) avatar.getElementsByTagName("solid").item(0);
+        assertNotNull(avatarSolid);
+        assertEquals("?attr/colorSurfaceContainerHigh", android(avatarSolid, "color"));
         String rowXml = Files.readString(
                 locate("layout/include_shimmer_row.xml"), StandardCharsets.UTF_8);
         assertFalse("surfaceContainerLowest (grouped-list band) is invisible on the list surface",
@@ -133,6 +141,36 @@ public final class FinalPolishLayoutContractTest {
                 sheetSource.contains("binding.botsEmpty.setAction(R.string.bot_discovery_tab_discover,"));
         assertTrue("other empty tabs clear the action button",
                 sheetSource.contains("binding.botsEmpty.clearAction();"));
+    }
+
+    @Test
+    public void groupReceiptSitsBelowPrimaryBubbleMetaRow() throws Exception {
+        Document doc = parse("layout/include_message_bubble_meta.xml");
+        Element root = byId(doc, "bubbleMetaRow");
+        assertEquals("vertical", android(root, "orientation"));
+        Element primary = byId(doc, "bubbleMetaPrimaryRow");
+        assertEquals("horizontal", android(primary, "orientation"));
+        assertEquals(root, primary.getParentNode());
+        Element time = byId(doc, "timeLabel");
+        assertEquals(primary, time.getParentNode());
+        Element receipt = byId(doc, "groupReceiptText");
+        assertEquals("group receipt must sit directly below the primary meta row",
+                root, receipt.getParentNode());
+    }
+
+    @Test
+    public void chatColorSwatchesUseDayNightAppPaletteTokens() throws Exception {
+        String source = readSource("feature/profile/ui/ProfileFragment.java");
+        int start = source.indexOf("private void bindChatColorSwatches(");
+        int end = source.indexOf("private void renderChatColorSelection(", start);
+        assertTrue(start >= 0 && end > start);
+        String body = source.substring(start, end);
+        assertTrue("chat color swatches must use AppPalette.swatchColorRes for dark contrast",
+                body.contains("AppPalette.swatchColorRes(color)"));
+        assertTrue("chat color swatch checkmark must use AppPalette.swatchOnColorRes",
+                body.contains("AppPalette.swatchOnColorRes()"));
+        assertFalse("chat color swatches must not tint with raw dark bubbleArgb",
+                body.contains("bubbleArgb("));
     }
 
     @Test

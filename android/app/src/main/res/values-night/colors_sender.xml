@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="sender_violet">#FFB3B3DA</color>
-    <color name="sender_blue">#FF94BED5</color>
-    <color name="sender_cyan">#FF8EC3C4</color>
-    <color name="sender_olive">#FFBABB92</color>
-    <color name="sender_bronze">#FFCFB192</color>
-    <color name="sender_rose">#FFF0A8BE</color>
-    <color name="sender_green">#FFA9D6A5</color>
+    <color name="sender_violet">#FFEAD5FA</color>
+    <color name="sender_blue">#FFCDE6FF</color>
+    <color name="sender_cyan">#FFC0ECE2</color>
+    <color name="sender_olive">#FFD6DDFF</color>
+    <color name="sender_bronze">#FFFFE0BA</color>
+    <color name="sender_rose">#FFFFD5E0</color>
+    <color name="sender_green">#FFC6EFD5</color>
 </resources>

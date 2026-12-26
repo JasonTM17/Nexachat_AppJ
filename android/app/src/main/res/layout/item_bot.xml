@@ -14,7 +14,10 @@
     tools:targetApi="s"
     android:minHeight="@dimen/list_item_min_height"
     android:orientation="vertical"
-    android:padding="@dimen/space_md">
+    android:paddingStart="@dimen/space_md"
+    android:paddingTop="@dimen/space_sm"
+    android:paddingEnd="@dimen/space_md"
+    android:paddingBottom="@dimen/space_sm">
 
     <TextView
         android:id="@+id/botItemName"

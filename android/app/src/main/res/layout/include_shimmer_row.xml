@@ -9,9 +9,9 @@
     <!-- Skeleton blocks sit on ?attr/colorSurfaceContainerHigh (bg_skeleton_block),
          which stays distinct from the colorSurface list background in light and dark. -->
     <View
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:background="@drawable/bg_skeleton_block" />
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:background="@drawable/bg_skeleton_avatar" />
 
     <LinearLayout
         android:layout_width="0dp"

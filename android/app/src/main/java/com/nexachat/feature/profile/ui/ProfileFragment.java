@@ -970,9 +970,8 @@ public final class ProfileFragment extends Fragment {
     }
 
     private void bindChatColorSwatches(@NonNull View view) {
-        boolean night = (getResources().getConfiguration().uiMode
-                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         ChatColor[] colors = ChatColor.values();
+        int checkTint = ContextCompat.getColor(requireContext(), AppPalette.swatchOnColorRes());
         for (int i = 0; i < CHAT_COLOR_CELLS.length; i++) {
             View cell = view.findViewById(CHAT_COLOR_CELLS[i]);
             if (cell == null) {
@@ -981,8 +980,12 @@ public final class ProfileFragment extends Fragment {
             ChatColor color = colors[i];
             View swatch = cell instanceof ViewGroup ? ((ViewGroup) cell).getChildAt(0) : null;
             if (swatch != null) {
-                swatch.setBackgroundTintList(
-                        ColorStateList.valueOf(color.bubbleArgb(night)));
+                swatch.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(
+                        requireContext(), AppPalette.swatchColorRes(color))));
+            }
+            View mark = cell instanceof ViewGroup ? ((ViewGroup) cell).getChildAt(1) : null;
+            if (mark instanceof android.widget.ImageView check) {
+                check.setImageTintList(ColorStateList.valueOf(checkTint));
             }
             cell.setOnClickListener(v -> settingsViewModel.setChatColor(color));
         }
