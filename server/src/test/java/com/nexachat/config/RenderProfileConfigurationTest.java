@@ -111,6 +111,36 @@ public class RenderProfileConfigurationTest {
     }
 
     @Test
+    public void renderSerializesImageVariantRendersAndKeepsBudgetsHeapBounded() throws IOException {
+        assertThat(renderProfile().getProperty("nexachat.media.variants.max-concurrent-renders"))
+                .as("Render renders one on-demand image variant at a time (0.1 CPU / 256 MB heap)")
+                .isEqualTo(1);
+        long heap256MiB = 256L * 1024 * 1024;
+        long feed = com.nexachat.feed.service.FeedImageVariantService.heapAwareCacheBudget(
+                heap256MiB,
+                com.nexachat.feed.service.FeedImageVariantService.MAX_CACHE_BYTES_CAP,
+                com.nexachat.feed.service.FeedImageVariantService.CACHE_HEAP_PERCENT);
+        long avatars = com.nexachat.attachment.service.AvatarVariantService.heapAwareCacheBudget(
+                heap256MiB,
+                com.nexachat.attachment.service.AvatarVariantService.MAX_CACHE_BYTES_CAP,
+                com.nexachat.attachment.service.AvatarVariantService.CACHE_HEAP_PERCENT);
+        long notes = com.nexachat.notes.service.NotesImageVariantService.heapAwareCacheBudget(
+                heap256MiB,
+                com.nexachat.notes.service.NotesImageVariantService.MAX_CACHE_BYTES_CAP,
+                com.nexachat.notes.service.NotesImageVariantService.CACHE_HEAP_PERCENT);
+        assertThat(feed)
+                .isEqualTo((long) (heap256MiB * 0.03))
+                .isLessThan(64L * 1024 * 1024);
+        assertThat(avatars)
+                .isEqualTo((long) (heap256MiB * 0.02))
+                .isLessThan(32L * 1024 * 1024);
+        assertThat(notes).isEqualTo(avatars);
+        // Combined variant caches on Render's 256 MB heap stay within 7% of heap (~18 MiB),
+        // not the fixed 64+32+32 = 128 MiB cap.
+        assertThat(feed + avatars + notes).isLessThanOrEqualTo((long) (heap256MiB * 0.07));
+    }
+
+    @Test
     public void renderBackgroundJobsRunLessOftenThanNeonsSuspendThreshold() throws IOException {
         PropertySource<?> render = renderProfile();
 

@@ -460,9 +460,10 @@ public class FeedController {
                         c.content().content(), c.content().sizeBytes())));
     }
 
+    /** Audience-based cache policy: public feed media is immutable for 7 days, restricted stays no-store. */
     private static CacheControl mediaCacheControl(FeedStore.ImageRow metadata) {
         if (!"EVERYONE".equals(metadata.audience())) return CacheControl.noStore().cachePrivate();
-        return CacheControl.maxAge(Duration.ofHours(1)).cachePrivate().immutable();
+        return CacheControl.maxAge(Duration.ofDays(7)).cachePrivate().immutable();
     }
 
     private static ResponseEntity<Resource> mediaNotModified(String etag, FeedStore.ImageRow metadata) {

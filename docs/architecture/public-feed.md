@@ -187,9 +187,11 @@ error; absent/blank keeps the original full-size response). JPEG/PNG images
 wider than the target are resized with preserved aspect ratio (PNG alpha is
 flattened onto white) and encoded as JPEG, with a strong variant ETag
 (`"<id>-w<width>-v1"`), `If-None-Match` → `304`, the same audience-based cache
-policy as the full-size image (public images `max-age=3600, private, immutable`;
+policy as the full-size image (public images `max-age=604800, private, immutable`;
 restricted audience `no-store, private`), and a bounded in-memory LRU +
-single-flight cache per JVM. Access/visibility checks run before every cache
+single-flight cache per JVM with a fair global render bound (2 concurrent
+renders by default; 1 on Render) and heap-aware cache budgets.
+Access/visibility checks run before every cache
 lookup. WebP/corrupt/narrow/legacy sources transparently fall back to the
 original bytes and MIME type; no derived files are written to storage. Feed
 cards and gallery tiles request `?w=640`; the lightbox upgrades to the

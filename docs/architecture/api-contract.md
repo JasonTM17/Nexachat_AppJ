@@ -1856,9 +1856,11 @@ For server-generated avatar keys (`avatars/<uuid>.<ext>`), the GET route accepts
 an optional allowlisted `w` query parameter (`96`, `160`, `320`; other values
 return `VALIDATION_FAILED` 400). JPEG/PNG sources wider than the target are
 resized to JPEG (PNG alpha flattened onto white) with strong variant ETag,
-`If-None-Match` → `304`, `Cache-Control: private, max-age=86400, immutable`,
-a bounded per-JVM LRU/single-flight cache and transparent fallback to the
-full-size response for WebP, corrupt, narrow or legacy keys. Authorization and
+`If-None-Match` → `304`, `Cache-Control: private, max-age=604800, immutable`,
+a bounded per-JVM LRU/single-flight cache with a fair global render bound
+(2 concurrent renders by default; 1 on Render) and heap-aware cache budgets,
+and transparent fallback to the full-size response for WebP, corrupt, narrow
+or legacy keys. Authorization and
 path checks run before any variant cache/storage access; Range requests still
 serve the full-size object and non-avatar keys ignore `w`. Small web avatar
 surfaces request `?w=160`; profile photo viewers and covers keep the original.
@@ -2678,7 +2680,7 @@ keyset-paginate newest first.
 | `POST /api/v1/feed/videos` | Bearer | `multipart/form-data` single `file` part | `201` `FeedVideoResponse` `{videoId, url, mimeType}` | `VALIDATION_FAILED` 400 (missing/duplicate `file` part) · `MIME_NOT_ALLOWED` 415 (box tree proves no MP4 video track) · `FILE_TOO_LARGE` 413 (over 25 MiB) · `RATE_LIMITED` 429 (shared with image uploads) |
 | `POST /api/v1/feed/media/presign` | Bearer | `{mimeType, sizeBytes, width?, height?}` | `200` `PresignUploadResponse` | `VALIDATION_FAILED` 400 · `SOCIAL_FEATURE_DISABLED` 403 (video disabled) · `FILE_TOO_LARGE` 413 · `MIME_NOT_ALLOWED` 415 · `RATE_LIMITED` 429 |
 | `POST /api/v1/feed/media/{mediaId}/finalize` | Bearer | `{uploadToken}` | `200` `FeedMediaFinalizeResponse` | `VALIDATION_FAILED` 400 · `SOCIAL_FEATURE_DISABLED` 403 · `FILE_NOT_FOUND` 404 · `FILE_TOO_LARGE` 413 · `MIME_NOT_ALLOWED` 415 · `RATE_LIMITED` 429 |
-| `GET /api/v1/feed/videos/{videoId}` | Bearer | optional `Range: bytes=…`, `If-None-Match` | `200` `video/mp4` bytes (`Accept-Ranges: bytes`, `Cache-Control: private, max-age=3600, immutable`, `ETag`) or `206` Partial Content with `Content-Range`; `304` Not Modified for a matching `If-None-Match` on a non-range request | `FILE_NOT_FOUND` 404 (bound assets denied if post hidden/deleted) · `RANGE_NOT_SATISFIABLE` 416 |
+| `GET /api/v1/feed/videos/{videoId}` | Bearer | optional `Range: bytes=…`, `If-None-Match` | `200` `video/mp4` bytes (`Accept-Ranges: bytes`, `Cache-Control: private, max-age=604800, immutable`, `ETag`) or `206` Partial Content with `Content-Range`; `304` Not Modified for a matching `If-None-Match` on a non-range request | `FILE_NOT_FOUND` 404 (bound assets denied if post hidden/deleted) · `RANGE_NOT_SATISFIABLE` 416 |
 
 `PostResponse` = `{id, author:{id, displayName, avatarUrl}, body, image:{url, width, height, mimeType}?, images?:[{url, width, height, mimeType}], video:{url, mimeType}?, createdAt, editedAt, commentCount, reactions:[{emoji, count, mine}], mine}` —
 `body` is null on an image-only post, `image` is null on a text-only or video

@@ -109,6 +109,11 @@ nexachat:
     outbound-queue-capacity: 256
   maps:
     max-cache-bytes: 16777216
+  # 0.1 CPU / 256 MB heap: render one on-demand image variant at a time.
+  # Cache budgets already default to min(cap, 2-3% of max heap) in code.
+  media:
+    variants:
+      max-concurrent-renders: 1
   sync:
     max-watermarks: ${NEXACHAT_SYNC_MAX_WATERMARKS:50}
     deduplicate-watermarks: ${NEXACHAT_SYNC_DEDUPLICATE_WATERMARKS:true}

@@ -20,6 +20,7 @@ public final class ItPhoneRanges {
     private static final Map<String, String> PREFIXES = Map.ofEntries(
             Map.entry("com.nexachat.archive.ArchiveFlowIT", "+84810"),
             Map.entry("com.nexachat.attachment.AttachmentFlowIT", "+84811"),
+            Map.entry("com.nexachat.attachment.FileAuthzQueryBudgetIT", "+84803"),
             Map.entry("com.nexachat.attachment.MultipartDefaultTempFileIT", "+84812"),
             Map.entry("com.nexachat.attachment.MultipartTempFileIT", "+84813"),
             Map.entry("com.nexachat.attachment.UploadAdmissionFlowIT", "+84814"),

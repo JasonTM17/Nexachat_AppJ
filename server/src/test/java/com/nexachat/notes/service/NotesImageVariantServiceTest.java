@@ -258,4 +258,63 @@ public class NotesImageVariantServiceTest {
             pool.shutdownNow();
         }
     }
+
+    @Test
+    public void concurrentDifferentKeysNeverExceedRenderPermitLimit() throws Exception {
+        NotesImageVariantService bounded = new NotesImageVariantService(1024 * 1024, 64, 2);
+        int requests = 8;
+        ExecutorService pool = Executors.newFixedThreadPool(requests);
+        CountDownLatch start = new CountDownLatch(1);
+        AtomicInteger active = new AtomicInteger();
+        AtomicInteger maxActive = new AtomicInteger();
+        try {
+            java.util.List<Future<Optional<byte[]>>> futures = new java.util.ArrayList<>();
+            for (int i = 0; i < requests; i++) {
+                String key = "notes/concurrent-" + i + ".jpg";
+                futures.add(pool.submit(() -> {
+                    start.await(5, TimeUnit.SECONDS);
+                    return bounded.getOrRender(key, 640, () -> {
+                        int now = active.incrementAndGet();
+                        maxActive.accumulateAndGet(now, Math::max);
+                        try {
+                            Thread.sleep(40);
+                        } catch (InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                        } finally {
+                            active.decrementAndGet();
+                        }
+                        return Optional.of(new byte[] {1, 2, 3});
+                    });
+                }));
+            }
+            start.countDown();
+            for (Future<Optional<byte[]>> future : futures) {
+                assertThat(future.get(10, TimeUnit.SECONDS)).isPresent();
+            }
+            assertThat(maxActive.get()).isLessThanOrEqualTo(2);
+            assertThat(bounded.maxConcurrentRenders()).isEqualTo(2);
+            assertThat(bounded.cachedEntryCount()).isEqualTo(requests);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    public void cacheBudgetIsHeapAwareAndBoundedByCap() {
+        long mib = 1024L * 1024;
+        assertThat(NotesImageVariantService.CACHE_HEAP_PERCENT).isEqualTo(0.02);
+        assertThat(NotesImageVariantService.heapAwareCacheBudget(256 * mib, 32 * mib, 0.02))
+                .isEqualTo((long) (256 * mib * 0.02))
+                .isLessThan(32 * mib);
+        assertThat(NotesImageVariantService.heapAwareCacheBudget(448 * mib, 32 * mib, 0.02))
+                .isEqualTo((long) (448 * mib * 0.02));
+        assertThat(NotesImageVariantService.heapAwareCacheBudget(8L * 1024 * mib, 32 * mib, 0.02))
+                .isEqualTo(32 * mib);
+        assertThat(NotesImageVariantService.heapAwareCacheBudget(0L, 32 * mib, 0.02)).isPositive();
+        assertThat(new NotesImageVariantService().maxCacheBytes())
+                .isLessThanOrEqualTo(NotesImageVariantService.MAX_CACHE_BYTES_CAP)
+                .isLessThanOrEqualTo((long) (Runtime.getRuntime().maxMemory() * 0.02));
+        assertThat(catchThrowableOfType(IllegalArgumentException.class,
+                () -> new NotesImageVariantService(1024, 16, 0))).isNotNull();
+    }
 }

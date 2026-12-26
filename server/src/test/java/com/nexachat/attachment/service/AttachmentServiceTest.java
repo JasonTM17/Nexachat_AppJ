@@ -11,6 +11,7 @@ import com.nexachat.message.entity.Message;
 import com.nexachat.message.entity.MessageAttachment;
 import com.nexachat.message.repository.MessageAttachmentRepository;
 import com.nexachat.message.dto.AttachmentResponse;
+import com.nexachat.message.dto.AttachmentServingRow;
 import com.nexachat.user.entity.User;
 import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -25,6 +26,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.multipart.MultipartFile;
 import java.io.ByteArrayInputStream;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -98,6 +100,24 @@ public class AttachmentServiceTest {
             attachment.bindTo(messageIn(UUID.randomUUID()));
         }
         return attachment;
+    }
+
+    private static AttachmentServingRow servingRow(UUID ownerId, String storageKey, UUID messageId,
+                                                   Instant messageCreatedAt, Instant deletedAt,
+                                                   Instant expiresAt, boolean peerSuppressed,
+                                                   UUID conversationId) {
+        return new AttachmentServingRow(UUID.randomUUID(), ownerId, storageKey, Instant.parse("2026-12-01T00:00:00Z"),
+                "image/png", 16L, messageId, messageCreatedAt, deletedAt, expiresAt,
+                peerSuppressed, conversationId);
+    }
+
+    private static AttachmentServingRow boundRow(UUID ownerId, String storageKey, UUID conversationId) {
+        return servingRow(ownerId, storageKey, UUID.randomUUID(), Instant.now().minusSeconds(5),
+                null, null, false, conversationId);
+    }
+
+    private static AttachmentServingRow unboundRow(UUID ownerId, String storageKey) {
+        return servingRow(ownerId, storageKey, null, null, null, null, false, null);
     }
 
     private Message messageIn(UUID conversationId) {
@@ -348,10 +368,13 @@ public class AttachmentServiceTest {
     @Test
     public void loadContent_groupAvatarReference_doesNotBypassDeletedMessage() {
         MessageAttachment attachment = attachment(ownerId, "attachments/group-avatar-deleted.png", true);
-        attachment.getMessage().softDelete(java.time.Instant.now());
+        Instant deletedAt = Instant.now();
+        attachment.getMessage().softDelete(deletedAt);
         when(attachmentRepository.findById(attachment.getId())).thenReturn(Optional.of(attachment));
-        when(attachmentRepository.findByStorageKey("attachments/group-avatar-deleted.png"))
-                .thenReturn(Optional.of(attachment));
+        when(attachmentRepository.findServingRowByStorageKey("attachments/group-avatar-deleted.png"))
+                .thenReturn(Optional.of(servingRow(ownerId, "attachments/group-avatar-deleted.png",
+                        UUID.randomUUID(), deletedAt.minusSeconds(5), deletedAt, null, false,
+                        UUID.randomUUID())));
         lenient().when(memberRepository.isGroupAvatarReferenceForMember(
                 "attachments/group-avatar-deleted.png", requesterId)).thenReturn(true);
 
@@ -368,10 +391,13 @@ public class AttachmentServiceTest {
     @Test
     public void loadContent_groupAvatarReference_doesNotBypassExpiredMessage() {
         MessageAttachment attachment = attachment(ownerId, "attachments/group-avatar-expired.png", true);
-        attachment.getMessage().setExpiresAt(java.time.Instant.now().minusSeconds(1));
+        Instant expiredAt = Instant.now().minusSeconds(1);
+        attachment.getMessage().setExpiresAt(expiredAt);
         when(attachmentRepository.findById(attachment.getId())).thenReturn(Optional.of(attachment));
-        when(attachmentRepository.findByStorageKey("attachments/group-avatar-expired.png"))
-                .thenReturn(Optional.of(attachment));
+        when(attachmentRepository.findServingRowByStorageKey("attachments/group-avatar-expired.png"))
+                .thenReturn(Optional.of(servingRow(ownerId, "attachments/group-avatar-expired.png",
+                        UUID.randomUUID(), expiredAt.minusSeconds(5), null, expiredAt, false,
+                        UUID.randomUUID())));
         lenient().when(memberRepository.isGroupAvatarReferenceForMember(
                 "attachments/group-avatar-expired.png", requesterId)).thenReturn(true);
 
@@ -390,8 +416,10 @@ public class AttachmentServiceTest {
         MessageAttachment attachment = attachment(ownerId, "attachments/group-avatar-suppressed.png", true);
         ReflectionTestUtils.setField(attachment.getMessage(), "peerSuppressed", true);
         when(attachmentRepository.findById(attachment.getId())).thenReturn(Optional.of(attachment));
-        when(attachmentRepository.findByStorageKey("attachments/group-avatar-suppressed.png"))
-                .thenReturn(Optional.of(attachment));
+        when(attachmentRepository.findServingRowByStorageKey("attachments/group-avatar-suppressed.png"))
+                .thenReturn(Optional.of(servingRow(ownerId, "attachments/group-avatar-suppressed.png",
+                        UUID.randomUUID(), Instant.now().minusSeconds(10), null, null, true,
+                        UUID.randomUUID())));
         lenient().when(memberRepository.isGroupAvatarReferenceForMember(
                 "attachments/group-avatar-suppressed.png", requesterId)).thenReturn(true);
 
@@ -437,7 +465,7 @@ public class AttachmentServiceTest {
 
     @Test
     public void assertStorageKeyReadable_nonAttachmentKey_passesUnchecked() {
-        when(attachmentRepository.findByStorageKey("avatars/me.jpg")).thenReturn(Optional.empty());
+        when(attachmentRepository.findServingRowByStorageKey("avatars/me.jpg")).thenReturn(Optional.empty());
 
         // Avatars have no membership concept — any authenticated user passes.
         attachmentService.assertStorageKeyReadable("avatars/me.jpg", requesterId);
@@ -445,9 +473,9 @@ public class AttachmentServiceTest {
 
     @Test
     public void assertStorageKeyReadable_rejectsCaseVariantOfCanonicalAttachmentKey() {
-        MessageAttachment attachment = attachment(ownerId, "attachments/x.png", true);
-        when(attachmentRepository.findByStorageKey("ATTACHMENTS/X.PNG"))
-                .thenReturn(Optional.of(attachment));
+        when(attachmentRepository.findServingRowByStorageKey("ATTACHMENTS/X.PNG"))
+                .thenReturn(Optional.of(servingRow(ownerId, "attachments/x.png", UUID.randomUUID(),
+                        Instant.now().minusSeconds(5), null, null, false, UUID.randomUUID())));
 
         ApiException ex = catchThrowableOfType(ApiException.class,
                 () -> attachmentService.assertStorageKeyReadable("ATTACHMENTS/X.PNG", requesterId));
@@ -455,31 +483,93 @@ public class AttachmentServiceTest {
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.ATTACHMENT_NOT_FOUND);
         assertThat(ex.getHttpStatus()).isEqualTo(404);
         verify(memberRepository, never()).existsAdmittedAt(any(), any(), any());
+        verify(attachmentRepository, never()).findByStorageKey(anyString());
     }
 
     @Test
     public void assertStorageKeyReadable_attachmentKey_appliesOwnerMemberRule() {
-        MessageAttachment attachment = attachment(ownerId, "attachments/x.png", true);
-        UUID conversationId = attachment.getMessage().getConversation().getId();
-        when(attachmentRepository.findByStorageKey("attachments/x.png"))
-                .thenReturn(Optional.of(attachment));
+        UUID conversationId = UUID.randomUUID();
+        Instant sentAt = Instant.now().minusSeconds(5);
+        AttachmentServingRow row = servingRow(ownerId, "attachments/x.png", UUID.randomUUID(),
+                sentAt, null, null, false, conversationId);
+        when(attachmentRepository.findServingRowByStorageKey("attachments/x.png"))
+                .thenReturn(Optional.of(row));
         when(memberRepository.existsAdmittedAt(
                 org.mockito.ArgumentMatchers.eq(conversationId), org.mockito.ArgumentMatchers.eq(requesterId), any()))
+                .thenReturn(false);
+        when(memberRepository.isGroupAvatarReferenceForMember("attachments/x.png", requesterId))
                 .thenReturn(false);
 
         ApiException ex = catchThrowableOfType(ApiException.class,
                 () -> attachmentService.assertStorageKeyReadable("attachments/x.png", requesterId));
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.NOT_MEMBER);
+        verify(memberRepository).existsAdmittedAt(conversationId, requesterId, sentAt);
+    }
+
+    @Test
+    public void assertStorageKeyReadable_memberOfBoundConversation_passesAndReturnsServingRow() {
+        UUID conversationId = UUID.randomUUID();
+        Instant sentAt = Instant.now().minusSeconds(5);
+        AttachmentServingRow row = servingRow(ownerId, "attachments/x.png", UUID.randomUUID(),
+                sentAt, null, null, false, conversationId);
+        when(attachmentRepository.findServingRowByStorageKey("attachments/x.png"))
+                .thenReturn(Optional.of(row));
+        when(memberRepository.existsAdmittedAt(conversationId, requesterId, sentAt)).thenReturn(true);
+
+        Optional<AttachmentServingRow> result =
+                attachmentService.assertStorageKeyReadable("attachments/x.png", requesterId);
+
+        assertThat(result).contains(row);
+        verify(memberRepository, never()).isGroupAvatarReferenceForMember(anyString(), any());
+        verify(attachmentRepository, never()).findByStorageKey(anyString());
+    }
+
+    @Test
+    public void assertStorageKeyReadable_groupAvatarReferenceForLaterMember_passes() {
+        UUID conversationId = UUID.randomUUID();
+        AttachmentServingRow row = servingRow(ownerId, "attachments/group.png", UUID.randomUUID(),
+                Instant.now().minusSeconds(5), null, null, false, conversationId);
+        when(attachmentRepository.findServingRowByStorageKey("attachments/group.png"))
+                .thenReturn(Optional.of(row));
+        when(memberRepository.existsAdmittedAt(any(), any(), any())).thenReturn(false);
+        when(memberRepository.isGroupAvatarReferenceForMember("attachments/group.png", requesterId))
+                .thenReturn(true);
+
+        assertThat(attachmentService.assertStorageKeyReadable("attachments/group.png", requesterId))
+                .contains(row);
+    }
+
+    @Test
+    public void assertStorageKeyReadable_deletedOrExpiredBoundMessage_throwsAttachmentNotFound() {
+        UUID conversationId = UUID.randomUUID();
+        Instant sentAt = Instant.now().minusSeconds(60);
+        AttachmentServingRow deleted = servingRow(ownerId, "attachments/deleted.png", UUID.randomUUID(),
+                sentAt, Instant.now().minusSeconds(1), null, false, conversationId);
+        AttachmentServingRow expired = servingRow(ownerId, "attachments/expired.png", UUID.randomUUID(),
+                sentAt, null, Instant.now().minusSeconds(1), false, conversationId);
+        when(attachmentRepository.findServingRowByStorageKey("attachments/deleted.png"))
+                .thenReturn(Optional.of(deleted));
+        when(attachmentRepository.findServingRowByStorageKey("attachments/expired.png"))
+                .thenReturn(Optional.of(expired));
+
+        for (String key : new String[] {"attachments/deleted.png", "attachments/expired.png"}) {
+            ApiException ex = catchThrowableOfType(ApiException.class,
+                    () -> attachmentService.assertStorageKeyReadable(key, ownerId));
+            assertThat(ex.getCode()).as("key %s", key).isEqualTo(ApiErrorCode.ATTACHMENT_NOT_FOUND);
+            assertThat(ex.getHttpStatus()).isEqualTo(404);
+        }
+        verify(memberRepository, never()).existsAdmittedAt(any(), any(), any());
     }
 
     @Test
     public void assertStorageKeyReadable_unboundAttachment_nonOwner_forbidden() {
         // An unbound upload is owner-only on the raw files path too — the
         // /attachments/{id}/content rule and the /files/** rule must agree.
-        MessageAttachment attachment = attachment(ownerId, "attachments/x.png", false);
-        when(attachmentRepository.findByStorageKey("attachments/x.png"))
-                .thenReturn(Optional.of(attachment));
+        when(attachmentRepository.findServingRowByStorageKey("attachments/x.png"))
+                .thenReturn(Optional.of(unboundRow(ownerId, "attachments/x.png")));
+        when(memberRepository.isGroupAvatarReferenceForMember("attachments/x.png", requesterId))
+                .thenReturn(false);
 
         ApiException ex = catchThrowableOfType(ApiException.class,
                 () -> attachmentService.assertStorageKeyReadable("attachments/x.png", requesterId));
@@ -492,13 +582,13 @@ public class AttachmentServiceTest {
 
     @Test
     public void assertStorageKeyReadable_unboundAttachment_owner_passes() {
-        MessageAttachment attachment = attachment(ownerId, "attachments/x.png", false);
-        when(attachmentRepository.findByStorageKey("attachments/x.png"))
-                .thenReturn(Optional.of(attachment));
+        when(attachmentRepository.findServingRowByStorageKey("attachments/x.png"))
+                .thenReturn(Optional.of(unboundRow(ownerId, "attachments/x.png")));
 
         attachmentService.assertStorageKeyReadable("attachments/x.png", ownerId);
 
         verify(memberRepository, never()).existsAdmittedAt(any(), any(), any());
+        verify(memberRepository, never()).isGroupAvatarReferenceForMember(anyString(), any());
     }
 
     @Test
@@ -506,8 +596,10 @@ public class AttachmentServiceTest {
         MessageAttachment attachment = attachment(ownerId, "attachments/suppressed.png", true);
         ReflectionTestUtils.setField(attachment.getMessage(), "peerSuppressed", true);
         when(attachmentRepository.findById(attachment.getId())).thenReturn(Optional.of(attachment));
-        when(attachmentRepository.findByStorageKey("attachments/suppressed.png"))
-                .thenReturn(Optional.of(attachment));
+        when(attachmentRepository.findServingRowByStorageKey("attachments/suppressed.png"))
+                .thenReturn(Optional.of(servingRow(ownerId, "attachments/suppressed.png",
+                        UUID.randomUUID(), Instant.now().minusSeconds(10), null, null, true,
+                        UUID.randomUUID())));
         when(storageService.open("attachments/suppressed.png")).thenReturn(handle(PNG_BYTES));
 
         ApiException ex = catchThrowableOfType(ApiException.class,

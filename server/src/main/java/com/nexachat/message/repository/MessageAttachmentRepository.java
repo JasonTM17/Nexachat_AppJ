@@ -32,6 +32,24 @@ public interface MessageAttachmentRepository extends JpaRepository<MessageAttach
      */
     Optional<MessageAttachment> findByStorageKey(String storageKey);
 
+    /**
+     * One-query authZ + serving projection for the raw {@code /api/v1/files/**}
+     * path: joins the bound message (nullable — unbound uploads stay owner-only)
+     * so the deleted/expired/peer-suppressed/conversation checks and the
+     * response metadata (id, createdAt, mimeType, sizeBytes) never need a
+     * second lookup or lazy initialization.
+     */
+    @Query("""
+            SELECT new com.nexachat.message.dto.AttachmentServingRow(
+                a.id, a.owner.id, a.storageKey, a.createdAt, a.mimeType, a.sizeBytes,
+                m.id, m.createdAt, m.deletedAt, m.expiresAt, m.peerSuppressed, m.conversation.id)
+            FROM MessageAttachment a
+            LEFT JOIN a.message m
+            WHERE a.storageKey = :storageKey
+            """)
+    Optional<com.nexachat.message.dto.AttachmentServingRow> findServingRowByStorageKey(
+            @Param("storageKey") String storageKey);
+
     Optional<MessageAttachment> findByPresignUploadId(UUID uploadId);
 
     /**

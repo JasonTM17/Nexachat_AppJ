@@ -77,7 +77,7 @@ public class FeedControllerTest {
         MockHttpServletResponse drained = drain(response);
         assertThat(drained.getHeader("Accept-Ranges")).isEqualTo("bytes");
         assertThat(drained.getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
-        assertThat(drained.getHeader("Cache-Control")).contains("max-age=3600");
+        assertThat(drained.getHeader("Cache-Control")).contains("max-age=604800");
         assertThat(drained.getHeader("ETag")).isEqualTo("\"" + videoId + "\"");
         assertThat(drained.getContentLength()).isEqualTo(bytes.length);
         assertThat(drained.getContentAsByteArray()).containsExactly(bytes);
@@ -105,7 +105,7 @@ public class FeedControllerTest {
         assertThat(drained.getHeader("Accept-Ranges")).isEqualTo("bytes");
         assertThat(drained.getHeader("Content-Range")).isEqualTo("bytes 2-5/10");
         assertThat(drained.getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
-        assertThat(drained.getHeader("Cache-Control")).contains("max-age=3600");
+        assertThat(drained.getHeader("Cache-Control")).contains("max-age=604800");
         assertThat(drained.getContentLength()).isEqualTo(4);
         assertThat(drained.getContentAsByteArray()).containsExactly(slice);
         verify(imageService, never()).openAuthorized(any());
@@ -185,7 +185,7 @@ public class FeedControllerTest {
 
         assertThat(imageResponse.getStatusCode().value()).isEqualTo(304);
         assertThat(imageResponse.getHeaders().getETag()).isEqualTo(imageEtag);
-        assertThat(imageResponse.getHeaders().getCacheControl()).contains("max-age=3600");
+        assertThat(imageResponse.getHeaders().getCacheControl()).contains("max-age=604800");
         assertThat(imageResponse.getBody()).isNull();
 
         UUID videoId = UUID.randomUUID();
@@ -199,7 +199,7 @@ public class FeedControllerTest {
 
         assertThat(videoResponse.getStatusCode().value()).isEqualTo(304);
         assertThat(videoResponse.getHeaders().getETag()).isEqualTo(videoEtag);
-        assertThat(videoResponse.getHeaders().getCacheControl()).contains("max-age=3600");
+        assertThat(videoResponse.getHeaders().getCacheControl()).contains("max-age=604800");
         assertThat(videoResponse.getBody()).isNull();
         verify(imageService, never()).openAuthorized(any());
         verify(imageService, never()).openAuthorizedVideoRange(any(), anyString());
@@ -278,7 +278,7 @@ public class FeedControllerTest {
         assertThat(response.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
         assertThat(response.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION)).isEqualTo("inline");
         assertThat(response.getHeaders().getCacheControl())
-                .contains("max-age=3600").contains("private").contains("immutable");
+                .contains("max-age=604800").contains("private").contains("immutable");
         MockHttpServletResponse drained = drain(response);
         assertThat(drained.getContentType()).isEqualTo("image/jpeg");
         byte[] body = drained.getContentAsByteArray();
@@ -305,7 +305,7 @@ public class FeedControllerTest {
         assertThat(response.getStatusCode().value()).isEqualTo(304);
         assertThat(response.getHeaders().getETag()).isEqualTo(variantEtag);
         assertThat(response.getHeaders().getCacheControl())
-                .contains("max-age=3600").contains("private").contains("immutable");
+                .contains("max-age=604800").contains("private").contains("immutable");
         assertThat(response.getBody()).isNull();
         verify(imageService).loadImageMetadata(viewerId, imageId);
         verify(imageService, never()).openAuthorized(any());
@@ -326,7 +326,7 @@ public class FeedControllerTest {
         assertThat(first.getStatusCode().value()).isEqualTo(304);
         assertThat(first.getHeaders().getETag()).isEqualTo(variantEtag);
         assertThat(first.getHeaders().getCacheControl())
-                .contains("max-age=3600").contains("private").contains("immutable");
+                .contains("max-age=604800").contains("private").contains("immutable");
         assertThat(first.getBody()).isNull();
         verify(imageService, times(1)).openAuthorized(row);
 

@@ -280,4 +280,63 @@ public class AvatarVariantServiceTest {
         assertThat(recovered).contains(new byte[] {5});
         assertThat(loads).hasValue(2);
     }
+
+    @Test
+    public void concurrentDifferentKeysNeverExceedRenderPermitLimit() throws Exception {
+        AvatarVariantService bounded = new AvatarVariantService(1024 * 1024, 64, 2);
+        int requests = 8;
+        ExecutorService pool = Executors.newFixedThreadPool(requests);
+        CountDownLatch start = new CountDownLatch(1);
+        AtomicInteger active = new AtomicInteger();
+        AtomicInteger maxActive = new AtomicInteger();
+        try {
+            java.util.List<Future<Optional<byte[]>>> futures = new java.util.ArrayList<>();
+            for (int i = 0; i < requests; i++) {
+                String key = "avatars/0000000" + i + "-1111-4111-8111-111111111111.jpg";
+                futures.add(pool.submit(() -> {
+                    start.await(5, TimeUnit.SECONDS);
+                    return bounded.getOrRender(key, 160, () -> {
+                        int now = active.incrementAndGet();
+                        maxActive.accumulateAndGet(now, Math::max);
+                        try {
+                            Thread.sleep(40);
+                        } catch (InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                        } finally {
+                            active.decrementAndGet();
+                        }
+                        return Optional.of(new byte[] {1, 2, 3});
+                    });
+                }));
+            }
+            start.countDown();
+            for (Future<Optional<byte[]>> future : futures) {
+                assertThat(future.get(10, TimeUnit.SECONDS)).isPresent();
+            }
+            assertThat(maxActive.get()).isLessThanOrEqualTo(2);
+            assertThat(bounded.maxConcurrentRenders()).isEqualTo(2);
+            assertThat(bounded.cachedEntryCount()).isEqualTo(requests);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    public void cacheBudgetIsHeapAwareAndBoundedByCap() {
+        long mib = 1024L * 1024;
+        assertThat(AvatarVariantService.CACHE_HEAP_PERCENT).isEqualTo(0.02);
+        assertThat(AvatarVariantService.heapAwareCacheBudget(256 * mib, 32 * mib, 0.02))
+                .isEqualTo((long) (256 * mib * 0.02))
+                .isLessThan(32 * mib);
+        assertThat(AvatarVariantService.heapAwareCacheBudget(448 * mib, 32 * mib, 0.02))
+                .isEqualTo((long) (448 * mib * 0.02));
+        assertThat(AvatarVariantService.heapAwareCacheBudget(8L * 1024 * mib, 32 * mib, 0.02))
+                .isEqualTo(32 * mib);
+        assertThat(AvatarVariantService.heapAwareCacheBudget(0L, 32 * mib, 0.02)).isPositive();
+        assertThat(new AvatarVariantService().maxCacheBytes())
+                .isLessThanOrEqualTo(AvatarVariantService.MAX_CACHE_BYTES_CAP)
+                .isLessThanOrEqualTo((long) (Runtime.getRuntime().maxMemory() * 0.02));
+        assertThat(catchThrowableOfType(IllegalArgumentException.class,
+                () -> new AvatarVariantService(1024, 16, 0))).isNotNull();
+    }
 }

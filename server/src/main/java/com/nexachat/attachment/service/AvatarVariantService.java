@@ -3,6 +3,7 @@ package com.nexachat.attachment.service;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
@@ -29,6 +30,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
 import java.util.function.Supplier;
 import com.nexachat.attachment.support.AvatarUrlPolicy;
 /**
@@ -61,29 +63,63 @@ public class AvatarVariantService {
     public static final int MAX_SOURCE_DIMENSION = 16_384;
     public static final long MAX_SOURCE_PIXELS = 24_000_000L;
 
-    public static final long DEFAULT_MAX_CACHE_BYTES = 32L * 1024 * 1024;
+    /** Upper bound for the avatar variant cache; the effective default is also capped by heap size. */
+    public static final long MAX_CACHE_BYTES_CAP = 32L * 1024 * 1024;
+    /** Share of the JVM max heap the avatar variant cache may retain by default. */
+    public static final double CACHE_HEAP_PERCENT = 0.02;
+    public static final long DEFAULT_MAX_CACHE_BYTES = heapAwareCacheBudget(
+            Runtime.getRuntime().maxMemory(), MAX_CACHE_BYTES_CAP, CACHE_HEAP_PERCENT);
     public static final int DEFAULT_MAX_CACHE_ENTRIES = 512;
+    /** Concurrent on-demand renders allowed per JVM by default (fair queue beyond this). */
+    public static final int DEFAULT_MAX_CONCURRENT_RENDERS = 2;
 
     private final long maxCacheBytes;
     private final int maxCacheEntries;
+    private final int maxConcurrentRenders;
+    private final Semaphore renderPermits;
     private final Map<VariantKey, byte[]> cache;
     private final Object cacheLock = new Object();
     private final ConcurrentHashMap<VariantKey, CompletableFuture<Optional<byte[]>>> inFlight =
             new ConcurrentHashMap<>();
     private long cachedBytes;
 
+    /**
+     * Production constructor: cache budget defaults to
+     * {@code min(32 MiB, 2% of max heap)} unless a positive property overrides
+     * it; concurrent renders default to 2 (1 on the Render profile).
+     */
     @Autowired
+    public AvatarVariantService(
+            @Value("${nexachat.media.variants.avatars-max-cache-bytes:0}") long maxCacheBytes,
+            @Value("${nexachat.media.variants.max-cache-entries:512}") int maxCacheEntries,
+            @Value("${nexachat.media.variants.max-concurrent-renders:2}") int maxConcurrentRenders) {
+        long effectiveCacheBytes = maxCacheBytes > 0 ? maxCacheBytes : DEFAULT_MAX_CACHE_BYTES;
+        if (effectiveCacheBytes <= 0 || maxCacheEntries <= 0) {
+            throw new IllegalArgumentException("variant cache bounds must be positive");
+        }
+        if (maxConcurrentRenders <= 0) {
+            throw new IllegalArgumentException("variant render concurrency must be positive");
+        }
+        this.maxCacheBytes = effectiveCacheBytes;
+        this.maxCacheEntries = maxCacheEntries;
+        this.maxConcurrentRenders = maxConcurrentRenders;
+        this.renderPermits = new Semaphore(maxConcurrentRenders, true);
+        this.cache = new LinkedHashMap<>(16, 0.75f, true);
+    }
+
+    /** Test/fallback default: heap-aware cache budget and default render bound. */
     public AvatarVariantService() {
-        this(DEFAULT_MAX_CACHE_BYTES, DEFAULT_MAX_CACHE_ENTRIES);
+        this(0L, DEFAULT_MAX_CACHE_ENTRIES, DEFAULT_MAX_CONCURRENT_RENDERS);
     }
 
     public AvatarVariantService(long maxCacheBytes, int maxCacheEntries) {
-        if (maxCacheBytes <= 0 || maxCacheEntries <= 0) {
-            throw new IllegalArgumentException("variant cache bounds must be positive");
-        }
-        this.maxCacheBytes = maxCacheBytes;
-        this.maxCacheEntries = maxCacheEntries;
-        this.cache = new LinkedHashMap<>(16, 0.75f, true);
+        this(maxCacheBytes, maxCacheEntries, DEFAULT_MAX_CONCURRENT_RENDERS);
+    }
+
+    /** Heap-aware default cache budget: {@code min(cap, percent * maxHeap)}. */
+    public static long heapAwareCacheBudget(long maxHeapBytes, long capBytes, double heapPercent) {
+        long fromHeap = (long) (Math.max(0L, maxHeapBytes) * heapPercent);
+        return Math.max(1L, Math.min(capBytes, fromHeap));
     }
 
     /**
@@ -165,10 +201,7 @@ public class AvatarVariantService {
                 mine.complete(cached);
                 return cached;
             }
-            Optional<byte[]> rendered = renderer.get();
-            if (rendered == null) {
-                rendered = Optional.empty();
-            }
+            Optional<byte[]> rendered = renderWithPermit(renderer);
             if (rendered.isPresent()) {
                 cacheVariant(key, rendered.get());
             }
@@ -179,6 +212,27 @@ public class AvatarVariantService {
             throw failure;
         } finally {
             inFlight.remove(key, mine);
+        }
+    }
+
+    /**
+     * Runs the renderer under the fair global render semaphore so a cold burst
+     * of distinct keys queues instead of decoding unbounded images at once.
+     * Interruption is restored and treated as a best-effort empty result, which
+     * makes the controller fall back to the full-size original.
+     */
+    private Optional<byte[]> renderWithPermit(Supplier<Optional<byte[]>> renderer) {
+        try {
+            renderPermits.acquire();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return Optional.empty();
+        }
+        try {
+            Optional<byte[]> rendered = renderer.get();
+            return rendered == null ? Optional.empty() : rendered;
+        } finally {
+            renderPermits.release();
         }
     }
 
@@ -335,6 +389,14 @@ public class AvatarVariantService {
         synchronized (cacheLock) {
             return cachedBytes;
         }
+    }
+
+    public long maxCacheBytes() {
+        return maxCacheBytes;
+    }
+
+    public int maxConcurrentRenders() {
+        return maxConcurrentRenders;
     }
 
     private record VariantKey(String storageKey, int width, int encoderVersion) {
