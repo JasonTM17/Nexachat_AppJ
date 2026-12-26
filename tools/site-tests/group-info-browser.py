@@ -1,5 +1,6 @@
 """Exercise real Social modules with an isolated, in-memory group and no network."""
 import argparse
+import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -18,15 +19,25 @@ LAZY_CHAT_STYLES = (
 )
 
 
+VERSION_PREFIX_RE = re.compile(r"/social/v/[0-9a-f]+/")
+
+
 def with_chat_styles(html):
+    prefix_match = VERSION_PREFIX_RE.search(html)
+    prefix = prefix_match.group(0) if prefix_match else ""
+
+    def asset(path):
+        return prefix + path.lstrip("/") if prefix else path
+
     for anchor, paths in LAZY_CHAT_STYLES:
-        missing = [path for path in paths if f'href="{path}"' not in html]
-        marker = f'<link rel="stylesheet" href="{anchor}">'
+        missing = [path for path in paths if f'href="{asset(path)}"' not in html]
+        marker = f'<link rel="stylesheet" href="{asset(anchor)}">'
         if missing and marker in html:
-            links = ''.join(f'<link rel="stylesheet" href="{path}">\n  ' for path in missing)
+            links = ''.join(f'<link rel="stylesheet" href="{asset(path)}">\n  ' for path in missing)
             html = html.replace(marker, links + marker, 1)
-    if '/social/chat-settings.css' not in html:
-        html = html.replace('</head>', '<link rel="stylesheet" href="/social/chat-settings.css">\n</head>', 1)
+    settings_href = asset('/social/chat-settings.css')
+    if f'href="{settings_href}"' not in html:
+        html = html.replace('</head>', f'<link rel="stylesheet" href="{settings_href}">\n</head>', 1)
     return html
 
 
@@ -38,7 +49,7 @@ def serve(route):
     elif path.name == "index.html":
         html = path.read_text(encoding="utf-8")
         # Boot only Social chat. Account and service worker bootstrap stay disabled.
-        body = with_chat_styles(html).replace('<script type="module" src="/social/social-app.js"></script>', '')
+        body = re.sub(r'<script type="module" src="[^"]*social-app\.js"></script>', '', with_chat_styles(html))
         route.fulfill(content_type="text/html; charset=utf-8", body=body)
     else:
         route.fulfill(path=path)

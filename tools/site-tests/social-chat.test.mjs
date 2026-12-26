@@ -7244,7 +7244,7 @@ test('web avatar sync tick: visible signed-in ticks refresh chat inbox and banne
     const definitions = [...appSource.matchAll(new RegExp(`(?:^|[^A-Za-z0-9_])${key}:`, 'g'))];
     assert.ok(definitions.length >= 2, `${key} must exist in both vi and en`);
   }
-  assert.match(HTML, /<link rel="stylesheet" href="\/social\/styles\/activity-banner\.css">/);
+  assert.match(HTML, /<link rel="stylesheet" href="(?:\/social\/v\/[0-9a-f]+)?\/social\/styles\/activity-banner\.css">/);
   assert.match(HTML, /id="activity-banner"[^>]*role="status"[^>]*aria-live="polite"/);
 });
 

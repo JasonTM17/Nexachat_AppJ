@@ -528,11 +528,20 @@
       ]
     },
     {
-      "source": "/social/(.*)\\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)",
+      "source": "/social/(?!v/)(.*)\\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)",
       "headers": [
         {
           "key": "Cache-Control",
           "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/social/v/[0-9a-f]+/(.*)\\.(js|css|woff2|webp|png|svg)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
         }
       ]
     },

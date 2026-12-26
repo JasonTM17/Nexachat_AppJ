@@ -1,0 +1,216 @@
+/* Each preset keeps a dark fill for white button labels in both schemes. */
+[data-swatch="plum"] { --swatch: #75436d; }
+[data-swatch="indigo"] { --swatch: #3949ab; }
+:root[data-app-color="indigo"] {
+  --fill: #3949ab;
+  --pressed: #283593;
+  --bright: #bdc4ff;
+  --pale: #e1e4ff;
+  --deep: #303f79;
+}
+[data-swatch="blue"] { --swatch: #1565c0; }
+:root[data-app-color="blue"] {
+  --fill: #1565c0;
+  --pressed: #0d47a1;
+  --bright: #a8ceff;
+  --pale: #d9eaff;
+  --deep: #183e6c;
+}
+[data-swatch="teal"] { --swatch: #00695c; }
+:root[data-app-color="teal"] {
+  --fill: #00695c;
+  --pressed: #00574d;
+  --bright: #87e0d2;
+  --pale: #c0f2e8;
+  --deep: #104f49;
+}
+[data-swatch="green"] { --swatch: #236b27; }
+:root[data-app-color="green"] {
+  --fill: #236b27;
+  --pressed: #1b5e20;
+  --bright: #9bd899;
+  --pale: #d4f3ce;
+  --deep: #254d29;
+}
+[data-swatch="amber"] { --swatch: #bf360c; }
+:root[data-app-color="amber"] {
+  --fill: #bf360c;
+  --pressed: #8e2808;
+  --bright: #ffb493;
+  --pale: #ffdfca;
+  --deep: #743714;
+}
+[data-swatch="rose"] { --swatch: #c2185b; }
+:root[data-app-color="rose"] {
+  --fill: #c2185b;
+  --pressed: #880e4f;
+  --bright: #ffafc8;
+  --pale: #ffdae5;
+  --deep: #752343;
+}
+[data-swatch="slate"] { --swatch: #455a64; }
+:root[data-app-color="slate"] {
+  --fill: #455a64;
+  --pressed: #37474f;
+  --bright: #bfd1df;
+  --pale: #ddeaf2;
+  --deep: #344956;
+}
+
+:root[data-app-color] {
+  --primary: var(--fill);
+  --primary-hover: var(--pressed);
+  --primary-text: #fff;
+  --primary-tonal: var(--pale);
+  --primary-tonal-text: #141921;
+  --canvas: #f5f7fa;
+  --surface-lowest: #fff;
+  --surface-low: #f9fafc;
+  --surface-container: #ecf0f4;
+  --surface-high: #e5eaef;
+  --surface-highest: #dce3ea;
+  --surface-nested: #f2f5f8;
+  --ink: #171c22;
+  --muted: #414952;
+  --outline: #647180;
+  --hairline: #ccd4de;
+  --header-bg: rgb(255 255 255 / .92);
+  --input-bg: #fff;
+  --secondary: var(--primary);
+  --secondary-container: var(--primary-tonal);
+  --brand-plate: var(--fill);
+  --logo-plate: var(--fill);
+  --logo-mark: var(--primary);
+  --logo-ink: var(--ink);
+  --scrollbar-thumb: color-mix(in srgb, var(--primary) 22%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--primary) 42%, transparent);
+  --scrollbar-thumb-active: color-mix(in srgb, var(--primary) 58%, transparent);
+  --hero-glow-b: color-mix(in srgb, var(--primary) 4%, transparent);
+  --cta-bg: var(--fill);
+  --cta-hover: var(--pressed);
+  --cta-text: #fff;
+  --cta-shadow: 0 2px 8px rgb(10 20 30 / .15);
+  --cta-shadow-hover: 0 4px 12px rgb(10 20 30 / .22);
+  --tab-active-bg: var(--primary-tonal);
+  --tab-active-text: var(--primary-tonal-text);
+  --tab-active-border: transparent;
+  --subtab-active-bg: var(--primary-tonal);
+  --subtab-active-text: var(--primary-tonal-text);
+  --hero-glow-a: color-mix(in srgb, var(--primary) 10%, transparent);
+  --input-focus-ring: color-mix(in srgb, var(--primary) 22%, transparent);
+  --banner-border: color-mix(in srgb, var(--primary) 40%, transparent);
+  --banner-bg: var(--surface-low);
+  --google-bg: var(--surface-low);
+  --google-border: var(--hairline);
+  --google-hover: var(--surface-high);
+  --bg-color: var(--canvas);
+  --card-bg: var(--surface-lowest);
+  --text-main: var(--ink);
+  --text-muted: var(--muted);
+  --btn-bg: var(--fill);
+  --btn-bg-hover: var(--pressed);
+  --secondary-bg: var(--surface-container);
+  --secondary-hover: var(--surface-high);
+  --border-color: var(--hairline);
+  --input-border: var(--outline);
+  --focus-ring: var(--primary);
+}
+
+:root[data-app-color][data-theme="dark"] {
+  --primary: var(--bright);
+  --primary-hover: var(--pale);
+  --primary-text: #11151b;
+  --primary-tonal: var(--deep);
+  --primary-tonal-text: #fff;
+  --canvas: #121416;
+  --surface-lowest: #171a1e;
+  --surface-low: #191c20;
+  --surface-container: #21252a;
+  --surface-high: #2b3036;
+  --surface-highest: #363b42;
+  --surface-nested: #252a30;
+  --ink: #edf1f5;
+  --muted: #c6d0db;
+  --outline: #98a5b4;
+  --hairline: #454e5a;
+  --header-bg: rgb(22 25 30 / .92);
+  --input-bg: #14171b;
+}
+/* Keep landing, settings, feed and chat on the same device palette. */
+:root[data-app-color] .cta {
+  background: linear-gradient(116deg, var(--pressed), var(--fill) 55%, var(--pressed));
+}
+/* Tinted borders and hover/press states keep AA text contrast for every palette. */
+:root[data-app-color] .platform-banner strong {
+  color: color-mix(in srgb, var(--primary) 72%, var(--ink));
+}
+:root[data-app-color] .btn-light:hover {
+  color: color-mix(in srgb, var(--btn-bg) 80%, #000);
+}
+:root[data-app-color] .product-route:not(:first-child):hover,
+:root[data-app-color] .product-route:not(:first-child):active {
+  color: color-mix(in srgb, var(--primary) 78%, var(--ink));
+}
+/* The CTA keeps the same fixed palette gradient in both schemes. White copy on
+   every --fill clears AA, and solid pressed/deep surfaces keep the web button
+   readable on hover where a translucent white tint fell below 4.5:1. */
+:root[data-app-color] .cta__lead {
+  color: #fff;
+}
+:root[data-app-color] .cta__actions .cta__web {
+  background: var(--pressed);
+}
+:root[data-app-color] .cta__actions .cta__web:hover {
+  background: var(--deep);
+}
+.app-colors { container-type: inline-size; border: 0; margin: 0; padding: 0; min-inline-size: 0; }
+.app-colors legend { padding: 0 0 .5rem; }
+.app-color-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .25rem;
+}
+@container (max-width: 15rem) {
+  .app-color-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.app-color {
+  cursor: pointer;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  text-align: center;
+  min-height: 54px;
+  border: 1px solid color-mix(in srgb, var(--hairline) 48%, transparent);
+  border-radius: 10px;
+  background: var(--surface-low);
+  padding: 6px 2px;
+  gap: 5px;
+  font-size: .8125rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.app-color:hover { background: var(--surface-container); }
+.app-color:has(input:checked) { background: var(--primary-tonal); border-color: var(--primary); color: var(--primary-tonal-text); font-weight: 700; }
+.app-color input {
+  appearance: none;
+  min-height: 0;
+  display: grid;
+  place-content: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  margin: 0;
+  border-radius: 50%;
+  border: 1px solid rgb(255 255 255 / .35);
+  background: var(--swatch);
+  cursor: pointer;
+}
+.app-color input:checked::after {
+  content: "";
+  width: .65rem;
+  height: .32rem;
+  border: solid white;
+  border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+.app-color input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+@media (forced-colors: active) { .app-color input { appearance: auto; } }

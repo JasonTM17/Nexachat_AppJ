@@ -1,0 +1,1133 @@
+{
+  "schema": 1,
+  "hashRule": "nexa-social-assets-v1",
+  "version": "d0899c3cd434",
+  "prefix": "/social/v/d0899c3cd434/",
+  "versionDir": "social/v/d0899c3cd434",
+  "html": {
+    "path": "social/index.html",
+    "sha256": "c975c8d45dcac6b98ab94a7093f232894a8d8da36b713f9d0bacdab5f56e8e8f"
+  },
+  "files": [
+    {
+      "path": "apple-touch-icon.png",
+      "url": "/social/v/d0899c3cd434/apple-touch-icon.png",
+      "bytes": 1222,
+      "sha256": "360922a4e446192f733c9aebc25342ae2682101fca39e35ef568ee54210a9aaa",
+      "sourceSha256": "360922a4e446192f733c9aebc25342ae2682101fca39e35ef568ee54210a9aaa",
+      "rewritten": false
+    },
+    {
+      "path": "assets/app-color.css",
+      "url": "/social/v/d0899c3cd434/assets/app-color.css",
+      "bytes": 6705,
+      "sha256": "da3843fd34e866d012b13e64d9bd25204ee877da0015dd8c12cf572f385febce",
+      "sourceSha256": "da3843fd34e866d012b13e64d9bd25204ee877da0015dd8c12cf572f385febce",
+      "rewritten": false
+    },
+    {
+      "path": "assets/app-color.js",
+      "url": "/social/v/d0899c3cd434/assets/app-color.js",
+      "bytes": 5951,
+      "sha256": "abc9e6365e1a5d9d6af0f72be5d7e8ca0511231f9ccd74493abc7aa5657af919",
+      "sourceSha256": "abc9e6365e1a5d9d6af0f72be5d7e8ca0511231f9ccd74493abc7aa5657af919",
+      "rewritten": false
+    },
+    {
+      "path": "assets/fonts/manrope-latin-ext.woff2",
+      "url": "/social/v/d0899c3cd434/assets/fonts/manrope-latin-ext.woff2",
+      "bytes": 15160,
+      "sha256": "2f7335119075b2079f1d882530bbc18728461612bf90743203d73a74a48f4d9b",
+      "sourceSha256": "2f7335119075b2079f1d882530bbc18728461612bf90743203d73a74a48f4d9b",
+      "rewritten": false
+    },
+    {
+      "path": "assets/fonts/manrope-latin.woff2",
+      "url": "/social/v/d0899c3cd434/assets/fonts/manrope-latin.woff2",
+      "bytes": 24532,
+      "sha256": "8c2def024c1bf31aacf3624ae3c4d701269b4ec3dc765c04830839f0d36b2d9e",
+      "sourceSha256": "8c2def024c1bf31aacf3624ae3c4d701269b4ec3dc765c04830839f0d36b2d9e",
+      "rewritten": false
+    },
+    {
+      "path": "assets/fonts/manrope-vietnamese.woff2",
+      "url": "/social/v/d0899c3cd434/assets/fonts/manrope-vietnamese.woff2",
+      "bytes": 8388,
+      "sha256": "dbf64d973b3987844df30992c93f47d24ac8935ee8c9b1e320942aeb1b367703",
+      "sourceSha256": "dbf64d973b3987844df30992c93f47d24ac8935ee8c9b1e320942aeb1b367703",
+      "rewritten": false
+    },
+    {
+      "path": "assets/fonts/nexa-fonts.css",
+      "url": "/social/v/d0899c3cd434/assets/fonts/nexa-fonts.css",
+      "bytes": 3562,
+      "sha256": "cf2c0140bb3310d286d4f9c4aed876f064d38043c43ea9ac493a781b6e66436e",
+      "sourceSha256": "cf2c0140bb3310d286d4f9c4aed876f064d38043c43ea9ac493a781b6e66436e",
+      "rewritten": false
+    },
+    {
+      "path": "assets/fonts/source-sans-3-latin-ext.woff2",
+      "url": "/social/v/d0899c3cd434/assets/fonts/source-sans-3-latin-ext.woff2",
+      "bytes": 60088,
+      "sha256": "a85a7459bdb3cdc1136751e151a506bae653fc29ada3ca86237477df6f1b59e6",
+      "sourceSha256": "a85a7459bdb3cdc1136751e151a506bae653fc29ada3ca86237477df6f1b59e6",
+      "rewritten": false
+    },
+    {
+      "path": "assets/fonts/source-sans-3-latin.woff2",
+      "url": "/social/v/d0899c3cd434/assets/fonts/source-sans-3-latin.woff2",
+      "bytes": 28872,
+      "sha256": "19143dca075972bc84e3fd9eab7416dd40cc565dccb2435a044bdfabe060c7d5",
+      "sourceSha256": "19143dca075972bc84e3fd9eab7416dd40cc565dccb2435a044bdfabe060c7d5",
+      "rewritten": false
+    },
+    {
+      "path": "assets/fonts/source-sans-3-vietnamese.woff2",
+      "url": "/social/v/d0899c3cd434/assets/fonts/source-sans-3-vietnamese.woff2",
+      "bytes": 10360,
+      "sha256": "a91edbcdcb4e0f97ca0558994918fd3e489356c0f63aa0bc54972b5e513b4a59",
+      "sourceSha256": "a91edbcdcb4e0f97ca0558994918fd3e489356c0f63aa0bc54972b5e513b4a59",
+      "rewritten": false
+    },
+    {
+      "path": "assets/social-preview-en-dark-640.webp",
+      "url": "/social/v/d0899c3cd434/assets/social-preview-en-dark-640.webp",
+      "bytes": 13126,
+      "sha256": "b41aecfb8ffc7cd1514c322126a7c50244741069a1fbbcd48f9fb3e869102e0e",
+      "sourceSha256": "b41aecfb8ffc7cd1514c322126a7c50244741069a1fbbcd48f9fb3e869102e0e",
+      "rewritten": false
+    },
+    {
+      "path": "assets/social-preview-en-dark-960.webp",
+      "url": "/social/v/d0899c3cd434/assets/social-preview-en-dark-960.webp",
+      "bytes": 24640,
+      "sha256": "351354d93d04462025962b4f82395470407b3a1e5c8af0891d1a208e47102c1a",
+      "sourceSha256": "351354d93d04462025962b4f82395470407b3a1e5c8af0891d1a208e47102c1a",
+      "rewritten": false
+    },
+    {
+      "path": "assets/social-preview-en-dark.webp",
+      "url": "/social/v/d0899c3cd434/assets/social-preview-en-dark.webp",
+      "bytes": 53650,
+      "sha256": "b9ce07be5a0dbf53ed3294fce2e10228e8e9ed4dc5c31d6eafb0cedd40ffe0c4",
+      "sourceSha256": "b9ce07be5a0dbf53ed3294fce2e10228e8e9ed4dc5c31d6eafb0cedd40ffe0c4",
+      "rewritten": false
+    },
+    {
+      "path": "assets/social-preview-en-light-640.webp",
+      "url": "/social/v/d0899c3cd434/assets/social-preview-en-light-640.webp",
+      "bytes": 11838,
+      "sha256": "ad817cc4c3992fc17755f51879d003dc91986f2299f5c296047582cd172e78d0",
+      "sourceSha256": "ad817cc4c3992fc17755f51879d003dc91986f2299f5c296047582cd172e78d0",
+      "rewritten": false
+    },
+    {
+      "path": "assets/social-preview-en-light-960.webp",
+      "url": "/social/v/d0899c3cd434/assets/social-preview-en-light-960.webp",
+      "bytes": 21488,
+      "sha256": "b061e6da33a44f56853ad7839c1ef2d768c685dbba9b5caa29477fd7edfbc4ea",
+      "sourceSha256": "b061e6da33a44f56853ad7839c1ef2d768c685dbba9b5caa29477fd7edfbc4ea",
+      "rewritten": false
+    },
+    {
+      "path": "assets/social-preview-en-light.webp",
+      "url": "/social/v/d0899c3cd434/assets/social-preview-en-light.webp",
+      "bytes": 47080,
+      "sha256": "c963afa77111c542b881ed6e1ec190bd5d6edd070b29e2228cca645075a07186",
+      "sourceSha256": "c963afa77111c542b881ed6e1ec190bd5d6edd070b29e2228cca645075a07186",
+      "rewritten": false
+    },
+    {
+      "path": "assets/social-preview-vi-dark-640.webp",
+      "url": "/social/v/d0899c3cd434/assets/social-preview-vi-dark-640.webp",
+      "bytes": 14094,
+      "sha256": "aa5912a8177212583e4249a5d94bcbaac59105cea8f6839d8532a3941c05d4b8",
+      "sourceSha256": "aa5912a8177212583e4249a5d94bcbaac59105cea8f6839d8532a3941c05d4b8",
+      "rewritten": false
+    },
+    {
+      "path": "assets/social-preview-vi-dark-960.webp",
+      "url": "/social/v/d0899c3cd434/assets/social-preview-vi-dark-960.webp",
+      "bytes": 26664,
+      "sha256": "7af1b911c4771f0bbe431ad92667b89309a2841319a6de514ca692b18f395fa9",
+      "sourceSha256": "7af1b911c4771f0bbe431ad92667b89309a2841319a6de514ca692b18f395fa9",
+      "rewritten": false
+    },
+    {
+      "path": "assets/social-preview-vi-dark.webp",
+      "url": "/social/v/d0899c3cd434/assets/social-preview-vi-dark.webp",
+      "bytes": 57014,
+      "sha256": "f1c4d017eff5bdd4b154e9b9dda3eb3ac1e388b9c66c4632832ccb3abfbfdf7d",
+      "sourceSha256": "f1c4d017eff5bdd4b154e9b9dda3eb3ac1e388b9c66c4632832ccb3abfbfdf7d",
+      "rewritten": false
+    },
+    {
+      "path": "assets/social-preview-vi-light-640.webp",
+      "url": "/social/v/d0899c3cd434/assets/social-preview-vi-light-640.webp",
+      "bytes": 12628,
+      "sha256": "06970aa34448794076e3d1421b2357862738a3db6b493ddf385ba7ef3b1bf15c",
+      "sourceSha256": "06970aa34448794076e3d1421b2357862738a3db6b493ddf385ba7ef3b1bf15c",
+      "rewritten": false
+    },
+    {
+      "path": "assets/social-preview-vi-light-960.webp",
+      "url": "/social/v/d0899c3cd434/assets/social-preview-vi-light-960.webp",
+      "bytes": 23458,
+      "sha256": "c6beb1aef5d2fb23d710dcb26b6ea9354a7ae647969d91a456ff13064702dc1d",
+      "sourceSha256": "c6beb1aef5d2fb23d710dcb26b6ea9354a7ae647969d91a456ff13064702dc1d",
+      "rewritten": false
+    },
+    {
+      "path": "assets/social-preview-vi-light.webp",
+      "url": "/social/v/d0899c3cd434/assets/social-preview-vi-light.webp",
+      "bytes": 50388,
+      "sha256": "03b402fb0da09d93eb9a42fcb99c0527540d33ef64f55fd7d0e9642146685f43",
+      "sourceSha256": "03b402fb0da09d93eb9a42fcb99c0527540d33ef64f55fd7d0e9642146685f43",
+      "rewritten": false
+    },
+    {
+      "path": "favicon-32x32.png",
+      "url": "/social/v/d0899c3cd434/favicon-32x32.png",
+      "bytes": 723,
+      "sha256": "7d75edb292366bce82ce7cd369d42f3de24aaf11396e05447a4435017150c535",
+      "sourceSha256": "7d75edb292366bce82ce7cd369d42f3de24aaf11396e05447a4435017150c535",
+      "rewritten": false
+    },
+    {
+      "path": "favicon.svg",
+      "url": "/social/v/d0899c3cd434/favicon.svg",
+      "bytes": 327,
+      "sha256": "a53bb2c3a2333ae396678d9608dca36dff7f3c22741422199ebbd5a17e29bf71",
+      "sourceSha256": "a53bb2c3a2333ae396678d9608dca36dff7f3c22741422199ebbd5a17e29bf71",
+      "rewritten": false
+    },
+    {
+      "path": "social/appearance.js",
+      "url": "/social/v/d0899c3cd434/social/appearance.js",
+      "bytes": 15245,
+      "sha256": "a970e079e006182eb3b9f1326fb222e9ef7ca561b5865e78bafa66768bbf60c4",
+      "sourceSha256": "a970e079e006182eb3b9f1326fb222e9ef7ca561b5865e78bafa66768bbf60c4",
+      "rewritten": false
+    },
+    {
+      "path": "social/assets/chat-empty-icon.svg",
+      "url": "/social/v/d0899c3cd434/social/assets/chat-empty-icon.svg",
+      "bytes": 483,
+      "sha256": "460dfc8592bccead74655c6fe9fd6f19ed292bdb3b50c3e5e0c7f7f0b5c7a9e5",
+      "sourceSha256": "460dfc8592bccead74655c6fe9fd6f19ed292bdb3b50c3e5e0c7f7f0b5c7a9e5",
+      "rewritten": false
+    },
+    {
+      "path": "social/call-e2ee.js",
+      "url": "/social/v/d0899c3cd434/social/call-e2ee.js",
+      "bytes": 20498,
+      "sha256": "3e995687341692a63e4d10257a1f2c91b837d4cea4783e83ee1f94211176ff70",
+      "sourceSha256": "3e995687341692a63e4d10257a1f2c91b837d4cea4783e83ee1f94211176ff70",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat-settings.css",
+      "url": "/social/v/d0899c3cd434/social/chat-settings.css",
+      "bytes": 3772,
+      "sha256": "d273bed732bffdb1e7aeeb5dd07cf2d3e2c2e6523bc45e7947ed8689fc86996e",
+      "sourceSha256": "d273bed732bffdb1e7aeeb5dd07cf2d3e2c2e6523bc45e7947ed8689fc86996e",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/compose/actions.js",
+      "url": "/social/v/d0899c3cd434/social/chat/compose/actions.js",
+      "bytes": 9170,
+      "sha256": "51e0c3ebccca87732e0a9b55d6f4bf8a298ec906f6a8d123ec5647096495656f",
+      "sourceSha256": "51e0c3ebccca87732e0a9b55d6f4bf8a298ec906f6a8d123ec5647096495656f",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/compose/editor.js",
+      "url": "/social/v/d0899c3cd434/social/chat/compose/editor.js",
+      "bytes": 41080,
+      "sha256": "d1ae19cd5c73299320d043b59161e898814b30877ed2bc177ca78680afbc5d73",
+      "sourceSha256": "d1ae19cd5c73299320d043b59161e898814b30877ed2bc177ca78680afbc5d73",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/compose/images.js",
+      "url": "/social/v/d0899c3cd434/social/chat/compose/images.js",
+      "bytes": 2388,
+      "sha256": "f4d2d43dcee698f2a6b9cb976d39db2e6b45f9179613f5f02a6c9d1923ad4bf4",
+      "sourceSha256": "f4d2d43dcee698f2a6b9cb976d39db2e6b45f9179613f5f02a6c9d1923ad4bf4",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/compose/location.js",
+      "url": "/social/v/d0899c3cd434/social/chat/compose/location.js",
+      "bytes": 6237,
+      "sha256": "769e0c5bdba874a42635985ddd6e6f288855e0998c74c0a4757c8367a1426387",
+      "sourceSha256": "769e0c5bdba874a42635985ddd6e6f288855e0998c74c0a4757c8367a1426387",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/compose/stickers.js",
+      "url": "/social/v/d0899c3cd434/social/chat/compose/stickers.js",
+      "bytes": 10559,
+      "sha256": "11ec13d13b3c6d1cd627bb031506a3543eec85d1eb5d281ccca260966d0a60f9",
+      "sourceSha256": "11ec13d13b3c6d1cd627bb031506a3543eec85d1eb5d281ccca260966d0a60f9",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/data/contacts.js",
+      "url": "/social/v/d0899c3cd434/social/chat/data/contacts.js",
+      "bytes": 3892,
+      "sha256": "92f49d041dfb90673b91a5006e0c2d0fa3dcc1cfbb6fd98fdde9b59a6dbcab5f",
+      "sourceSha256": "92f49d041dfb90673b91a5006e0c2d0fa3dcc1cfbb6fd98fdde9b59a6dbcab5f",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/data/preferences.js",
+      "url": "/social/v/d0899c3cd434/social/chat/data/preferences.js",
+      "bytes": 1660,
+      "sha256": "5dca91fd9e9c9217adcf528b41cd2ccfbb6bf3f84e7b46ec5d2942f900e39d9d",
+      "sourceSha256": "5dca91fd9e9c9217adcf528b41cd2ccfbb6bf3f84e7b46ec5d2942f900e39d9d",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/data/repository.js",
+      "url": "/social/v/d0899c3cd434/social/chat/data/repository.js",
+      "bytes": 977,
+      "sha256": "21f4f79c4ef329da06ede32aae52f06f11f93fafcd372dabee48e7b09b326883",
+      "sourceSha256": "21f4f79c4ef329da06ede32aae52f06f11f93fafcd372dabee48e7b09b326883",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/domain/attachments.js",
+      "url": "/social/v/d0899c3cd434/social/chat/domain/attachments.js",
+      "bytes": 3876,
+      "sha256": "dec249bd84d2fc0933f837a97aa6fb647fa30a18f6d8d634377fb29825d5ace5",
+      "sourceSha256": "dec249bd84d2fc0933f837a97aa6fb647fa30a18f6d8d634377fb29825d5ace5",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/domain/contacts.js",
+      "url": "/social/v/d0899c3cd434/social/chat/domain/contacts.js",
+      "bytes": 1894,
+      "sha256": "b5c2596e81ab5be32917984548dc070d3cf2752af34118a89f8b8fa56d7360bf",
+      "sourceSha256": "b5c2596e81ab5be32917984548dc070d3cf2752af34118a89f8b8fa56d7360bf",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/domain/emoji-shortcuts.js",
+      "url": "/social/v/d0899c3cd434/social/chat/domain/emoji-shortcuts.js",
+      "bytes": 5390,
+      "sha256": "dc690834526202fce4f31bff721cdcc00d2cef57c02ca18a722c400afd6cd6ef",
+      "sourceSha256": "dc690834526202fce4f31bff721cdcc00d2cef57c02ca18a722c400afd6cd6ef",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/domain/emojis.js",
+      "url": "/social/v/d0899c3cd434/social/chat/domain/emojis.js",
+      "bytes": 7761,
+      "sha256": "5f2f31d6737701c12d89afa17d551afbbd5cc5ece8a4656e8202f95907de1064",
+      "sourceSha256": "5f2f31d6737701c12d89afa17d551afbbd5cc5ece8a4656e8202f95907de1064",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/domain/guidance.js",
+      "url": "/social/v/d0899c3cd434/social/chat/domain/guidance.js",
+      "bytes": 3943,
+      "sha256": "2dbaf8855f8a3d9a7a0bd3abc801f458759f218b021b4b3da594ceda81ae9b85",
+      "sourceSha256": "2dbaf8855f8a3d9a7a0bd3abc801f458759f218b021b4b3da594ceda81ae9b85",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/domain/messages.js",
+      "url": "/social/v/d0899c3cd434/social/chat/domain/messages.js",
+      "bytes": 3136,
+      "sha256": "ca8759217ba6ed9619d441282bf520b06f2e961be0fedac56035e8a4591f2f2f",
+      "sourceSha256": "ca8759217ba6ed9619d441282bf520b06f2e961be0fedac56035e8a4591f2f2f",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/domain/receipts.js",
+      "url": "/social/v/d0899c3cd434/social/chat/domain/receipts.js",
+      "bytes": 4746,
+      "sha256": "0889c1a52d3b5a41f0d0351875069e2c7ce9e4e6869251101ffa2b2f66ffcdb1",
+      "sourceSha256": "0889c1a52d3b5a41f0d0351875069e2c7ce9e4e6869251101ffa2b2f66ffcdb1",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/domain/safety.js",
+      "url": "/social/v/d0899c3cd434/social/chat/domain/safety.js",
+      "bytes": 2193,
+      "sha256": "29217d84283f805d22987c84539363412a05a910ccb8d451f926f426d06ce590",
+      "sourceSha256": "29217d84283f805d22987c84539363412a05a910ccb8d451f926f426d06ce590",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/navigation/conversations.js",
+      "url": "/social/v/d0899c3cd434/social/chat/navigation/conversations.js",
+      "bytes": 5520,
+      "sha256": "af67be0e7d5b7fa40347732bf742aa724184590c1253504a64c7e31674402497",
+      "sourceSha256": "af67be0e7d5b7fa40347732bf742aa724184590c1253504a64c7e31674402497",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/navigation/session.js",
+      "url": "/social/v/d0899c3cd434/social/chat/navigation/session.js",
+      "bytes": 7757,
+      "sha256": "1fda41cbc0b7944f4b718b5d2554221c41008f08ada984673e9f3e1047b7fce4",
+      "sourceSha256": "1fda41cbc0b7944f4b718b5d2554221c41008f08ada984673e9f3e1047b7fce4",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/navigation/views.js",
+      "url": "/social/v/d0899c3cd434/social/chat/navigation/views.js",
+      "bytes": 6216,
+      "sha256": "2893f750eb89c907a0ef498be18ee70806c55ae2a554d27874ce2235923609a0",
+      "sourceSha256": "2893f750eb89c907a0ef498be18ee70806c55ae2a554d27874ce2235923609a0",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/people/direct.js",
+      "url": "/social/v/d0899c3cd434/social/chat/people/direct.js",
+      "bytes": 5489,
+      "sha256": "7303142dc42162ef576fa5dd11ac0bc32bac2a5014dd5bdc94e631f246daeb71",
+      "sourceSha256": "7303142dc42162ef576fa5dd11ac0bc32bac2a5014dd5bdc94e631f246daeb71",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/people/friends.js",
+      "url": "/social/v/d0899c3cd434/social/chat/people/friends.js",
+      "bytes": 16983,
+      "sha256": "3650819c606d42187dd3d977cd71173d45d8c12f615b116a6e0133e9777cb3cb",
+      "sourceSha256": "3650819c606d42187dd3d977cd71173d45d8c12f615b116a6e0133e9777cb3cb",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/people/group-info-copy.js",
+      "url": "/social/v/d0899c3cd434/social/chat/people/group-info-copy.js",
+      "bytes": 7499,
+      "sha256": "88596a61703d0521cf5297d8b81998a1e49841d0896bc8990b84bb18ea7897ef",
+      "sourceSha256": "88596a61703d0521cf5297d8b81998a1e49841d0896bc8990b84bb18ea7897ef",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/people/group-info.js",
+      "url": "/social/v/d0899c3cd434/social/chat/people/group-info.js",
+      "bytes": 30465,
+      "sha256": "720d71b39baf477a9823530134db5e34d56e3d68d403760a44cce0d890d838b8",
+      "sourceSha256": "720d71b39baf477a9823530134db5e34d56e3d68d403760a44cce0d890d838b8",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/people/group-library.js",
+      "url": "/social/v/d0899c3cd434/social/chat/people/group-library.js",
+      "bytes": 7809,
+      "sha256": "acf5532018de604b0d0848010d042aab43b129242f332a0ea2348d34feb63137",
+      "sourceSha256": "acf5532018de604b0d0848010d042aab43b129242f332a0ea2348d34feb63137",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/people/group-photos.js",
+      "url": "/social/v/d0899c3cd434/social/chat/people/group-photos.js",
+      "bytes": 3263,
+      "sha256": "51cc8835472c11c527b7c14fe9f29811aa2a6c9895b2e6d6c489ba40e31ba290",
+      "sourceSha256": "51cc8835472c11c527b7c14fe9f29811aa2a6c9895b2e6d6c489ba40e31ba290",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/people/group.js",
+      "url": "/social/v/d0899c3cd434/social/chat/people/group.js",
+      "bytes": 9405,
+      "sha256": "de18470934038e3a110281cc35a8485a0490c9f452ac7637ce21abb46dde24fb",
+      "sourceSha256": "de18470934038e3a110281cc35a8485a0490c9f452ac7637ce21abb46dde24fb",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/sync/connection.js",
+      "url": "/social/v/d0899c3cd434/social/chat/sync/connection.js",
+      "bytes": 4738,
+      "sha256": "9f0a2b544853e2063478b7c980142b6c8397b644fbaabae4b26b53ca5215a801",
+      "sourceSha256": "9f0a2b544853e2063478b7c980142b6c8397b644fbaabae4b26b53ca5215a801",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/sync/deltas.js",
+      "url": "/social/v/d0899c3cd434/social/chat/sync/deltas.js",
+      "bytes": 9149,
+      "sha256": "18bd32b1d814a88bad4d26d36a2c0cec4529f90136cd94d7ee09283e5f6541ab",
+      "sourceSha256": "18bd32b1d814a88bad4d26d36a2c0cec4529f90136cd94d7ee09283e5f6541ab",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/sync/events.js",
+      "url": "/social/v/d0899c3cd434/social/chat/sync/events.js",
+      "bytes": 8637,
+      "sha256": "76d454cc49a9ec1eca57364a157cf003d9371198bc5369632911eec98e6dd2e2",
+      "sourceSha256": "76d454cc49a9ec1eca57364a157cf003d9371198bc5369632911eec98e6dd2e2",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/sync/history.js",
+      "url": "/social/v/d0899c3cd434/social/chat/sync/history.js",
+      "bytes": 2809,
+      "sha256": "b2c65130c7c32e197ded52ad6d05d1a0914aafc34cc723549f3efab79a2a4d1b",
+      "sourceSha256": "b2c65130c7c32e197ded52ad6d05d1a0914aafc34cc723549f3efab79a2a4d1b",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/sync/messages.js",
+      "url": "/social/v/d0899c3cd434/social/chat/sync/messages.js",
+      "bytes": 5817,
+      "sha256": "c5dfb7d63218184eb973dab2d2d50c885067542d749a0c77a222b6f85a183982",
+      "sourceSha256": "c5dfb7d63218184eb973dab2d2d50c885067542d749a0c77a222b6f85a183982",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/sync/pages.js",
+      "url": "/social/v/d0899c3cd434/social/chat/sync/pages.js",
+      "bytes": 10251,
+      "sha256": "2a278224653427034155d1e89a2dbde9abc8f0c8c14e3ccc5de3c383f180cb80",
+      "sourceSha256": "2a278224653427034155d1e89a2dbde9abc8f0c8c14e3ccc5de3c383f180cb80",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/sync/pins.js",
+      "url": "/social/v/d0899c3cd434/social/chat/sync/pins.js",
+      "bytes": 14865,
+      "sha256": "1237d86113a9017e2deac7f0942012b81e33286498f1abf8610399c992e94121",
+      "sourceSha256": "1237d86113a9017e2deac7f0942012b81e33286498f1abf8610399c992e94121",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/sync/presence.js",
+      "url": "/social/v/d0899c3cd434/social/chat/sync/presence.js",
+      "bytes": 1353,
+      "sha256": "709f3d210e83dcd76c6304243281f947842f4bd3a268e4ebfb775db990aa898e",
+      "sourceSha256": "709f3d210e83dcd76c6304243281f947842f4bd3a268e4ebfb775db990aa898e",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/sync/receipts.js",
+      "url": "/social/v/d0899c3cd434/social/chat/sync/receipts.js",
+      "bytes": 870,
+      "sha256": "3e8c3ea6462fb8d368ef47e8d81d3ebf2acd86040a77e070c7268cfa4df11968",
+      "sourceSha256": "3e8c3ea6462fb8d368ef47e8d81d3ebf2acd86040a77e070c7268cfa4df11968",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/ui/archive.js",
+      "url": "/social/v/d0899c3cd434/social/chat/ui/archive.js",
+      "bytes": 2846,
+      "sha256": "44eb4497769652350d3913e1aaf062a755786066821209578178f80df703ca57",
+      "sourceSha256": "44eb4497769652350d3913e1aaf062a755786066821209578178f80df703ca57",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/ui/ask.js",
+      "url": "/social/v/d0899c3cd434/social/chat/ui/ask.js",
+      "bytes": 3547,
+      "sha256": "2701ad2b6dca48981837ecfefad61f24f51c139774bb595be21456f6232857ec",
+      "sourceSha256": "2701ad2b6dca48981837ecfefad61f24f51c139774bb595be21456f6232857ec",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/ui/bots.js",
+      "url": "/social/v/d0899c3cd434/social/chat/ui/bots.js",
+      "bytes": 24029,
+      "sha256": "c71b260e5715b3226d16a03b53d9e1443089b763e37daaee513e982b935bd0e2",
+      "sourceSha256": "c71b260e5715b3226d16a03b53d9e1443089b763e37daaee513e982b935bd0e2",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/ui/confirm.js",
+      "url": "/social/v/d0899c3cd434/social/chat/ui/confirm.js",
+      "bytes": 755,
+      "sha256": "2a672160d6a72bbe92c9d0e60157dbd6b06bcd8a7d572c1431bcff3cadd324e7",
+      "sourceSha256": "2a672160d6a72bbe92c9d0e60157dbd6b06bcd8a7d572c1431bcff3cadd324e7",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/ui/controls.js",
+      "url": "/social/v/d0899c3cd434/social/chat/ui/controls.js",
+      "bytes": 3146,
+      "sha256": "f7372e7e843269c161613ef490e36c0bc0a270b7f08385e21eecb9856760149a",
+      "sourceSha256": "f7372e7e843269c161613ef490e36c0bc0a270b7f08385e21eecb9856760149a",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/ui/conversation-settings.js",
+      "url": "/social/v/d0899c3cd434/social/chat/ui/conversation-settings.js",
+      "bytes": 9093,
+      "sha256": "633c7693c8ca8b10a9e959c22f013c3e5f4d3886db70159b15bbc441da98f599",
+      "sourceSha256": "633c7693c8ca8b10a9e959c22f013c3e5f4d3886db70159b15bbc441da98f599",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/ui/elements.js",
+      "url": "/social/v/d0899c3cd434/social/chat/ui/elements.js",
+      "bytes": 3464,
+      "sha256": "8a1ab4603c15a358320301de73cf3755f4cc795138fa69e667e456cdd3d937f5",
+      "sourceSha256": "8a1ab4603c15a358320301de73cf3755f4cc795138fa69e667e456cdd3d937f5",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/ui/group-call-active.js",
+      "url": "/social/v/d0899c3cd434/social/chat/ui/group-call-active.js",
+      "bytes": 2137,
+      "sha256": "6976ac798511ca5280325499ee71b6a149ee4d0380b80c3c5ad38b46067407c6",
+      "sourceSha256": "6976ac798511ca5280325499ee71b6a149ee4d0380b80c3c5ad38b46067407c6",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/ui/group-call-alert.js",
+      "url": "/social/v/d0899c3cd434/social/chat/ui/group-call-alert.js",
+      "bytes": 7881,
+      "sha256": "a89d32af72c340204b17b5d57d3b9e6afd77cdc1a790c0e5fc355886e7fc588b",
+      "sourceSha256": "a89d32af72c340204b17b5d57d3b9e6afd77cdc1a790c0e5fc355886e7fc588b",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/ui/group-call-banner.js",
+      "url": "/social/v/d0899c3cd434/social/chat/ui/group-call-banner.js",
+      "bytes": 10367,
+      "sha256": "c1a24736cb79b91f0dadf02922c5e64cb48e2c558fdc8006297b8d3937e50e30",
+      "sourceSha256": "c1a24736cb79b91f0dadf02922c5e64cb48e2c558fdc8006297b8d3937e50e30",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/ui/header.js",
+      "url": "/social/v/d0899c3cd434/social/chat/ui/header.js",
+      "bytes": 3615,
+      "sha256": "8d686178a25b30ec7b2ba46ff11a3b17b3c2dcad003e09e77c2367cd7a7ef60f",
+      "sourceSha256": "8d686178a25b30ec7b2ba46ff11a3b17b3c2dcad003e09e77c2367cd7a7ef60f",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/ui/helpers.js",
+      "url": "/social/v/d0899c3cd434/social/chat/ui/helpers.js",
+      "bytes": 977,
+      "sha256": "02c69fa146dbc0362195ce375e5f1c6de56812743c62ecbf38934d3187ccb022",
+      "sourceSha256": "02c69fa146dbc0362195ce375e5f1c6de56812743c62ecbf38934d3187ccb022",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/ui/inbox-actions.js",
+      "url": "/social/v/d0899c3cd434/social/chat/ui/inbox-actions.js",
+      "bytes": 9483,
+      "sha256": "842f373be61e474370393e2ee83ee8c756f8791776599c1e20e95d5ab4a86831",
+      "sourceSha256": "842f373be61e474370393e2ee83ee8c756f8791776599c1e20e95d5ab4a86831",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/ui/inbox.js",
+      "url": "/social/v/d0899c3cd434/social/chat/ui/inbox.js",
+      "bytes": 10200,
+      "sha256": "18916bbf9d792613b0c99795767dedb46439fd9c9a143b3b4db83f5fc171b096",
+      "sourceSha256": "18916bbf9d792613b0c99795767dedb46439fd9c9a143b3b4db83f5fc171b096",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/ui/labels.js",
+      "url": "/social/v/d0899c3cd434/social/chat/ui/labels.js",
+      "bytes": 22978,
+      "sha256": "8d2f29257ec5cc2db80958ec4950d4d239e966939553ac4668974cd5d3887e97",
+      "sourceSha256": "8d2f29257ec5cc2db80958ec4950d4d239e966939553ac4668974cd5d3887e97",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/ui/media.js",
+      "url": "/social/v/d0899c3cd434/social/chat/ui/media.js",
+      "bytes": 20823,
+      "sha256": "d0708e20f4295ab07a42c89e3b69df42c305a07174fdb9f70a485f7b12725303",
+      "sourceSha256": "d0708e20f4295ab07a42c89e3b69df42c305a07174fdb9f70a485f7b12725303",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/ui/message-time.js",
+      "url": "/social/v/d0899c3cd434/social/chat/ui/message-time.js",
+      "bytes": 3392,
+      "sha256": "7a2908855e907a5a7b185ff12cc1e366a7876d766fe782867223f42e21f5d596",
+      "sourceSha256": "7a2908855e907a5a7b185ff12cc1e366a7876d766fe782867223f42e21f5d596",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/ui/notifications.js",
+      "url": "/social/v/d0899c3cd434/social/chat/ui/notifications.js",
+      "bytes": 6725,
+      "sha256": "960ebf1377a6cc20580b057f05da9f7da4928b3d3eba14e270c5e529236c6f39",
+      "sourceSha256": "960ebf1377a6cc20580b057f05da9f7da4928b3d3eba14e270c5e529236c6f39",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/ui/presenter.js",
+      "url": "/social/v/d0899c3cd434/social/chat/ui/presenter.js",
+      "bytes": 7788,
+      "sha256": "6245f4ba4d04a6e8e293471d027432b6bd6b4c55579ca92b0bbd933cd9f5fa8b",
+      "sourceSha256": "6245f4ba4d04a6e8e293471d027432b6bd6b4c55579ca92b0bbd933cd9f5fa8b",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/ui/thread.js",
+      "url": "/social/v/d0899c3cd434/social/chat/ui/thread.js",
+      "bytes": 35164,
+      "sha256": "57b83301f5692ad6630241a311a256c9034bbc94192d542a9c4f36e60690e386",
+      "sourceSha256": "57b83301f5692ad6630241a311a256c9034bbc94192d542a9c4f36e60690e386",
+      "rewritten": false
+    },
+    {
+      "path": "social/chat/ui/toast.js",
+      "url": "/social/v/d0899c3cd434/social/chat/ui/toast.js",
+      "bytes": 1004,
+      "sha256": "3a1fa6f5d912bb4b26e74ea3d5692ee4df36d3c8bdb9cf203de86b5b6b676b56",
+      "sourceSha256": "3a1fa6f5d912bb4b26e74ea3d5692ee4df36d3c8bdb9cf203de86b5b6b676b56",
+      "rewritten": false
+    },
+    {
+      "path": "social/clip-comments.js",
+      "url": "/social/v/d0899c3cd434/social/clip-comments.js",
+      "bytes": 27642,
+      "sha256": "922b0cc9cf71c9d30876d07a96b0dbc159934afa0ab0d0b67ec1413055391707",
+      "sourceSha256": "922b0cc9cf71c9d30876d07a96b0dbc159934afa0ab0d0b67ec1413055391707",
+      "rewritten": false
+    },
+    {
+      "path": "social/feed/activity-banner.js",
+      "url": "/social/v/d0899c3cd434/social/feed/activity-banner.js",
+      "bytes": 6592,
+      "sha256": "b88c59aeba36ebe2d547ea68cfe7e2c36a8a973769d78b7f6623acee241161cf",
+      "sourceSha256": "b88c59aeba36ebe2d547ea68cfe7e2c36a8a973769d78b7f6623acee241161cf",
+      "rewritten": false
+    },
+    {
+      "path": "social/feed/activity.js",
+      "url": "/social/v/d0899c3cd434/social/feed/activity.js",
+      "bytes": 19491,
+      "sha256": "f8e7b8fc3c1d3ea650d4ae004fd0711a26e213edd6a4dbebae2c1aa379ed1949",
+      "sourceSha256": "f8e7b8fc3c1d3ea650d4ae004fd0711a26e213edd6a4dbebae2c1aa379ed1949",
+      "rewritten": false
+    },
+    {
+      "path": "social/feed/author-dialog.js",
+      "url": "/social/v/d0899c3cd434/social/feed/author-dialog.js",
+      "bytes": 40766,
+      "sha256": "b94c7eb50310f76b01d886a3134aec4f774493f6e4af12ca6c0d5c21cfed8fc7",
+      "sourceSha256": "b94c7eb50310f76b01d886a3134aec4f774493f6e4af12ca6c0d5c21cfed8fc7",
+      "rewritten": false
+    },
+    {
+      "path": "social/feed/comments.js",
+      "url": "/social/v/d0899c3cd434/social/feed/comments.js",
+      "bytes": 34103,
+      "sha256": "29a1f0cac9c9a8ccfcb3950af6589c5ed9ad2b7d21e2181624566cf8fb22bc44",
+      "sourceSha256": "29a1f0cac9c9a8ccfcb3950af6589c5ed9ad2b7d21e2181624566cf8fb22bc44",
+      "rewritten": false
+    },
+    {
+      "path": "social/feed/composer.js",
+      "url": "/social/v/d0899c3cd434/social/feed/composer.js",
+      "bytes": 10805,
+      "sha256": "2524f966ce00b28505cbd4598ee5e19fa9abb520257018926b713abb750feaf3",
+      "sourceSha256": "2524f966ce00b28505cbd4598ee5e19fa9abb520257018926b713abb750feaf3",
+      "rewritten": false
+    },
+    {
+      "path": "social/feed/media-cache.js",
+      "url": "/social/v/d0899c3cd434/social/feed/media-cache.js",
+      "bytes": 1659,
+      "sha256": "9c01cbee2ad08751b590d1f5ad6a0423ceffbfe66c3fedf74f9a448e816558fa",
+      "sourceSha256": "9c01cbee2ad08751b590d1f5ad6a0423ceffbfe66c3fedf74f9a448e816558fa",
+      "rewritten": false
+    },
+    {
+      "path": "social/feed/media.js",
+      "url": "/social/v/d0899c3cd434/social/feed/media.js",
+      "bytes": 40283,
+      "sha256": "2f25dc6632569a19b4d0d8ed1045d071a423b06bf91909ec59b03b23011dc272",
+      "sourceSha256": "2f25dc6632569a19b4d0d8ed1045d071a423b06bf91909ec59b03b23011dc272",
+      "rewritten": false
+    },
+    {
+      "path": "social/feed/profile-content.js",
+      "url": "/social/v/d0899c3cd434/social/feed/profile-content.js",
+      "bytes": 6713,
+      "sha256": "7ec5c1bab1cb14c5807378494cfbcd190e97fdd329e4dfb0b755d9b202c9b02b",
+      "sourceSha256": "7ec5c1bab1cb14c5807378494cfbcd190e97fdd329e4dfb0b755d9b202c9b02b",
+      "rewritten": false
+    },
+    {
+      "path": "social/feed/profile-photo-viewer.js",
+      "url": "/social/v/d0899c3cd434/social/feed/profile-photo-viewer.js",
+      "bytes": 16048,
+      "sha256": "58c195f4a5b3922218cab2e7e3259443654e1e8f82082a1562e9ce4a46559064",
+      "sourceSha256": "58c195f4a5b3922218cab2e7e3259443654e1e8f82082a1562e9ce4a46559064",
+      "rewritten": false
+    },
+    {
+      "path": "social/feed/reactions.js",
+      "url": "/social/v/d0899c3cd434/social/feed/reactions.js",
+      "bytes": 10502,
+      "sha256": "ce132b06a4821996ef15003ca991b68e8472701670e75d7f36d14a25a01dc618",
+      "sourceSha256": "ce132b06a4821996ef15003ca991b68e8472701670e75d7f36d14a25a01dc618",
+      "rewritten": false
+    },
+    {
+      "path": "social/feed/report-dialog.js",
+      "url": "/social/v/d0899c3cd434/social/feed/report-dialog.js",
+      "bytes": 4612,
+      "sha256": "00d2d94ae1bc83c167459dee0479b7f11858198cc3c970a6a94dde5010b6c4c9",
+      "sourceSha256": "00d2d94ae1bc83c167459dee0479b7f11858198cc3c970a6a94dde5010b6c4c9",
+      "rewritten": false
+    },
+    {
+      "path": "social/group-call.css",
+      "url": "/social/v/d0899c3cd434/social/group-call.css",
+      "bytes": 15444,
+      "sha256": "66b31c6eebb8f335617011a280eede28608e0bd97ca998e2850b947a3562be41",
+      "sourceSha256": "66b31c6eebb8f335617011a280eede28608e0bd97ca998e2850b947a3562be41",
+      "rewritten": false
+    },
+    {
+      "path": "social/group-call.js",
+      "url": "/social/v/d0899c3cd434/social/group-call.js",
+      "bytes": 114541,
+      "sha256": "f65a08838adba18121b66d0d466c582776168ad8475b77fd11f05124a76f48c6",
+      "sourceSha256": "f65a08838adba18121b66d0d466c582776168ad8475b77fd11f05124a76f48c6",
+      "rewritten": false
+    },
+    {
+      "path": "social/group-info.css",
+      "url": "/social/v/d0899c3cd434/social/group-info.css",
+      "bytes": 7786,
+      "sha256": "bc4b937f5b9dab69cb71a885de50b40477a5934c0269afd7114bd15670362d2c",
+      "sourceSha256": "bc4b937f5b9dab69cb71a885de50b40477a5934c0269afd7114bd15670362d2c",
+      "rewritten": false
+    },
+    {
+      "path": "social/home.css",
+      "url": "/social/v/d0899c3cd434/social/home.css",
+      "bytes": 20461,
+      "sha256": "f066ae90767e0b270395dbe75d24435786a812aabb21d6288eb857c87754df06",
+      "sourceSha256": "f066ae90767e0b270395dbe75d24435786a812aabb21d6288eb857c87754df06",
+      "rewritten": false
+    },
+    {
+      "path": "social/home.js",
+      "url": "/social/v/d0899c3cd434/social/home.js",
+      "bytes": 12092,
+      "sha256": "e4f24886fb5ce4228642fcca90b0602443da8b88a3c3a650b56fee2b1106e78a",
+      "sourceSha256": "e4f24886fb5ce4228642fcca90b0602443da8b88a3c3a650b56fee2b1106e78a",
+      "rewritten": false
+    },
+    {
+      "path": "social/media-data-policy.js",
+      "url": "/social/v/d0899c3cd434/social/media-data-policy.js",
+      "bytes": 3423,
+      "sha256": "6d790d7fbd22c47220007beeaf870bb152d520504a41d965bdf06d26759c8a5e",
+      "sourceSha256": "6d790d7fbd22c47220007beeaf870bb152d520504a41d965bdf06d26759c8a5e",
+      "rewritten": false
+    },
+    {
+      "path": "social/personal-background.js",
+      "url": "/social/v/d0899c3cd434/social/personal-background.js",
+      "bytes": 4653,
+      "sha256": "2a05e797959c4d1e904081dbc6e6ce4f940ee3123cbb556539921c757db4776b",
+      "sourceSha256": "2a05e797959c4d1e904081dbc6e6ce4f940ee3123cbb556539921c757db4776b",
+      "rewritten": false
+    },
+    {
+      "path": "social/preferences.js",
+      "url": "/social/v/d0899c3cd434/social/preferences.js",
+      "bytes": 8711,
+      "sha256": "a89b97138089162c361f6df5cbe7a8d744bc98ba8514abc883f43e66c76317d0",
+      "sourceSha256": "a89b97138089162c361f6df5cbe7a8d744bc98ba8514abc883f43e66c76317d0",
+      "rewritten": false
+    },
+    {
+      "path": "social/prefetch-policy.js",
+      "url": "/social/v/d0899c3cd434/social/prefetch-policy.js",
+      "bytes": 4869,
+      "sha256": "299bcdbb2a2c53423f7473646baab7daf1ba64feebf806f084c7c37522a42911",
+      "sourceSha256": "299bcdbb2a2c53423f7473646baab7daf1ba64feebf806f084c7c37522a42911",
+      "rewritten": false
+    },
+    {
+      "path": "social/reaction-tray.js",
+      "url": "/social/v/d0899c3cd434/social/reaction-tray.js",
+      "bytes": 22261,
+      "sha256": "64453929438dc30f81b96737d2827cab6d1d636735a0d26c5dcbdbb24ed0d251",
+      "sourceSha256": "64453929438dc30f81b96737d2827cab6d1d636735a0d26c5dcbdbb24ed0d251",
+      "rewritten": false
+    },
+    {
+      "path": "social/relative-time.js",
+      "url": "/social/v/d0899c3cd434/social/relative-time.js",
+      "bytes": 3265,
+      "sha256": "994b1c1ff3a6057e3d41c2e9325f1d9229b93327c454092838601e945ff94dea",
+      "sourceSha256": "994b1c1ff3a6057e3d41c2e9325f1d9229b93327c454092838601e945ff94dea",
+      "rewritten": false
+    },
+    {
+      "path": "social/short-video-meta.js",
+      "url": "/social/v/d0899c3cd434/social/short-video-meta.js",
+      "bytes": 816,
+      "sha256": "74567005101e6e565d5313f805c6046267263632c4c4c0341238ea47cd86fe26",
+      "sourceSha256": "74567005101e6e565d5313f805c6046267263632c4c4c0341238ea47cd86fe26",
+      "rewritten": false
+    },
+    {
+      "path": "social/social-account.js",
+      "url": "/social/v/d0899c3cd434/social/social-account.js",
+      "bytes": 50486,
+      "sha256": "5da42f5198f7cba64811b6849b0fa825369a9f38c57a4dba52326195276c27f7",
+      "sourceSha256": "5da42f5198f7cba64811b6849b0fa825369a9f38c57a4dba52326195276c27f7",
+      "rewritten": false
+    },
+    {
+      "path": "social/social-app.js",
+      "url": "/social/v/d0899c3cd434/social/social-app.js",
+      "bytes": 151596,
+      "sha256": "5ecde2c6e6848cea35b13164ee1b3fe81564871a0435549d63f1d902cd7eaa47",
+      "sourceSha256": "5264e55a3b62875eacf7842d006fc88daf201ebeb474819c306abf10863c6125",
+      "rewritten": true
+    },
+    {
+      "path": "social/social-ask.js",
+      "url": "/social/v/d0899c3cd434/social/social-ask.js",
+      "bytes": 44332,
+      "sha256": "2ca7d46513ef86b081f4582e82f37ab529e0f45b0897575797437a4f9f1689f3",
+      "sourceSha256": "2ca7d46513ef86b081f4582e82f37ab529e0f45b0897575797437a4f9f1689f3",
+      "rewritten": false
+    },
+    {
+      "path": "social/social-auth.js",
+      "url": "/social/v/d0899c3cd434/social/social-auth.js",
+      "bytes": 50883,
+      "sha256": "89457143265fa9139bf866091ec3ff4d09f3f371c25202fe65691fd4e660342f",
+      "sourceSha256": "89457143265fa9139bf866091ec3ff4d09f3f371c25202fe65691fd4e660342f",
+      "rewritten": false
+    },
+    {
+      "path": "social/social-boot.js",
+      "url": "/social/v/d0899c3cd434/social/social-boot.js",
+      "bytes": 520,
+      "sha256": "b2d8305c7c100fcdd67b8ff121a191452f35c540fb3b9fcb283c8297a1befe02",
+      "sourceSha256": "b2d8305c7c100fcdd67b8ff121a191452f35c540fb3b9fcb283c8297a1befe02",
+      "rewritten": false
+    },
+    {
+      "path": "social/social-bots.js",
+      "url": "/social/v/d0899c3cd434/social/social-bots.js",
+      "bytes": 114504,
+      "sha256": "3bc8d249f9a766888587d73bda7ddeaee68ac9a8c241924f165f8d620362d6fb",
+      "sourceSha256": "3bc8d249f9a766888587d73bda7ddeaee68ac9a8c241924f165f8d620362d6fb",
+      "rewritten": false
+    },
+    {
+      "path": "social/social-call.js",
+      "url": "/social/v/d0899c3cd434/social/social-call.js",
+      "bytes": 67266,
+      "sha256": "118ea908e4ffe606de2695f9fb62e9df46de7b9da523dc5d1603e2d31cd7bcc1",
+      "sourceSha256": "118ea908e4ffe606de2695f9fb62e9df46de7b9da523dc5d1603e2d31cd7bcc1",
+      "rewritten": false
+    },
+    {
+      "path": "social/social-chat.js",
+      "url": "/social/v/d0899c3cd434/social/social-chat.js",
+      "bytes": 26043,
+      "sha256": "e15ac1f5ca5b87df280b811a3237e534b9333fbfc684a8265a3851332b13aa60",
+      "sourceSha256": "e15ac1f5ca5b87df280b811a3237e534b9333fbfc684a8265a3851332b13aa60",
+      "rewritten": false
+    },
+    {
+      "path": "social/social-client.js",
+      "url": "/social/v/d0899c3cd434/social/social-client.js",
+      "bytes": 46719,
+      "sha256": "b3b3c8f5a1f88e531a4508bed8da4370449c4afef4d3c42f089089430d0d7f6e",
+      "sourceSha256": "b3b3c8f5a1f88e531a4508bed8da4370449c4afef4d3c42f089089430d0d7f6e",
+      "rewritten": false
+    },
+    {
+      "path": "social/social-image-compress.js",
+      "url": "/social/v/d0899c3cd434/social/social-image-compress.js",
+      "bytes": 8855,
+      "sha256": "eb358eda3ed71d259217d9563c985cbbb33713fb6082041136fd6aa41ccffdba",
+      "sourceSha256": "eb358eda3ed71d259217d9563c985cbbb33713fb6082041136fd6aa41ccffdba",
+      "rewritten": false
+    },
+    {
+      "path": "social/social-location.js",
+      "url": "/social/v/d0899c3cd434/social/social-location.js",
+      "bytes": 7256,
+      "sha256": "3c8d2330e6ffa83217021bd937cbfb25bc5b1dc424ce0e8cf8bc9cec0c0347e6",
+      "sourceSha256": "3c8d2330e6ffa83217021bd937cbfb25bc5b1dc424ce0e8cf8bc9cec0c0347e6",
+      "rewritten": false
+    },
+    {
+      "path": "social/social-map.js",
+      "url": "/social/v/d0899c3cd434/social/social-map.js",
+      "bytes": 1254,
+      "sha256": "e347bfc67e60a55b89a8c4a6347d7de8fd1a46bd394e8ae2fa34d2192366068b",
+      "sourceSha256": "e347bfc67e60a55b89a8c4a6347d7de8fd1a46bd394e8ae2fa34d2192366068b",
+      "rewritten": false
+    },
+    {
+      "path": "social/social-media.js",
+      "url": "/social/v/d0899c3cd434/social/social-media.js",
+      "bytes": 3725,
+      "sha256": "4f16b9705335cdfba46c867314fbd79e5a4a0844ee46ac3f08e5ae34c046c4dc",
+      "sourceSha256": "4f16b9705335cdfba46c867314fbd79e5a4a0844ee46ac3f08e5ae34c046c4dc",
+      "rewritten": false
+    },
+    {
+      "path": "social/social-notes.js",
+      "url": "/social/v/d0899c3cd434/social/social-notes.js",
+      "bytes": 35965,
+      "sha256": "f1eb0ed835fe65f61ec5fea8e6519ec3563461fbb9affea350d06dfbb3a267da",
+      "sourceSha256": "f1eb0ed835fe65f61ec5fea8e6519ec3563461fbb9affea350d06dfbb3a267da",
+      "rewritten": false
+    },
+    {
+      "path": "social/social-qr.js",
+      "url": "/social/v/d0899c3cd434/social/social-qr.js",
+      "bytes": 10156,
+      "sha256": "b2ead2db4a3e3d9926bfcca2c2b243a979dd08ed95859a9d9a22cc1e28e7fe26",
+      "sourceSha256": "b2ead2db4a3e3d9926bfcca2c2b243a979dd08ed95859a9d9a22cc1e28e7fe26",
+      "rewritten": false
+    },
+    {
+      "path": "social/social-short-videos.js",
+      "url": "/social/v/d0899c3cd434/social/social-short-videos.js",
+      "bytes": 57612,
+      "sha256": "54ff5ae3ae3dd0411c2c5c1980d671b6ec7aced631dec9a12d888fac2e8ed351",
+      "sourceSha256": "54ff5ae3ae3dd0411c2c5c1980d671b6ec7aced631dec9a12d888fac2e8ed351",
+      "rewritten": false
+    },
+    {
+      "path": "social/social-stomp.js",
+      "url": "/social/v/d0899c3cd434/social/social-stomp.js",
+      "bytes": 12643,
+      "sha256": "cc6e5499403adf3a843973397bbbd0d8692179027f411e1609ebacdd33ad022f",
+      "sourceSha256": "cc6e5499403adf3a843973397bbbd0d8692179027f411e1609ebacdd33ad022f",
+      "rewritten": false
+    },
+    {
+      "path": "social/social-update.js",
+      "url": "/social/v/d0899c3cd434/social/social-update.js",
+      "bytes": 3507,
+      "sha256": "29d96444a638f012bffc9afaa592d668ff3e068bf7ae03110980009e280787b0",
+      "sourceSha256": "29d96444a638f012bffc9afaa592d668ff3e068bf7ae03110980009e280787b0",
+      "rewritten": false
+    },
+    {
+      "path": "social/social-wallpaper.js",
+      "url": "/social/v/d0899c3cd434/social/social-wallpaper.js",
+      "bytes": 16824,
+      "sha256": "28d5983220a9ce459661ca8828faf705dd6e2e7cdba1187411a2a1bbecb12a18",
+      "sourceSha256": "28d5983220a9ce459661ca8828faf705dd6e2e7cdba1187411a2a1bbecb12a18",
+      "rewritten": false
+    },
+    {
+      "path": "social/social.css",
+      "url": "/social/v/d0899c3cd434/social/social.css",
+      "bytes": 46566,
+      "sha256": "70b27b9d7a16f0cba9f33e60ce19469e8d006a3314d3a7042cf861c10cbce00b",
+      "sourceSha256": "70b27b9d7a16f0cba9f33e60ce19469e8d006a3314d3a7042cf861c10cbce00b",
+      "rewritten": false
+    },
+    {
+      "path": "social/styles/activity-banner.css",
+      "url": "/social/v/d0899c3cd434/social/styles/activity-banner.css",
+      "bytes": 5313,
+      "sha256": "bb16d5e7fbce10b86f2eaa61d5eccc21e89f4f573fd99ddcb3b6e038cc11c393",
+      "sourceSha256": "bb16d5e7fbce10b86f2eaa61d5eccc21e89f4f573fd99ddcb3b6e038cc11c393",
+      "rewritten": false
+    },
+    {
+      "path": "social/styles/compact.css",
+      "url": "/social/v/d0899c3cd434/social/styles/compact.css",
+      "bytes": 13960,
+      "sha256": "0b4a2b6deaf2db31a861edf987a6c18e71b80758bff80496421ccb372d5d4f05",
+      "sourceSha256": "0b4a2b6deaf2db31a861edf987a6c18e71b80758bff80496421ccb372d5d4f05",
+      "rewritten": false
+    },
+    {
+      "path": "social/styles/conversation.css",
+      "url": "/social/v/d0899c3cd434/social/styles/conversation.css",
+      "bytes": 27796,
+      "sha256": "1281009090c73f4f138214d5511cc9eccddbfdc082fe9b354976cde2f33f645c",
+      "sourceSha256": "1281009090c73f4f138214d5511cc9eccddbfdc082fe9b354976cde2f33f645c",
+      "rewritten": false
+    },
+    {
+      "path": "social/styles/dialogs.css",
+      "url": "/social/v/d0899c3cd434/social/styles/dialogs.css",
+      "bytes": 64523,
+      "sha256": "41950a96b6b0b0404d67e259ab31944ce3d94f2155c4939a6b88853dda7e1b9a",
+      "sourceSha256": "41950a96b6b0b0404d67e259ab31944ce3d94f2155c4939a6b88853dda7e1b9a",
+      "rewritten": false
+    },
+    {
+      "path": "social/styles/emoji-picker.css",
+      "url": "/social/v/d0899c3cd434/social/styles/emoji-picker.css",
+      "bytes": 3608,
+      "sha256": "4280f926f10492581a75d29f673d7460d4ef91494a383851c5e28b7c500d3377",
+      "sourceSha256": "4280f926f10492581a75d29f673d7460d4ef91494a383851c5e28b7c500d3377",
+      "rewritten": false
+    },
+    {
+      "path": "social/styles/emoji-shortcuts.css",
+      "url": "/social/v/d0899c3cd434/social/styles/emoji-shortcuts.css",
+      "bytes": 2281,
+      "sha256": "dd76db56c442f49e2a145dc9718b740b2192bc799d45add51d37e27011877fab",
+      "sourceSha256": "dd76db56c442f49e2a145dc9718b740b2192bc799d45add51d37e27011877fab",
+      "rewritten": false
+    },
+    {
+      "path": "social/styles/feed.css",
+      "url": "/social/v/d0899c3cd434/social/styles/feed.css",
+      "bytes": 36256,
+      "sha256": "d6dc579c4d6daed4f6d4bbde1c14bfac05ab0040c0302e4cf2607fdb84f83b94",
+      "sourceSha256": "d6dc579c4d6daed4f6d4bbde1c14bfac05ab0040c0302e4cf2607fdb84f83b94",
+      "rewritten": false
+    },
+    {
+      "path": "social/styles/groups.css",
+      "url": "/social/v/d0899c3cd434/social/styles/groups.css",
+      "bytes": 13962,
+      "sha256": "39f0c3e58373489fef5e914844b374001dfbc672fbb1f1459ce4dfbe63a3c8a6",
+      "sourceSha256": "39f0c3e58373489fef5e914844b374001dfbc672fbb1f1459ce4dfbe63a3c8a6",
+      "rewritten": false
+    },
+    {
+      "path": "social/styles/media.css",
+      "url": "/social/v/d0899c3cd434/social/styles/media.css",
+      "bytes": 17770,
+      "sha256": "667c42c36109b5e124e02d5e4378bffa69f6fffbdd924e737defa1f0a2a2ddf8",
+      "sourceSha256": "667c42c36109b5e124e02d5e4378bffa69f6fffbdd924e737defa1f0a2a2ddf8",
+      "rewritten": false
+    },
+    {
+      "path": "social/styles/navigation.css",
+      "url": "/social/v/d0899c3cd434/social/styles/navigation.css",
+      "bytes": 15819,
+      "sha256": "780e32942257076bf0b33a1c33532e608f25fbb7bd8dcbaca2fbed611330970d",
+      "sourceSha256": "9c9669d0660b898f78efcd3eff33e44dc5f42746bf5c6c7bc7a19b9112f4c738",
+      "rewritten": true
+    },
+    {
+      "path": "social/styles/shorts.css",
+      "url": "/social/v/d0899c3cd434/social/styles/shorts.css",
+      "bytes": 36326,
+      "sha256": "3fbef9039b53a6d8362945c4e3f0c627cd80f450ac8254ea9888c8afa75a31f9",
+      "sourceSha256": "3fbef9039b53a6d8362945c4e3f0c627cd80f450ac8254ea9888c8afa75a31f9",
+      "rewritten": false
+    },
+    {
+      "path": "social/styles/thread.css",
+      "url": "/social/v/d0899c3cd434/social/styles/thread.css",
+      "bytes": 27740,
+      "sha256": "d61d4f4b00139ec25a84eaf39e262bce95c3b38089436474af5a72e93a7d909b",
+      "sourceSha256": "d61d4f4b00139ec25a84eaf39e262bce95c3b38089436474af5a72e93a7d909b",
+      "rewritten": false
+    }
+  ]
+}

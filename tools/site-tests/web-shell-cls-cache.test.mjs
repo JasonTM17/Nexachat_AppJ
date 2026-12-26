@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import vm from 'node:vm';
+import { readSocialManifest } from './social-assets.mjs';
 
 const SITE = new URL('../../site/', import.meta.url);
 const read = (rel) => readFileSync(new URL(rel, SITE), 'utf8');
@@ -12,15 +13,28 @@ const BOOT_JS = read('social/social-boot.js');
 const APP_JS = read('social/social-app.js');
 const NAV_CSS = read('social/styles/navigation.css');
 const VERCEL = JSON.parse(read('vercel.json'));
+const MANIFEST = readSocialManifest();
+const VERSION = MANIFEST.version;
+const PREFIX = `/social/v/${VERSION}/`;
 
 const REVALIDATE = 'public, max-age=0, must-revalidate';
+const IMMUTABLE = 'public, max-age=31536000, immutable';
 const STATIC_PATHS = [
   '/style.css', '/lang.js', '/download.js', '/delete-account.js', '/favicon.svg', '/favicon-32x32.png',
   '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/og-image.png', '/og-image.svg',
   '/assets/app-color.js', '/assets/app-color.css', '/assets/fonts/nexa-fonts.css', '/assets/fonts/manrope-latin.woff2',
   '/assets/social-preview-vi-light.webp', '/assets/social-preview-vi-light-640.webp', '/assets/social-preview-vi-light-960.webp',
   '/social/social-app.js', '/social/social.css', '/social/home.css', '/social/styles/feed.css',
-  '/social/assets/chat-empty-icon.svg', '/social/chat/stickers/gc-capybara/hi.webp',
+  '/social/assets/chat-empty-icon.svg', '/social/chat/stickers/gc-capybara/hi.webp', '/social/sw.js',
+];
+// Versioned copies of the Social runtime assets are content-hashed under
+// /social/v/<hash>/ and are the only static paths allowed to be immutable.
+const VERSIONED_STATIC_PATHS = [
+  'social/social-app.js', 'social/social.css', 'social/home.css', 'social/styles/feed.css',
+  'social/styles/navigation.css', 'social/chat/domain/emojis.js', 'social/assets/chat-empty-icon.svg',
+  'assets/app-color.js', 'assets/app-color.css', 'assets/fonts/nexa-fonts.css',
+  'assets/fonts/manrope-latin.woff2', 'assets/social-preview-vi-light.webp',
+  'favicon.svg', 'favicon-32x32.png', 'apple-touch-icon.png',
 ];
 const NON_TARGET_PATHS = [
   '/', '/index.html', '/404.html', '/privacy.html', '/terms.html', '/download.html', '/delete-account.html',
@@ -28,6 +42,7 @@ const NON_TARGET_PATHS = [
   '/sitemap.xml', '/structured-data.json', '/admin/index.html', '/api/social/v1/posts',
   '/api/social/v1/images/11111111-1111-4111-8111-111111111111',
   '/api/v1/files/avatars/11111111-1111-4111-8111-111111111111.jpg',
+  '/social/v/manifest.json', `${PREFIX}`, `${PREFIX}index.html`, '/social/v/not-a-version/social/social-app.js',
 ];
 
 function headerRules() {
@@ -48,9 +63,24 @@ function cacheFor(path) {
   return value;
 }
 
-test('unversioned static JS/CSS/font/image assets revalidate every use while HTML, API and admin immutable stay untouched', () => {
+function headersFor(path) {
+  const merged = {};
+  for (const rule of headerRules()) {
+    if (rule.pattern.test(path)) Object.assign(merged, rule.headers);
+  }
+  return merged;
+}
+
+test('unversioned static assets revalidate, only the hashed /social/v/<hash>/ tree and /admin/assets are immutable, and HTML/API stay untouched', () => {
   for (const path of STATIC_PATHS) {
     assert.equal(cacheFor(path), REVALIDATE, `${path} must revalidate before reuse`);
+  }
+  for (const path of VERSIONED_STATIC_PATHS) {
+    const entry = MANIFEST.files.find((file) => file.path === path);
+    assert.ok(entry, `${path} must be part of the versioned asset manifest`);
+    assert.equal(entry.url, `${PREFIX}${path}`);
+    assert.equal(cacheFor(entry.url), IMMUTABLE, `${entry.url} must be immutable`);
+    assert.ok(existsSync(new URL(`social/v/${VERSION}/${path}`, SITE)), `${entry.url} must exist on disk`);
   }
   for (const path of NON_TARGET_PATHS) {
     assert.equal(cacheFor(path), undefined, `${path} must keep platform default or origin-managed Cache-Control`);
@@ -58,7 +88,7 @@ test('unversioned static JS/CSS/font/image assets revalidate every use while HTM
   assert.equal(cacheFor('/join/1111111111111111111111111111111111111111111'), 'no-store');
   assert.equal(cacheFor('/join/index.html'), 'no-store');
   assert.equal(cacheFor('/robots.txt'), 'public, max-age=3600');
-  assert.equal(cacheFor('/admin/assets/index-Bwnh6PxJ.js'), 'public, max-age=31536000, immutable');
+  assert.equal(cacheFor('/admin/assets/index-Bwnh6PxJ.js'), IMMUTABLE);
 
   const revalidateRules = (VERCEL.headers || []).filter((entry) =>
     (entry.headers || []).some(({ key, value }) => key.toLowerCase() === 'cache-control' && value === REVALIDATE));
@@ -66,6 +96,20 @@ test('unversioned static JS/CSS/font/image assets revalidate every use while HTM
   for (const rule of revalidateRules) {
     assert.doesNotMatch(rule.source, /admin|api|html/);
     assert.doesNotMatch(rule.source, /\(\.\*\)$/, 'no catch-all cache rule may match documents or HTML');
+  }
+  const socialRevalidate = revalidateRules.find((rule) => rule.source.startsWith('/social/'));
+  assert.ok(socialRevalidate, '/social/ unversioned static rule must exist');
+  assert.match(socialRevalidate.source, /^\/social\/\(\?!v\/\)/, 'the revalidate rule must exclude the /social/v/ tree');
+
+  const immutableRules = (VERCEL.headers || []).filter((entry) =>
+    (entry.headers || []).some(({ key, value }) => key.toLowerCase() === 'cache-control' && value === IMMUTABLE));
+  assert.deepEqual(immutableRules.map((rule) => rule.source).sort(), [
+    '/admin/assets/(.*)',
+    '/social/v/[0-9a-f]+/(.*)\\.(js|css|woff2|webp|png|svg)',
+  ].sort(), 'only the hex-versioned /social/v/<hash>/ asset tree and /admin/assets may be immutable');
+  for (const rule of immutableRules) {
+    assert.doesNotMatch(rule.source, /^\/\(/, 'immutable rules must not be root catch-alls');
+    assert.doesNotMatch(rule.source, /html/);
   }
   for (const entry of VERCEL.headers || []) {
     for (const header of entry.headers || []) {
@@ -76,6 +120,22 @@ test('unversioned static JS/CSS/font/image assets revalidate every use while HTM
       );
     }
   }
+
+  // The /social CSP rule and global security headers still cover the
+  // versioned tree, and the versioned rule only adds Cache-Control.
+  const versionedHeaders = headersFor(`${PREFIX}social/social-app.js`);
+  assert.equal(versionedHeaders['cache-control'], IMMUTABLE);
+  assert.match(versionedHeaders['content-security-policy'] || '', /script-src 'self'/);
+  assert.match(versionedHeaders['content-security-policy'] || '', /img-src 'self' blob:/);
+  assert.doesNotMatch(versionedHeaders['content-security-policy'] || '', /img-src[^;]*data:/, 'CSP must not be weakened to allow data: masks');
+  assert.equal(versionedHeaders['x-content-type-options'], 'nosniff');
+  assert.equal(versionedHeaders['x-frame-options'], 'DENY');
+  const versionedFontHeaders = headersFor(`${PREFIX}assets/fonts/manrope-latin.woff2`);
+  assert.equal(versionedFontHeaders['cache-control'], IMMUTABLE);
+  assert.match(versionedFontHeaders['content-security-policy'] || '', /font-src 'self'/);
+  const htmlHeaders = headersFor('/social/');
+  assert.equal(htmlHeaders['cache-control'], undefined, 'HTML must keep the platform default revalidation');
+  assert.match(htmlHeaders['content-security-policy'] || '', /script-src 'self'/);
 
   const bySource = new Map((VERCEL.headers || []).map((entry) => [entry.source, entry]));
   const socialHeaders = Object.fromEntries((bySource.get('/social(.*)')?.headers || []).map(({ key, value }) => [key.toLowerCase(), value]));
@@ -115,10 +175,10 @@ test('signed-out welcome reserves the auth column height and only applies feed p
 });
 
 test('signed-in hint pre-paint guard and static workspace skeleton carry no private data or controls', () => {
-  const bootIndex = HTML.indexOf('<script src="/social/social-boot.js"></script>');
-  const entryIndex = HTML.indexOf('<script type="module" src="/social/social-app.js"></script>');
+  const bootIndex = HTML.indexOf(`<script src="${PREFIX}social/social-boot.js"></script>`);
+  const entryIndex = HTML.indexOf(`<script type="module" src="${PREFIX}social/social-app.js"></script>`);
   assert.ok(bootIndex > 0 && bootIndex < entryIndex, 'social-boot.js must run before the module entry');
-  assert.ok(HTML.indexOf('<link rel="stylesheet" href="/social/social.css">') > bootIndex,
+  assert.ok(HTML.indexOf(`<link rel="stylesheet" href="${PREFIX}social/social.css">`) > bootIndex,
     'the hint attribute must be set before the render-blocking social stylesheets');
 
   const skeletonStart = HTML.indexOf('id="workspace-skeleton"');
@@ -139,8 +199,10 @@ test('signed-in hint pre-paint guard and static workspace skeleton carry no priv
   assert.match(HOME_CSS, /@media \(max-width:\s*55\.99rem\)\s*\{[\s\S]*?\.workspace\[data-active-view="feed"\]\[data-feed-loading="true"\] \.context-panel \{ display: none; \}/);
 
   const previewTag = HTML.match(/<img class="welcome-preview-web" id="welcome-social-preview"[^>]*>/)?.[0] ?? '';
-  assert.match(previewTag, /src="\/assets\/social-preview-vi-light\.webp"/);
-  assert.match(previewTag, /srcset="\/assets\/social-preview-vi-light-640\.webp 640w, \/assets\/social-preview-vi-light-960\.webp 960w, \/assets\/social-preview-vi-light\.webp 1600w"/);
+  assert.ok(previewTag.includes(`src="${PREFIX}assets/social-preview-vi-light.webp"`), 'preview src must use the versioned tree');
+  assert.ok(previewTag.includes(
+    `srcset="${PREFIX}assets/social-preview-vi-light-640.webp 640w, ${PREFIX}assets/social-preview-vi-light-960.webp 960w, ${PREFIX}assets/social-preview-vi-light.webp 1600w"`,
+  ), 'preview srcset candidates must all use the same versioned prefix');
   assert.match(previewTag, /sizes="\(max-width: 720px\) 90vw, \(max-width: 1080px\) 55vw, 768px"/);
   assert.match(previewTag, /width="1600" height="1080" fetchpriority="high" decoding="async"/);
 });

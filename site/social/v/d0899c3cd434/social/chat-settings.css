@@ -1,0 +1,93 @@
+/* These accents stay inside one thread and reuse the app palette. */
+.chat-thread-active[data-swatch] {
+  --cta-bg: var(--swatch);
+  --cta-text: #fff;
+  --cta-hover: color-mix(in srgb, var(--swatch), black 14%);
+  --primary: var(--swatch);
+  --primary-text: #fff;
+  --primary-tonal: color-mix(in srgb, var(--swatch) 14%, var(--surface-lowest));
+  --primary-tonal-text: var(--ink);
+  --input-focus-ring: color-mix(in srgb, var(--swatch) 22%, transparent);
+}
+:root[data-theme="dark"] .chat-thread-active[data-swatch] {
+  --primary: color-mix(in srgb, var(--swatch) 40%, white);
+  --primary-text: #141921;
+}
+#chat-settings {
+  width: min(390px, calc(100% - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 36px);
+  padding: 16px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-lowest);
+  color: var(--ink);
+  border-radius: 24px;
+  box-shadow: 0 18px 56px rgb(0 0 0 / .2);
+  overscroll-behavior: contain;
+}
+#chat-settings::backdrop { background: rgb(10 14 22 / .44); }
+#chat-settings header, .chat-confirm-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+#chat-settings h3 { font-size: 1.1rem; line-height: 1.35; margin: 0 0 0 6px; }
+#chat-settings fieldset { margin: 14px 0 8px; padding: 4px; border: 0; min-width: 0; }
+#chat-settings legend { font-weight: 650; font-size: .94rem; }
+#chat-settings p { color: var(--muted); font-size: .9rem; margin: 6px 4px; line-height: 1.5; }
+#chat-colors { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-block: 4px; }
+#chat-colors button, #chat-settings-close, .chat-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  cursor: pointer;
+  color: inherit;
+  background: transparent;
+  border: none;
+  padding: 4px;
+  border-radius: 12px;
+  font: inherit;
+}
+#chat-settings-close { flex: 0 0 44px; border-radius: 50%; }
+#chat-settings svg { width: 22px; height: 22px; flex: none; }
+#chat-settings svg:not(:has(path[fill])) {
+  stroke: currentColor;
+  stroke-width: 1.8;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#chat-colors button::before {
+  content: "";
+  width: 30px;
+  height: 30px;
+  background: var(--swatch, var(--cta-bg));
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: white;
+  font-weight: bold;
+}
+#chat-colors button[aria-pressed=true]::before { content: "✓"; outline: 2px solid var(--ink); outline-offset: 2px; }
+#chat-settings .chat-setting-row { width: 100%; justify-content: start; padding: 12px 8px; gap: 12px; text-align: start; font-weight: 550; }
+#chat-settings .chat-setting-row:hover, #chat-settings-close:hover, #chat-colors button:hover { background: var(--surface-container); }
+#chat-settings [hidden] { display: none; }
+#chat-settings button:disabled { cursor: progress; opacity: .65; }
+#chat-settings #chat-remove { color: var(--error, #bb2336); }
+:root[data-theme="dark"] #chat-settings #chat-remove { color: #ffb4b4; }
+.chat-confirm-actions { justify-content: flex-end; margin-top: 20px; flex-wrap: wrap; }
+#chat-remove-accept { color: #fff; background: #ae2337; }
+@container chat-thread (max-width: 400px) {
+  .chat-thread-header .chat-thread-identity { flex-basis: 50%; }
+  .chat-thread-header .chat-thread-avatar { display: flex; }
+}
+@container chat-thread (max-width: 520px) {
+  .chat-thread-header:has(#chat-call-audio-btn[hidden]) .chat-thread-identity { flex: 1 1 74px; }
+  .chat-thread-actions:has(#chat-call-audio-btn[hidden]) { flex: 0 0 auto; }
+  .chat-thread-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+@container chat-thread (min-width: 401px) and (max-width: 520px) {
+  .chat-thread-header:has(#chat-call-audio-btn[hidden]) .chat-thread-avatar { display: flex; }
+}

@@ -1,0 +1,261 @@
+/* ---------- Global in-app activity banner ---------- */
+
+.floating-banner-stack {
+  position: fixed;
+  inset-inline: 0;
+  top: calc(env(safe-area-inset-top, 0px) + 76px);
+  /* Above the sticky header (30) and mobile dock (40), below dialogs/calls. */
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding-inline: max(12px, env(safe-area-inset-left, 0px)) max(12px, env(safe-area-inset-right, 0px));
+  pointer-events: none;
+}
+
+.activity-banner-region {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  pointer-events: none;
+}
+
+.activity-banner-region:empty,
+.group-call-alert-region:empty {
+  display: none;
+}
+
+.activity-banner-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    "avatar copy"
+    "actions actions";
+  align-items: center;
+  gap: 8px 10px;
+  width: min(100%, 460px);
+  padding: 10px 10px 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--primary) 42%, var(--hairline));
+  border-radius: var(--card-radius, 18px);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--popover-shadow);
+  pointer-events: auto;
+  animation: activity-banner-in 180ms ease-out;
+}
+
+.activity-banner-card.is-friend-request {
+  border-color: color-mix(in srgb, var(--primary) 58%, var(--hairline));
+}
+
+.activity-banner-avatar {
+  grid-area: avatar;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.activity-banner-copy {
+  grid-area: copy;
+  min-width: 0;
+}
+
+.activity-banner-text {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.activity-banner-actions {
+  grid-area: actions;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.activity-banner-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-text);
+  font-size: 0.875rem;
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition: background-color 150ms ease;
+}
+
+.activity-banner-action:hover {
+  background: var(--primary-hover);
+}
+
+.activity-banner-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.activity-banner-close:hover {
+  background: var(--surface-high);
+  color: var(--ink);
+}
+
+.activity-banner-action:focus-visible,
+.activity-banner-close:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+@media (min-width: 560px) {
+  .activity-banner-card {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "avatar copy actions";
+    width: min(100%, 560px);
+  }
+
+  .activity-banner-actions {
+    align-self: center;
+  }
+}
+
+@media (min-width: 900px) {
+  .floating-banner-stack {
+    align-items: flex-end;
+    padding-inline-end: clamp(16px, 4vw, 48px);
+  }
+
+  .activity-banner-region {
+    justify-content: flex-end;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .activity-banner-card {
+    animation: none;
+  }
+
+  .activity-banner-action {
+    transition: none;
+  }
+}
+
+@keyframes activity-banner-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ---------- Global in-app group-call alert ---------- */
+
+.group-call-alert-region {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  pointer-events: none;
+}
+
+@media (min-width: 900px) {
+  .group-call-alert-region {
+    justify-content: flex-end;
+  }
+}
+
+.group-call-alert-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    "dot copy"
+    "actions actions";
+  align-items: center;
+  gap: 8px 10px;
+  width: min(100%, 480px);
+  padding: 10px 10px 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--primary) 52%, var(--hairline));
+  border-radius: var(--card-radius, 18px);
+  background: var(--primary-tonal, var(--surface));
+  color: var(--ink);
+  box-shadow: var(--popover-shadow);
+  pointer-events: auto;
+  animation: activity-banner-in 180ms ease-out;
+}
+
+.group-call-alert-dot {
+  grid-area: dot;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+
+.group-call-alert-copy {
+  grid-area: copy;
+  min-width: 0;
+}
+
+.group-call-alert-text {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.group-call-alert-status {
+  margin: 4px 0 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.group-call-alert-status[hidden] {
+  display: none;
+}
+
+.group-call-alert-actions {
+  grid-area: actions;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+@media (min-width: 640px) {
+  .group-call-alert-card {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "dot copy actions";
+    width: min(100%, 660px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .group-call-alert-card {
+    animation: none;
+  }
+}

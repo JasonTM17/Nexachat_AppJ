@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -87,16 +88,32 @@ LAZY_CHAT_STYLES = (
 )
 
 
+VERSION_PREFIX_RE = re.compile(r"/social/v/[0-9a-f]+/")
+
+
+def version_prefix(html: str) -> str:
+    """Return the /social/v/<hash>/ prefix when the shell uses the versioned tree."""
+    match = VERSION_PREFIX_RE.search(html)
+    return match.group(0) if match else ""
+
+
 def with_chat_styles(html: str) -> str:
     """These fixtures disable social-app.js, so restore the CSS it injects lazily."""
+    prefix = version_prefix(html)
+
+    def asset(path: str) -> str:
+        return prefix + path.lstrip("/") if prefix else path
+
     for anchor, paths in LAZY_CHAT_STYLES:
-        missing = [path for path in paths if f'href="{path}"' not in html]
-        marker = f'<link rel="stylesheet" href="{anchor}">'
+        actual_anchor = asset(anchor)
+        missing = [path for path in paths if f'href="{asset(path)}"' not in html]
+        marker = f'<link rel="stylesheet" href="{actual_anchor}">'
         if missing and marker in html:
-            links = ''.join(f'<link rel="stylesheet" href="{path}">\n  ' for path in missing)
+            links = ''.join(f'<link rel="stylesheet" href="{asset(path)}">\n  ' for path in missing)
             html = html.replace(marker, links + marker, 1)
-    if '/social/chat-settings.css' not in html:
-        html = html.replace('</head>', '<link rel="stylesheet" href="/social/chat-settings.css">\n</head>', 1)
+    settings_href = asset('/social/chat-settings.css')
+    if f'href="{settings_href}"' not in html:
+        html = html.replace('</head>', f'<link rel="stylesheet" href="{settings_href}">\n</head>', 1)
     return html
 
 
@@ -116,11 +133,12 @@ def route_static(route, site_dir: Path):
             content_type="text/css",
         )
         return
-    if path.startswith("/assets/fonts/"):
-        asset = SITE / path.lstrip("/")
-        if asset.is_file():
-            route.fulfill(path=str(asset), content_type=page_content_type(asset))
-            return
+    if "/assets/fonts/" in path and path.endswith((".woff2", ".css")) and ".." not in path:
+        for base in (site_dir, SITE):
+            asset = base / path.lstrip("/")
+            if asset.is_file():
+                route.fulfill(path=str(asset), content_type=page_content_type(asset))
+                return
     route.abort()
 
 

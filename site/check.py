@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """
 Test and validation script for NexaChat static site and Digital Asset Links.
-Node-free: runs on standard Python 3.
+Runs on standard Python 3; when Node is available it also runs
+`node tools/release/version-site-assets.mjs --check` for the generated
+/social/v/<hash>/ asset tree (the manifest, tree and shell are still verified
+structurally in Python when Node is absent).
 Validates:
 1. JSON files parse correctly.
 2. Digital Asset Links (.well-known/assetlinks.json) structure, package name matching
@@ -11,10 +14,12 @@ Validates:
 5. No third-party resources in HTML/CSS/JS beyond approved GitHub release and support URLs.
 6. No inline scripts, styles, or event handlers in HTML.
 7. Token validator matches Android InviteLinkParser rules on valid/invalid test vectors.
-8. Optional live HTTP check against --url <base-url>.
+8. Content-hashed /social/v/<hash>/ Social asset tree, manifest and rewritten shell are fresh.
+9. Optional live HTTP check against --url <base-url>.
 """
 
 import argparse
+import hashlib
 import html.parser
 import http.server
 import json
@@ -554,11 +559,23 @@ def validate_social_and_files_proxy(headers_by_source, rewrites):
 # successful responses only. HTML, documents, manifests and API routes must stay
 # on the platform default or origin-managed Cache-Control.
 STATIC_ASSET_REVALIDATE_CACHE_CONTROL = "public, max-age=0, must-revalidate"
-# /admin/assets/* filenames are content-hashed by the Vite build, so immutable is
-# safe for real files; Vercel applies path header rules to 404s too, which is a
-# platform limitation (a missing hashed asset name is never reused by a later
-# build).
+# /admin/assets/* filenames are content-hashed by the Vite build and
+# /social/v/<hash>/* files are content-hashed by
+# tools/release/version-site-assets.mjs, so immutable is safe for real files;
+# Vercel applies path header rules to 404s too, which is a platform limitation
+# (a missing hashed asset name is never reused by a later build).
 ADMIN_ASSET_IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable"
+VERSIONED_SOCIAL_IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable"
+ADMIN_ASSET_IMMUTABLE_SOURCE = r"/admin/assets/(.*)"
+VERSIONED_SOCIAL_IMMUTABLE_SOURCE = r"/social/v/[0-9a-f]+/(.*)\.(js|css|woff2|webp|png|svg)"
+ROOT_STATIC_REVALIDATE_SOURCE = r"/(lang\.js|download\.js|delete-account\.js|style\.css|favicon\.svg|favicon-32x32\.png|apple-touch-icon\.png|icon-192\.png|icon-512\.png|og-image\.png|og-image\.svg)"
+ASSETS_REVALIDATE_SOURCE = r"/assets/(.*)\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)"
+UNVERSIONED_SOCIAL_REVALIDATE_SOURCE = r"/social/(?!v/)(.*)\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)"
+VERSIONED_SOCIAL_DIR = "social/v"
+VERSIONED_SOCIAL_MANIFEST = "social/v/manifest.json"
+VERSIONED_SOCIAL_HASH_RULE = "nexa-social-assets-v1"
+VERSIONED_SOCIAL_VERSION_PATTERN = re.compile(r"^[0-9a-f]{12}$")
+VERSIONED_SOCIAL_PREFIX_PATTERN = re.compile(r"^/social/v/[0-9a-f]{12}/")
 STATIC_ASSET_SAMPLE_PATHS = (
     "/style.css",
     "/lang.js",
@@ -584,6 +601,21 @@ STATIC_ASSET_SAMPLE_PATHS = (
     "/social/styles/feed.css",
     "/social/assets/chat-empty-icon.svg",
     "/social/chat/stickers/gc-capybara/hi.webp",
+    "/social/sw.js",
+)
+VERSIONED_SOCIAL_SAMPLE_PATHS = (
+    "/social/v/0123456789ab/social/social-app.js",
+    "/social/v/0123456789ab/social/social.css",
+    "/social/v/0123456789ab/social/styles/feed.css",
+    "/social/v/0123456789ab/social/chat/domain/emojis.js",
+    "/social/v/0123456789ab/social/assets/chat-empty-icon.svg",
+    "/social/v/0123456789ab/assets/app-color.js",
+    "/social/v/0123456789ab/assets/app-color.css",
+    "/social/v/0123456789ab/assets/fonts/nexa-fonts.css",
+    "/social/v/0123456789ab/assets/fonts/manrope-latin.woff2",
+    "/social/v/0123456789ab/assets/social-preview-vi-light.webp",
+    "/social/v/0123456789ab/favicon.svg",
+    "/social/v/0123456789ab/apple-touch-icon.png",
 )
 STATIC_ASSET_NON_TARGET_PATHS = (
     "/",
@@ -603,6 +635,10 @@ STATIC_ASSET_NON_TARGET_PATHS = (
     "/api/social/v1/posts",
     "/api/social/v1/images/11111111-1111-4111-8111-111111111111",
     "/api/v1/files/avatars/11111111-1111-4111-8111-111111111111.jpg",
+    "/social/v/manifest.json",
+    "/social/v/0123456789ab/",
+    "/social/v/0123456789ab/index.html",
+    "/social/v/not-a-version/social/social-app.js",
 )
 STATIC_ASSET_EXPLICIT_CACHE_PATHS = (
     ("/join/1111111111111111111111111111111111111111111", "no-store"),
@@ -643,6 +679,47 @@ def validate_static_asset_cache_headers(headers_by_source):
     else:
         passes.append(f"Static JS/CSS/font/image assets use Cache-Control: {STATIC_ASSET_REVALIDATE_CACHE_CONTROL}")
 
+    versioned_asset_failures = []
+    for path in VERSIONED_SOCIAL_SAMPLE_PATHS:
+        value = cache_for(path)
+        if value != VERSIONED_SOCIAL_IMMUTABLE_CACHE_CONTROL:
+            versioned_asset_failures.append(
+                f"{path} must use Cache-Control '{VERSIONED_SOCIAL_IMMUTABLE_CACHE_CONTROL}' (got {value!r})"
+            )
+    if versioned_asset_failures:
+        failures.extend(versioned_asset_failures)
+    else:
+        passes.append(
+            f"Versioned /social/v/<hash>/ assets use Cache-Control: {VERSIONED_SOCIAL_IMMUTABLE_CACHE_CONTROL}"
+        )
+
+    immutable_sources = sorted(
+        source for source, hdrs in headers_by_source.items()
+        if hdrs.get("cache-control") == VERSIONED_SOCIAL_IMMUTABLE_CACHE_CONTROL
+    )
+    expected_immutable_sources = sorted([ADMIN_ASSET_IMMUTABLE_SOURCE, VERSIONED_SOCIAL_IMMUTABLE_SOURCE])
+    if immutable_sources != expected_immutable_sources:
+        failures.append(
+            f"Only {expected_immutable_sources} may send immutable Cache-Control (got {immutable_sources})"
+        )
+    else:
+        passes.append("/admin/assets and the versioned /social/v/<hash>/ tree are the only immutable cache rules")
+
+    revalidate_sources = sorted(
+        source for source, hdrs in headers_by_source.items()
+        if hdrs.get("cache-control") == STATIC_ASSET_REVALIDATE_CACHE_CONTROL
+    )
+    expected_revalidate_sources = sorted(
+        [ROOT_STATIC_REVALIDATE_SOURCE, ASSETS_REVALIDATE_SOURCE, UNVERSIONED_SOCIAL_REVALIDATE_SOURCE]
+    )
+    if revalidate_sources != expected_revalidate_sources:
+        failures.append(
+            "Unversioned static assets must use exactly "
+            f"{expected_revalidate_sources} for revalidation (got {revalidate_sources})"
+        )
+    else:
+        passes.append("/social revalidation excludes the versioned /social/v/ tree")
+
     non_target_failures = []
     for path in STATIC_ASSET_NON_TARGET_PATHS:
         value = cache_for(path)
@@ -670,6 +747,269 @@ def validate_static_asset_cache_headers(headers_by_source):
             f"(got {cache_for(admin_asset)!r})"
         )
     return passes, failures
+
+
+def current_versioned_social_version():
+    """Return the committed Social asset version hash, or None when unavailable."""
+    manifest_path = os.path.join(SITE_DIR, VERSIONED_SOCIAL_MANIFEST.replace("/", os.sep))
+    if not os.path.isfile(manifest_path):
+        return None
+    try:
+        with open(manifest_path, "r", encoding="utf-8") as handle:
+            version = json.load(handle).get("version")
+    except (OSError, json.JSONDecodeError):
+        return None
+    if isinstance(version, str) and VERSIONED_SOCIAL_VERSION_PATTERN.fullmatch(version):
+        return version
+    return None
+
+
+def versioned_social_shell_failures(html, manifest, file_exists):
+    """Validate that /social/index.html loads its assets only from the current versioned tree."""
+    failures = []
+    version = manifest.get("version", "")
+    prefix = f"/social/v/{version}/"
+    paths = {entry.get("path") for entry in manifest.get("files", []) if isinstance(entry.get("path"), str)}
+
+    def check_url(url):
+        if url.startswith("/social/v/"):
+            if not url.startswith(prefix):
+                failures.append(f"social/index.html references stale versioned URL {url} (current {prefix})")
+                return
+            site_path = url[len(prefix):]
+            if site_path not in paths:
+                failures.append(f"social/index.html references {url}, which is not in social/v/manifest.json")
+            elif not file_exists(f"{VERSIONED_SOCIAL_DIR}/{version}/{site_path}"):
+                failures.append(f"social/index.html references missing file {url}")
+            return
+        logical = url.split("#", 1)[0]
+        site_path = logical.lstrip("/")
+        if site_path in paths:
+            failures.append(f"social/index.html must reference {url} through the versioned {prefix} prefix")
+        elif re.match(r"^/social/(?!v/).*\.(?:js|css|svg)$", logical):
+            failures.append(f"social/index.html references unversioned Social asset {url}")
+
+    urls = []
+    for attr in ("href", "src"):
+        for match in re.finditer(rf'\s{attr}="([^"]*)"', html):
+            if match.group(1).startswith("/"):
+                urls.append(match.group(1))
+    for match in re.finditer(r'\ssrcset="([^"]*)"', html):
+        for part in match.group(1).split(","):
+            tokens = part.strip().split()
+            if tokens and tokens[0].startswith("/"):
+                urls.append(tokens[0])
+    for url in urls:
+        check_url(url)
+
+    entry = f'<script type="module" src="{prefix}social/social-app.js"></script>'
+    if entry not in html:
+        failures.append(f"social/index.html must load the module entry as {entry}")
+    if '<link rel="manifest" href="/manifest.webmanifest">' not in html:
+        failures.append("social/index.html must keep the PWA manifest unversioned at /manifest.webmanifest")
+    preloads = re.findall(r'<link\b[^>]*\brel="modulepreload"[^>]*>', html)
+    if not preloads:
+        failures.append("social/index.html must preload the eager Social module closure")
+    for tag in preloads:
+        href = re.search(r'\bhref="([^"]+)"', tag)
+        if not href or not href.group(1).startswith(prefix + "social/"):
+            failures.append(f"modulepreload must use the current versioned prefix: {tag[:80]}")
+    styles = re.findall(r'<link\b[^>]*\brel="stylesheet"[^>]*>', html)
+    if not styles:
+        failures.append("social/index.html must link the core Social stylesheets")
+    for tag in styles:
+        href = re.search(r'\bhref="([^"]+)"', tag)
+        if not href or not href.group(1).startswith(prefix):
+            failures.append(f"stylesheet must use the current versioned prefix: {tag[:80]}")
+    return failures
+
+
+def test_versioned_social_assets():
+    """Committed /social/v/<hash>/ tree, manifest and rewritten shell must be fresh and self-consistent."""
+    failures = []
+    manifest_path = os.path.join(SITE_DIR, VERSIONED_SOCIAL_MANIFEST.replace("/", os.sep))
+    version_root = os.path.join(SITE_DIR, VERSIONED_SOCIAL_DIR.replace("/", os.sep))
+    html_path = os.path.join(SITE_DIR, "social", "index.html")
+    if not os.path.isfile(manifest_path):
+        log_fail("Missing social/v/manifest.json")
+        return ["Missing social/v/manifest.json; run `node tools/release/version-site-assets.mjs`"]
+    try:
+        with open(manifest_path, "r", encoding="utf-8") as handle:
+            manifest = json.load(handle)
+    except (OSError, json.JSONDecodeError) as exc:
+        return [f"Invalid social/v/manifest.json: {exc}"]
+
+    version = manifest.get("version")
+    if not isinstance(version, str) or not VERSIONED_SOCIAL_VERSION_PATTERN.fullmatch(version):
+        return [f"social/v/manifest.json version must be 12 lowercase hex characters (got {version!r})"]
+    prefix = f"/social/v/{version}/"
+    if manifest.get("schema") != 1:
+        failures.append(f"social/v/manifest.json schema must be 1 (got {manifest.get('schema')!r})")
+    if manifest.get("hashRule") != VERSIONED_SOCIAL_HASH_RULE:
+        failures.append(f"social/v/manifest.json hashRule must be {VERSIONED_SOCIAL_HASH_RULE!r}")
+    if manifest.get("prefix") != prefix:
+        failures.append(f"social/v/manifest.json prefix must be {prefix!r}")
+    if manifest.get("versionDir") != f"{VERSIONED_SOCIAL_DIR}/{version}":
+        failures.append(f"social/v/manifest.json versionDir must be {VERSIONED_SOCIAL_DIR}/{version}")
+    files = manifest.get("files")
+    if not isinstance(files, list) or not files:
+        return failures + ["social/v/manifest.json has no files"]
+
+    entries_by_path = {}
+    for entry in files:
+        rel = entry.get("path") if isinstance(entry, dict) else None
+        if not isinstance(rel, str) or rel.startswith("/") or ".." in rel.split("/") or "\\" in rel:
+            failures.append(f"social/v/manifest.json has unsafe file path {rel!r}")
+            continue
+        if rel in entries_by_path:
+            failures.append(f"social/v/manifest.json lists {rel} more than once")
+        entries_by_path[rel] = entry
+    paths = set(entries_by_path)
+    for required in (
+        "social/social-app.js", "social/social-boot.js", "social/social.css", "social/styles/feed.css",
+        "social/styles/navigation.css", "assets/app-color.js", "assets/app-color.css",
+        "assets/fonts/nexa-fonts.css", "assets/fonts/manrope-latin.woff2",
+        "assets/social-preview-vi-light.webp", "favicon.svg", "favicon-32x32.png", "apple-touch-icon.png",
+    ):
+        if required not in paths:
+            failures.append(f"social/v/manifest.json is missing required asset {required}")
+    for forbidden in ("social/index.html", "social/sw.js"):
+        if forbidden in paths:
+            failures.append(f"social/v/manifest.json must not version {forbidden}")
+    if any("/stickers/" in path or path.endswith((".txt", ".html")) for path in paths):
+        failures.append("social/v/manifest.json must not include stickers, license texts or HTML pages")
+
+    source_digest_lines = []
+    generated_dir = os.path.join(version_root, version)
+    for rel in sorted(entries_by_path):
+        entry = entries_by_path[rel]
+        source_file = os.path.join(SITE_DIR, rel.replace("/", os.sep))
+        generated_file = os.path.join(generated_dir, rel.replace("/", os.sep))
+        if not os.path.isfile(source_file):
+            failures.append(f"Versioned source {rel} is missing from site/")
+            continue
+        with open(source_file, "rb") as handle:
+            source_bytes = handle.read()
+        source_sha = hashlib.sha256(source_bytes).hexdigest()
+        if entry.get("sourceSha256") != source_sha:
+            failures.append(
+                f"{rel}: source hash drifted from social/v/manifest.json; run `node tools/release/version-site-assets.mjs`"
+            )
+        source_digest_lines.append(f"{rel}\0{source_sha}\n")
+        if entry.get("url") != prefix + rel:
+            failures.append(f"{rel}: manifest url must be {prefix + rel}")
+        if not os.path.isfile(generated_file):
+            failures.append(f"Missing generated asset social/v/{version}/{rel}")
+            continue
+        with open(generated_file, "rb") as handle:
+            generated_bytes = handle.read()
+        if entry.get("sha256") != hashlib.sha256(generated_bytes).hexdigest():
+            failures.append(f"social/v/{version}/{rel} does not match its manifest sha256")
+        if entry.get("bytes") != len(generated_bytes):
+            failures.append(f"social/v/{version}/{rel} does not match its manifest byte size")
+        actually_rewritten = generated_bytes != source_bytes
+        if bool(entry.get("rewritten")) != actually_rewritten:
+            failures.append(f"{rel}: rewritten flag does not match the generated bytes")
+        if not entry.get("rewritten") and generated_bytes != source_bytes:
+            failures.append(f"social/v/{version}/{rel} is not a byte-identical copy of {rel}")
+
+    expected_version = hashlib.sha256(
+        (VERSIONED_SOCIAL_HASH_RULE + "\n" + "".join(source_digest_lines)).encode("utf-8")
+    ).hexdigest()[:12]
+    if entries_by_path and expected_version != version:
+        failures.append(
+            f"social/v/{version} is not the content hash of its sources (expected {expected_version}); "
+            "run `node tools/release/version-site-assets.mjs`"
+        )
+
+    # Versioned JS/CSS must not keep unversioned literals for versioned assets
+    # or embed an older version prefix.
+    stale_literals = []
+    for rel in sorted(paths):
+        if not rel.endswith((".js", ".css")):
+            continue
+        generated_file = os.path.join(generated_dir, rel.replace("/", os.sep))
+        if not os.path.isfile(generated_file):
+            continue
+        with open(generated_file, "r", encoding="utf-8") as handle:
+            text = handle.read()
+        for other in sorted(paths):
+            unversioned = "/" + other
+            if f"'{unversioned}'" in text or f'"{unversioned}"' in text:
+                stale_literals.append(f"social/v/{version}/{rel} keeps unversioned literal {unversioned}")
+        for match in re.finditer(r"/social/v/([0-9a-f]+)/", text):
+            if match.group(1) != version:
+                stale_literals.append(f"social/v/{version}/{rel} embeds stale version {match.group(1)}")
+                break
+    failures.extend(stale_literals[:10])
+
+    if os.path.isdir(version_root):
+        for name in sorted(os.listdir(version_root)):
+            if name not in ("manifest.json", version):
+                failures.append(
+                    f"Stale entry social/v/{name} (current version {version}); run `node tools/release/version-site-assets.mjs`"
+                )
+    if os.path.isdir(generated_dir):
+        actual = []
+        for root, _dirs, names in os.walk(generated_dir):
+            for name in names:
+                actual.append(os.path.relpath(os.path.join(root, name), generated_dir).replace(os.sep, "/"))
+        for extra in sorted(set(actual) - paths):
+            failures.append(
+                f"Unexpected file social/v/{version}/{extra}; run `node tools/release/version-site-assets.mjs`"
+            )
+
+    if os.path.isfile(html_path):
+        with open(html_path, "r", encoding="utf-8") as handle:
+            html = handle.read()
+
+        def file_exists(rel_to_site):
+            return os.path.isfile(os.path.join(SITE_DIR, rel_to_site.replace("/", os.sep)))
+
+        failures.extend(versioned_social_shell_failures(html, manifest, file_exists))
+    else:
+        failures.append("Missing social/index.html")
+
+    manifest_sha = manifest.get("html", {}).get("sha256") if isinstance(manifest.get("html"), dict) else None
+    if os.path.isfile(html_path):
+        with open(html_path, "rb") as handle:
+            html_sha = hashlib.sha256(handle.read()).hexdigest()
+        if manifest_sha != html_sha:
+            failures.append(
+                "social/index.html does not match social/v/manifest.json html sha256; "
+                "run `node tools/release/version-site-assets.mjs` and commit the result"
+            )
+
+    # Full generator check (exact rewrite rules, byte-for-byte tree, HTML) when
+    # Node is available; the structural checks above already ran without it.
+    generator = os.path.join(REPO_DIR, "tools", "release", "version-site-assets.mjs")
+    if not os.path.isfile(generator):
+        failures.append("Missing tools/release/version-site-assets.mjs")
+    else:
+        node = shutil.which("node")
+        if node:
+            proc = subprocess.run(
+                [node, generator, "--check", "--quiet"],
+                cwd=REPO_DIR,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            if proc.returncode != 0:
+                detail = (proc.stderr or proc.stdout).strip().splitlines()
+                failures.append(
+                    "version-site-assets.mjs --check failed: "
+                    + ("; ".join(detail[:4]) if detail else f"exit {proc.returncode}")
+                )
+        else:
+            log_info("node not found; skipped version-site-assets.mjs --check (Python structural checks still ran)")
+
+    if not failures:
+        log_pass(
+            f"Versioned Social assets /social/v/{version}/ ({len(entries_by_path)} files) match their sources "
+            "and the shell references only the current version"
+        )
+    return failures
 
 
 def test_vercel_headers(vercel_data):
@@ -1195,33 +1535,41 @@ def test_no_external_urls():
                 scanned += 1
                 path = os.path.join(root, f)
                 rel_path = os.path.relpath(path, SITE_DIR)
+                # Generated /social/v/<hash>/ copies are checked against their
+                # unversioned sources by test_versioned_social_assets(); scan
+                # them under the source path so the same allowance list applies.
+                versioned_match = re.match(r"^social[\\/]v[\\/][0-9a-f]+[\\/](.+)$", rel_path)
+                logical_rel = (
+                    versioned_match.group(1).replace(os.sep, "/")
+                    if versioned_match else rel_path.replace(os.sep, "/")
+                )
                 with open(path, "r", encoding="utf-8") as file_handle:
                     content = file_handle.read()
                 # These exact literals are a DOM namespace and an APK-only origin
                 # comparison, never network destinations. Keep scanning fetches.
-                if rel_path == os.path.join("social", "group-call.js"):
+                if logical_rel == "social/group-call.js":
                     content = content.replace("doc.createElementNS('http://www.w3.org/2000/svg', 'svg')", "")
                     content = content.replace(
                         "globalThis.location?.href === 'https://appassets.androidplatform.net/group-call/index.html'", "")
-                if rel_path == os.path.join("social", "chat", "people", "group-info-copy.js"):
+                if logical_rel == "social/chat/people/group-info-copy.js":
                     content = content.replace("const ns = 'http://www.w3.org/2000/svg';", "")
                 matches = collect_urls_for_external_scan(content, ext)
                 disallowed = []
                 for m in matches:
                     if is_nexachat_site_url(m):
                         continue
-                    if rel_path == DOWNLOAD_PAGE and m in DOWNLOAD_ALLOWED_EXTERNAL_URLS:
+                    if logical_rel == DOWNLOAD_PAGE and m in DOWNLOAD_ALLOWED_EXTERNAL_URLS:
                         continue
-                    if rel_path == DOWNLOAD_SCRIPT and m in (OFFICIAL_RELEASES_URL, OFFICIAL_LATEST_RELEASE_API_URL):
+                    if logical_rel == DOWNLOAD_SCRIPT and m in (OFFICIAL_RELEASES_URL, OFFICIAL_LATEST_RELEASE_API_URL):
                         continue
-                    if rel_path == os.path.join("social", "social-auth.js") and (
+                    if logical_rel == "social/social-auth.js" and (
                         m == "https://accounts.google.com/o/oauth2/v2/auth"
                         or (m.startswith("http://127.0.0.1:") and "/oauth/callback" in m)
                     ):
                         continue
-                    if rel_path == os.path.join("social", "social-stomp.js") and m == "wss://api.nexachat.io.vn/ws":
+                    if logical_rel == "social/social-stomp.js" and m == "wss://api.nexachat.io.vn/ws":
                         continue
-                    if rel_path == os.path.join("social", "chat", "ui", "media.js") and m.startswith("https://www.openstreetmap.org/"):
+                    if logical_rel == "social/chat/ui/media.js" and m.startswith("https://www.openstreetmap.org/"):
                         continue
                     if m == SUPPORT_ISSUES_URL:
                         continue
@@ -1552,9 +1900,22 @@ def test_site_pages_and_assets():
             failures.append(f"{rel_page} missing basic html/head/body structure")
         if 'name="viewport"' not in html and "name='viewport'" not in html:
             failures.append(f"{rel_page} missing mobile viewport meta tag")
-        if 'href="/favicon.svg"' not in html:
+        # The Social shell serves its icons from the content-hashed tree; other
+        # pages keep the unversioned root icons.
+        social_icon_prefix = None
+        if rel_page == "social/index.html":
+            social_version = current_versioned_social_version()
+            if social_version:
+                social_icon_prefix = f"/social/v/{social_version}/"
+        favicon_svg_ok = 'href="/favicon.svg"' in html or (
+            social_icon_prefix and f'href="{social_icon_prefix}favicon.svg"' in html
+        )
+        favicon_png_ok = 'href="/favicon-32x32.png"' in html or (
+            social_icon_prefix and f'href="{social_icon_prefix}favicon-32x32.png"' in html
+        )
+        if not favicon_svg_ok:
             failures.append(f"{rel_page} missing favicon link to /favicon.svg")
-        if 'href="/favicon-32x32.png"' not in html:
+        if not favicon_png_ok:
             failures.append(f"{rel_page} missing PNG favicon fallback link")
         if '<meta name="theme-color" content="#733f68">' not in html:
             failures.append(f"{rel_page} missing brand theme-color meta")
@@ -1946,11 +2307,13 @@ def run_gate_self_tests():
         failures.append("self-test: catch-all /api/v1/:path* rewrite must fail")
 
     revalidate_headers = {"cache-control": STATIC_ASSET_REVALIDATE_CACHE_CONTROL}
+    immutable_headers = {"cache-control": VERSIONED_SOCIAL_IMMUTABLE_CACHE_CONTROL}
     valid_static_headers = {
-        "/(lang\\.js|download\\.js|delete-account\\.js|style\\.css|favicon\\.svg|favicon-32x32\\.png|apple-touch-icon\\.png|icon-192\\.png|icon-512\\.png|og-image\\.png|og-image\\.svg)": revalidate_headers,
-        "/assets/(.*)\\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)": revalidate_headers,
-        "/social/(.*)\\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)": revalidate_headers,
-        "/admin/assets/(.*)": {"cache-control": ADMIN_ASSET_IMMUTABLE_CACHE_CONTROL},
+        ROOT_STATIC_REVALIDATE_SOURCE: revalidate_headers,
+        ASSETS_REVALIDATE_SOURCE: revalidate_headers,
+        UNVERSIONED_SOCIAL_REVALIDATE_SOURCE: revalidate_headers,
+        VERSIONED_SOCIAL_IMMUTABLE_SOURCE: immutable_headers,
+        ADMIN_ASSET_IMMUTABLE_SOURCE: {"cache-control": ADMIN_ASSET_IMMUTABLE_CACHE_CONTROL},
         "/join/(.*)": {"cache-control": "no-store"},
         "/join": {"cache-control": "no-store"},
         "/robots.txt": {"cache-control": "public, max-age=3600"},
@@ -1960,14 +2323,12 @@ def run_gate_self_tests():
         failures.append(f"self-test: valid static asset cache headers failed: {valid_static_failures}")
     swr_headers = {"cache-control": "public, max-age=0, stale-while-revalidate=604800"}
     swr_static_headers = dict(valid_static_headers)
-    swr_static_headers["/social/(.*)\\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)"] = swr_headers
+    swr_static_headers[UNVERSIONED_SOCIAL_REVALIDATE_SOURCE] = swr_headers
     _, swr_static_failures = validate_static_asset_cache_headers(swr_static_headers)
     if not swr_static_failures:
         failures.append("self-test: unversioned static assets with stale-while-revalidate must fail")
     long_lived_headers = dict(valid_static_headers)
-    long_lived_headers["/assets/(.*)\\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)"] = {
-        "cache-control": "public, max-age=31536000, immutable"
-    }
+    long_lived_headers[ASSETS_REVALIDATE_SOURCE] = immutable_headers
     _, long_lived_failures = validate_static_asset_cache_headers(long_lived_headers)
     if not long_lived_failures:
         failures.append("self-test: unversioned static assets with long immutable max-age must fail")
@@ -1977,10 +2338,77 @@ def run_gate_self_tests():
     if not any("/social/" in err or "/index.html" in err for err in html_leak_failures):
         failures.append("self-test: catch-all static Cache-Control leaking to HTML must fail")
     admin_override_headers = dict(valid_static_headers)
-    admin_override_headers["/admin/assets/(.*)"] = revalidate_headers
+    admin_override_headers[ADMIN_ASSET_IMMUTABLE_SOURCE] = revalidate_headers
     _, admin_override_failures = validate_static_asset_cache_headers(admin_override_headers)
     if not admin_override_failures:
         failures.append("self-test: /admin/assets immutable override must fail when replaced by must-revalidate")
+    unexcluded_social_headers = dict(valid_static_headers)
+    del unexcluded_social_headers[UNVERSIONED_SOCIAL_REVALIDATE_SOURCE]
+    unexcluded_social_headers[r"/social/(.*)\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)"] = revalidate_headers
+    _, unexcluded_social_failures = validate_static_asset_cache_headers(unexcluded_social_headers)
+    if not unexcluded_social_failures:
+        failures.append("self-test: /social revalidate rule covering the versioned tree must fail")
+    missing_versioned_headers = dict(valid_static_headers)
+    del missing_versioned_headers[VERSIONED_SOCIAL_IMMUTABLE_SOURCE]
+    _, missing_versioned_failures = validate_static_asset_cache_headers(missing_versioned_headers)
+    if not missing_versioned_failures:
+        failures.append("self-test: missing versioned /social/v immutability rule must fail")
+    broad_versioned_headers = dict(valid_static_headers)
+    del broad_versioned_headers[VERSIONED_SOCIAL_IMMUTABLE_SOURCE]
+    broad_versioned_headers[r"/social/v/(.*)"] = immutable_headers
+    _, broad_versioned_failures = validate_static_asset_cache_headers(broad_versioned_headers)
+    if not broad_versioned_failures:
+        failures.append("self-test: catch-all /social/v/(.*) immutable rule must fail")
+    swr_versioned_headers = dict(valid_static_headers)
+    swr_versioned_headers[VERSIONED_SOCIAL_IMMUTABLE_SOURCE] = swr_headers
+    _, swr_versioned_failures = validate_static_asset_cache_headers(swr_versioned_headers)
+    if not swr_versioned_failures:
+        failures.append("self-test: stale-while-revalidate on the versioned tree must fail")
+
+    # Versioned-shell validator regressions (HTML -> manifest references).
+    fake_shell_manifest = {
+        "version": "0123456789ab",
+        "prefix": "/social/v/0123456789ab/",
+        "files": [
+            {"path": "social/social-app.js"},
+            {"path": "social/social.css"},
+            {"path": "assets/fonts/nexa-fonts.css"},
+            {"path": "favicon.svg"},
+        ],
+    }
+    vp = "/social/v/0123456789ab/"
+    good_shell = (
+        '<link rel="manifest" href="/manifest.webmanifest">'
+        f'<link rel="icon" href="{vp}favicon.svg">'
+        f'<link rel="stylesheet" href="{vp}assets/fonts/nexa-fonts.css">'
+        f'<link rel="stylesheet" href="{vp}social/social.css">'
+        f'<link rel="modulepreload" href="{vp}social/social-app.js">'
+        f'<script type="module" src="{vp}social/social-app.js"></script>'
+    )
+    if versioned_social_shell_failures(good_shell, fake_shell_manifest, lambda _rel: True):
+        failures.append("self-test: valid versioned shell references must pass")
+    stale_shell = good_shell.replace("0123456789ab/social/social.css", "ffffffffffff/social/social.css")
+    if not versioned_social_shell_failures(stale_shell, fake_shell_manifest, lambda _rel: True):
+        failures.append("self-test: stale versioned shell URL must fail")
+    unversioned_shell = good_shell.replace(f'href="{vp}social/social.css"', 'href="/social/social.css"')
+    if not versioned_social_shell_failures(unversioned_shell, fake_shell_manifest, lambda _rel: True):
+        failures.append("self-test: unversioned stylesheet in versioned shell must fail")
+    if not versioned_social_shell_failures(
+        good_shell,
+        fake_shell_manifest,
+        lambda rel: rel != "social/v/0123456789ab/social/social-app.js",
+    ):
+        failures.append("self-test: shell reference to a missing versioned file must fail")
+    unversioned_entry = good_shell.replace(
+        f'type="module" src="{vp}social/social-app.js"', 'type="module" src="/social/social-app.js"'
+    )
+    if not versioned_social_shell_failures(unversioned_entry, fake_shell_manifest, lambda _rel: True):
+        failures.append("self-test: unversioned module entry must fail")
+    manifest_version_shell = good_shell.replace(
+        'href="/manifest.webmanifest"', f'href="{vp}manifest.webmanifest"'
+    )
+    if not versioned_social_shell_failures(manifest_version_shell, fake_shell_manifest, lambda _rel: True):
+        failures.append("self-test: versioned manifest link must fail")
 
     fixed_invite_join = (
         '<a class="skip-link" id="join-skip" href="#main"><span lang="vi">Bỏ qua</span>'
@@ -2775,6 +3203,10 @@ def main():
     # 5. Security headers and rewrites in vercel.json
     f5 = test_vercel_headers(vercel_data)
     all_failures.extend(f5)
+
+    # 5a. Content-hashed Social asset tree, manifest and rewritten shell
+    f_versioned = test_versioned_social_assets()
+    all_failures.extend(f_versioned)
 
     f5b = test_vercel_ignore_command(vercel_data)
     all_failures.extend(f5b)
