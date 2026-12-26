@@ -6,6 +6,23 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.123] - 2026-12-26
+
+- **6-language localization (`vi`, `en`, `ja`, `ko`, `zh`/`zh-CN`, `es`)**:
+  - **Android**: added `ja`, `ko`, `zh-rCN`, and `es` string resources (24 XML files per locale), updated `LanguageOption`, `LanguageLabels`, `LanguageSettingsFragment`, and `locales_config.xml`, extended `check-android-strings.py` for CJK plural forms, reordered positional placeholders, and Spanish cognates, and narrowed `InterFontSubsetContractTest` to exclude only CJK system-fallback Unicode blocks while keeping Latin/Vietnamese/Spanish/UI symbol coverage enforced.
+  - **Web Social (`site/social/`)**: added lazy-loaded `i18n/registry.js` and 4 locale bundles (`ja.js` `83.1 KiB`, `ko.js` `75.8 KiB`, `es.js` `70.4 KiB`, `zh.js` `62.4 KiB`, 22 namespaces / 1,341 string keys each), wired `resolveCopy` across all dictionary modules, added language switcher buttons and `modulepreload` for `i18n/registry.js`, and added `tools/site-tests/social-i18n.test.mjs`.
+  - **Admin Web (`admin-web/` → `site/admin/`)**: generalized the lazy locale loader for `vi`, `ja`, `ko`, `zh`, and `es` with full key/placeholder parity across all 1,518 keys (`index-DEmWnIhv.js` reduced to `152.4 KiB`, down 67.3% from `466.0 KiB` in `v1.2.121`; lazy locale chunks `zh` `69.3 KiB`, `es` `77.7 KiB`, `ko` `78.9 KiB`, `vi` `83.2 KiB`, `ja` `85.4 KiB`).
+  - **Desktop**: expanded `preferences.js`, `menu-labels.js`, `offline.js`, `offline-init.js`, and `google-oauth.js` to support all 6 languages.
+  - **Server transactional email**: added `ja`, `ko`, `zh`, and `es` templates for OTP and Welcome emails (`OtpMailContent`, `WelcomeMailContent`) with unit tests.
+  - **Public site fallback**: updated `site/lang.js` so `ja`/`ko`/`zh`/`es` values in `localStorage['social.language']` display English on the bilingual public site without overwriting the user's Social preference.
+- **10-lane performance, reliability & database cleanup wave**:
+  - **Database (`V105__drop_redundant_indexes.sql`)**: dropped 9 redundant btree indexes already covered by wider/unique constraints while keeping covering indexes and `idx_user_device_tokens_token`; updated migration docs and tests to `V1–V105`.
+  - **Server ops & scheduling**: isolated `AdminAuditExportJob` onto a dedicated single-thread scheduler with a 2 s poll budget and lower memory footprint (default `16 MiB` / Render `8 MiB`, `25,000` rows, allocation-free UTF-8 byte counting, single String bind); added early-stop eviction in `RateLimitService.evictExpired`; tuned idle poller defaults (audit export `5 s → 30 s`, bot webhook worker `250 ms → 1000 ms`).
+  - **Server media & RAG**: reduced media authorization queries, bounded variant rendering, extended immutable cache TTLs, trimmed RAG retrieval cliffs, and consolidated message page sidecar reads.
+  - **Web Social & Chat**: fingerprinted Social assets for immutable `/social/v/<hash>/` caching, eliminated signed-in reload CLS, trimmed idle prefetch, slowed live polling, updated chat rows in place, and lazy-loaded chat feature modules.
+  - **Android**: gated polling on STOMP, resumed Shorts in place, trimmed startup/chat requests, and subsetted the packaged Inter variable font for Latin + Vietnamese.
+  - **CI & ops**: added container layer caching, workflow hardening, log rotation, and JVM/DB alert definitions.
+
 ## [1.2.122] - 2026-12-26
 
 - **Database hotpath indexes (`V104__runtime_hotpath_indexes.sql`)**:
