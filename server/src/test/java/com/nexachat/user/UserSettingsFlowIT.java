@@ -245,6 +245,40 @@ public class UserSettingsFlowIT {
     }
 
     @Test
+    public void quietHoursPushMuteAndPreferredLanguagePersistAndPropagateToEmailRecipients() throws Exception {
+        String email = "locale-" + UUID.randomUUID() + "@example.test";
+        user.changeEmail(email);
+        user.verifyEmail(Instant.now());
+        userRepository.saveAndFlush(user);
+
+        String muteUntil = Instant.now().plus(java.time.Duration.ofHours(4)).toString();
+        mockMvc.perform(patch(SETTINGS_URI)
+                        .header("Authorization", bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"emailNotifications\":true,\"quietHoursEnabled\":true,"
+                                + "\"quietHoursStartMinute\":1380,\"quietHoursEndMinute\":420,"
+                                + "\"quietHoursTimezone\":\"Asia/Ho_Chi_Minh\","
+                                + "\"pushMutedUntil\":\"" + muteUntil + "\","
+                                + "\"preferredLanguage\":\"ja\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.quietHoursEnabled").value(true))
+                .andExpect(jsonPath("$.quietHoursStartMinute").value(1380))
+                .andExpect(jsonPath("$.quietHoursEndMinute").value(420))
+                .andExpect(jsonPath("$.quietHoursTimezone").value("Asia/Ho_Chi_Minh"))
+                .andExpect(jsonPath("$.preferredLanguage").value("ja"));
+
+        assertThat(userRepository.findActiveVerifiedEmailRecipients())
+                .anyMatch(r -> r.userId().equals(user.getId()) && "ja".equals(r.preferredLanguage()));
+        assertThat(userRepository.findPushSilenceConfigsByIdIn(List.of(user.getId())))
+                .hasSize(1)
+                .allSatisfy(cfg -> assertThat(cfg.quietHoursEnabled()).isTrue());
+
+        assertThat(userRepository.disableEmailNotificationsById(user.getId())).isEqualTo(1);
+        assertThat(userRepository.findActiveVerifiedEmailRecipients())
+                .noneMatch(r -> r.userId().equals(user.getId()));
+    }
+
+    @Test
     public void settingsRequireAuthenticationForGetAndPatch() throws Exception {
         mockMvc.perform(get(SETTINGS_URI))
                 .andExpect(status().isUnauthorized());

@@ -1,7 +1,9 @@
 package com.nexachat.notification.listener;
 
 
+import com.nexachat.notification.model.PushSilenceConfig;
 import com.nexachat.notification.support.DeviceTokenOwners;
+import com.nexachat.notification.support.NotificationQuietPolicy;
 import com.nexachat.notification.service.FcmPushService;
 import com.nexachat.notification.entity.UserDeviceToken;
 import com.nexachat.notification.repository.UserDeviceTokenRepository;
@@ -173,6 +175,24 @@ public class NotificationEventListener {
             if (presenceState.isActiveIn(memberId, conversationId,
                     activeFocusTtlMillis, clock.millis())) {
                 focusedRecipients.add(memberId);
+            }
+        }
+        if (candidates.isEmpty()) return;
+        // Respect quiet hours and quick push mute for ordinary messages; keep
+        // safety-critical group subject notices (removal / role change) deliverable.
+        List<PushSilenceConfig> silenceConfigs = userRepository.findPushSilenceConfigsByIdIn(candidates);
+        if (silenceConfigs != null && !silenceConfigs.isEmpty()) {
+            Instant now = clock.instant();
+            for (PushSilenceConfig config : silenceConfigs) {
+                if (config == null || config.userId() == null) {
+                    continue;
+                }
+                if (config.userId().equals(subjectUserId)) {
+                    continue;
+                }
+                if (NotificationQuietPolicy.isSilenced(config, now)) {
+                    candidates.remove(config.userId());
+                }
             }
         }
         if (candidates.isEmpty()) return;
@@ -353,6 +373,9 @@ public class NotificationEventListener {
             return;
         }
         if (!isRelationshipCritical(event.kind()) && !recipient.isSocialNotificationsEnabled()) {
+            return;
+        }
+        if (NotificationQuietPolicy.isSilenced(recipient, clock.instant())) {
             return;
         }
         List<UserDeviceToken> activeTokens = ownedDevices(

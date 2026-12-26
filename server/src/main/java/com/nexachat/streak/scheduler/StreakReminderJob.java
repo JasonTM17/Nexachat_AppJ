@@ -2,6 +2,7 @@ package com.nexachat.streak.scheduler;
 
 import com.nexachat.notification.service.DeviceTokenService;
 import com.nexachat.notification.service.FcmGateway;
+import com.nexachat.notification.support.NotificationQuietPolicy;
 import com.nexachat.ops.support.ScheduledAdvisoryLock;
 import com.nexachat.ops.support.ScheduledLockIds;
 import org.slf4j.Logger;
@@ -53,7 +54,10 @@ public class StreakReminderJob {
     /** Best at-risk chain per opted-in user who has not sent today. */
     private static final String CANDIDATES = """
             SELECT DISTINCT ON (side.user_id)
-                   side.user_id, cs.conversation_id, peer.display_name AS peer_name, cs.count
+                   side.user_id, cs.conversation_id, peer.display_name AS peer_name, cs.count,
+                   me.quiet_hours_enabled, me.quiet_hours_start_minute,
+                   me.quiet_hours_end_minute, me.quiet_hours_timezone,
+                   me.push_muted_until
             FROM conversation_streaks cs
             CROSS JOIN LATERAL (VALUES
                     (cs.user_low_id, cs.user_high_id, cs.low_day),
@@ -64,6 +68,7 @@ public class StreakReminderJob {
                  AND us.reminder_sent_day IS DISTINCT FROM CAST(:today AS date)
             JOIN users me ON me.id = side.user_id
                  AND me.deleted_at IS NULL AND me.suspended_at IS NULL
+                 AND (me.push_muted_until IS NULL OR me.push_muted_until <= :now)
             JOIN users peer ON peer.id = side.peer_id AND peer.deleted_at IS NULL
             JOIN conversation_members cm ON cm.conversation_id = cs.conversation_id
                  AND cm.user_id = side.user_id
@@ -101,7 +106,13 @@ public class StreakReminderJob {
                       AND o.updated_at > t.updated_at)
             """;
 
-    private record Candidate(UUID userId, UUID conversationId, String peerName, int count) {
+    private record Candidate(UUID userId, UUID conversationId, String peerName, int count,
+                             boolean quietHoursEnabled, int quietHoursStartMinute,
+                             int quietHoursEndMinute, String quietHoursTimezone,
+                             Instant pushMutedUntil) {
+        Candidate(UUID userId, UUID conversationId, String peerName, int count) {
+            this(userId, conversationId, peerName, count, false, 1380, 420, "UTC", null);
+        }
     }
 
     private final JdbcTemplate jdbc;
@@ -160,6 +171,16 @@ public class StreakReminderJob {
             }
             int progressed = 0;
             for (Candidate candidate : batch) {
+                if (NotificationQuietPolicy.isSilenced(
+                        candidate.quietHoursEnabled(),
+                        candidate.quietHoursStartMinute(),
+                        candidate.quietHoursEndMinute(),
+                        candidate.quietHoursTimezone(),
+                        candidate.pushMutedUntil(),
+                        now)) {
+                    skippedWithoutOwnedToken.add(candidate.userId());
+                    continue;
+                }
                 List<String> tokens = ownedTokens(candidate.userId());
                 if (tokens.isEmpty()) {
                     // Nothing to push to: remember the skip for this run and
@@ -189,9 +210,15 @@ public class StreakReminderJob {
                 .addValue("now", OffsetDateTime.ofInstant(now, ZoneOffset.UTC))
                 .addValue("minCount", properties.getReminderMinCount())
                 .addValue("batch", properties.getReminderBatchSize());
-        return named.query(CANDIDATES, params, (rs, row) -> new Candidate(
-                rs.getObject("user_id", UUID.class), rs.getObject("conversation_id", UUID.class),
-                rs.getString("peer_name"), rs.getInt("count")));
+        return named.query(CANDIDATES, params, (rs, row) -> {
+            java.sql.Timestamp mutedTs = rs.getTimestamp("push_muted_until");
+            return new Candidate(
+                    rs.getObject("user_id", UUID.class), rs.getObject("conversation_id", UUID.class),
+                    rs.getString("peer_name"), rs.getInt("count"),
+                    rs.getBoolean("quiet_hours_enabled"), rs.getInt("quiet_hours_start_minute"),
+                    rs.getInt("quiet_hours_end_minute"), rs.getString("quiet_hours_timezone"),
+                    mutedTs == null ? null : mutedTs.toInstant());
+        });
     }
 
     /** Atomic once-per-day claim; only the caller that flips the day may push. */

@@ -101,6 +101,27 @@ public class User {
     @Column(name = "email_notifications_enabled", nullable = false)
     private boolean emailNotificationsEnabled;
 
+    /** Scheduled quiet hours for non-call push notifications (V107). */
+    @Column(name = "quiet_hours_enabled", nullable = false)
+    private boolean quietHoursEnabled;
+
+    @Column(name = "quiet_hours_start_minute", nullable = false)
+    private short quietHoursStartMinute = 1380;
+
+    @Column(name = "quiet_hours_end_minute", nullable = false)
+    private short quietHoursEndMinute = 420;
+
+    @Column(name = "quiet_hours_timezone", nullable = false, length = 64)
+    private String quietHoursTimezone = "UTC";
+
+    /** Quick mute expiration for non-call push notifications (V107). */
+    @Column(name = "push_muted_until")
+    private Instant pushMutedUntil;
+
+    /** Preferred UI/email language code (vi, en, ja, ko, zh, es) synced from clients (V107). */
+    @Column(name = "preferred_language", length = 16)
+    private String preferredLanguage;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -316,6 +337,54 @@ public class User {
 
     public void changeEmailNotificationsEnabled(boolean enabled) {
         this.emailNotificationsEnabled = enabled;
+    }
+
+    public boolean isQuietHoursEnabled() {
+        return quietHoursEnabled;
+    }
+
+    public void changeQuietHoursEnabled(boolean enabled) {
+        this.quietHoursEnabled = enabled;
+    }
+
+    public int getQuietHoursStartMinute() {
+        return quietHoursStartMinute;
+    }
+
+    public void changeQuietHoursStartMinute(int minute) {
+        this.quietHoursStartMinute = (short) minute;
+    }
+
+    public int getQuietHoursEndMinute() {
+        return quietHoursEndMinute;
+    }
+
+    public void changeQuietHoursEndMinute(int minute) {
+        this.quietHoursEndMinute = (short) minute;
+    }
+
+    public String getQuietHoursTimezone() {
+        return quietHoursTimezone;
+    }
+
+    public void changeQuietHoursTimezone(String timezone) {
+        this.quietHoursTimezone = timezone;
+    }
+
+    public Instant getPushMutedUntil() {
+        return pushMutedUntil;
+    }
+
+    public void changePushMutedUntil(Instant pushMutedUntil) {
+        this.pushMutedUntil = pushMutedUntil;
+    }
+
+    public String getPreferredLanguage() {
+        return preferredLanguage;
+    }
+
+    public void changePreferredLanguage(String preferredLanguage) {
+        this.preferredLanguage = preferredLanguage;
     }
 
     public void changeDisplayName(String displayName) {

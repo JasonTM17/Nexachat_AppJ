@@ -97,7 +97,9 @@ spring:
       connection-timeout: 30000
       validation-timeout: 5000
       max-lifetime: 1800000
-      keepalive-time: 300000
+      # Keep pooled connections warm across Azure PG Flexible Server idle NAT/firewall
+      # timeouts to avoid multi-second cold reconnect spikes (e.g. login lookups).
+      keepalive-time: 120000
       leak-detection-threshold: 60000
       # Bound runaway statements and lock waits on every pooled connection so
       # one pathological query cannot pin the small pool. Retention jobs set a

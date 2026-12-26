@@ -6,6 +6,7 @@ import com.nexachat.conversation.repository.ConversationMemberRepository;
 import com.nexachat.presence.support.PresenceSessionState;
 import com.nexachat.presence.event.UserPresenceChangedEvent;
 import com.nexachat.streak.service.StreakService;
+import com.nexachat.user.dto.UpdateUserSettingsRequest;
 import com.nexachat.user.dto.UserSettingsResponse;
 import com.nexachat.ws.support.StompFrameAuthContext;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,14 +15,25 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import java.time.DateTimeException;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import com.nexachat.user.entity.User;
 import com.nexachat.user.event.UserPresenceVisibilityChangedEvent;
 import com.nexachat.user.repository.UserBlockRepository;
 import com.nexachat.user.repository.UserRepository;
 import com.nexachat.user.support.ActiveUserSupport;
+
 @Service
 public class UserSettingsService {
+
+    private static final Duration MAX_PUSH_MUTE_DURATION = Duration.ofDays(30);
+    private static final Set<String> SUPPORTED_PREFERRED_LANGUAGES =
+            Set.of("vi", "en", "ja", "ko", "zh", "es");
 
     private final UserRepository userRepository;
     private final ConversationMemberRepository memberRepository;
@@ -119,20 +131,24 @@ public class UserSettingsService {
             Boolean streakReminders,
             Boolean socialNotifications,
             Boolean emailNotifications) {
+        return updateSettings(userId, new UpdateUserSettingsRequest(
+                showPresence, showSeen, aiSummaryConsent, translateTargetLang,
+                streakReminders, socialNotifications, emailNotifications));
+    }
+
+    @Transactional
+    public UserSettingsResponse updateSettings(UUID userId, UpdateUserSettingsRequest request) {
         User user = findUserForUpdate(userId);
-        if (showPresence != null) {
+        Instant now = Instant.now();
+        if (request.showPresence() != null) {
+            boolean showPresence = request.showPresence();
             boolean changed = user.isShowPresence() != showPresence;
             user.changeShowPresence(showPresence);
-            // A repeated hide is also a retry: the previous after-commit RTDB
-            // deny may have failed after this SQL preference was committed.
             if (changed || !showPresence) {
                 eventPublisher.publishEvent(new UserPresenceVisibilityChangedEvent(userId, showPresence));
             }
             if (changed && sessionState.isOnline(userId)) {
                 java.util.List<UUID> peers = memberRepository.findDirectPeerUserIds(userId);
-                // V38: the visibility-flip broadcast honors the same block
-                // audience as connect/disconnect — an edge in either
-                // direction removes the peer from the update.
                 java.util.Set<UUID> hidden = new java.util.HashSet<>(
                         blockRepository.findRelatedIdsEitherDirection(userId, peers));
                 if (!hidden.isEmpty()) {
@@ -142,8 +158,8 @@ public class UserSettingsService {
                         userId, showPresence, null, peers));
             }
         }
-        if (showSeen != null) {
-            user.changeShowSeen(showSeen);
+        if (request.showSeen() != null) {
+            user.changeShowSeen(request.showSeen());
             if (stompFrameAuthContext != null) {
                 if (TransactionSynchronizationManager.isSynchronizationActive()) {
                     TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
@@ -157,13 +173,11 @@ public class UserSettingsService {
                 }
             }
         }
-        if (aiSummaryConsent != null) {
-            user.changeAiSummaryConsent(aiSummaryConsent);
+        if (request.aiSummaryConsent() != null) {
+            user.changeAiSummaryConsent(request.aiSummaryConsent());
         }
-        if (translateTargetLang != null) {
-            // Blank clears the override; otherwise the code must be a language
-            // the translate feature actually offers.
-            String lang = translateTargetLang.isBlank() ? null : translateTargetLang;
+        if (request.translateTargetLang() != null) {
+            String lang = request.translateTargetLang().isBlank() ? null : request.translateTargetLang();
             if (lang != null && !com.nexachat.translate.model.TranslationLanguage.isSupported(lang)) {
                 throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                         "Unsupported target language");
@@ -171,16 +185,81 @@ public class UserSettingsService {
             user.changeTranslateTargetLang(lang == null ? null
                     : com.nexachat.translate.model.TranslationLanguage.of(lang).orElseThrow().code());
         }
-        if (streakReminders != null && streakService != null) {
-            streakService.setReminderEnabled(userId, streakReminders);
+        if (request.streakReminders() != null && streakService != null) {
+            streakService.setReminderEnabled(userId, request.streakReminders());
         }
-        if (socialNotifications != null) {
-            user.changeSocialNotificationsEnabled(socialNotifications);
+        if (request.socialNotifications() != null) {
+            user.changeSocialNotificationsEnabled(request.socialNotifications());
         }
-        if (emailNotifications != null) {
-            user.changeEmailNotificationsEnabled(emailNotifications);
+        if (request.emailNotifications() != null) {
+            user.changeEmailNotificationsEnabled(request.emailNotifications());
         }
-        return toResponse(user);
+        if (request.quietHoursEnabled() != null) {
+            user.changeQuietHoursEnabled(request.quietHoursEnabled());
+        }
+        if (request.quietHoursStartMinute() != null) {
+            int start = request.quietHoursStartMinute();
+            if (start < 0 || start > 1439) {
+                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                        "quietHoursStartMinute must be between 0 and 1439");
+            }
+            user.changeQuietHoursStartMinute(start);
+        }
+        if (request.quietHoursEndMinute() != null) {
+            int end = request.quietHoursEndMinute();
+            if (end < 0 || end > 1439) {
+                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                        "quietHoursEndMinute must be between 0 and 1439");
+            }
+            user.changeQuietHoursEndMinute(end);
+        }
+        if (request.quietHoursTimezone() != null) {
+            String tz = request.quietHoursTimezone().trim();
+            if (tz.isEmpty()) {
+                user.changeQuietHoursTimezone("UTC");
+            } else {
+                try {
+                    user.changeQuietHoursTimezone(ZoneId.of(tz).getId());
+                } catch (DateTimeException ex) {
+                    throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                            "Invalid quiet hours timezone");
+                }
+            }
+        }
+        if (Boolean.TRUE.equals(request.clearPushMute())) {
+            user.changePushMutedUntil(null);
+        } else if (request.pushMutedUntil() != null) {
+            Instant until = request.pushMutedUntil();
+            if (until.isAfter(now.plus(MAX_PUSH_MUTE_DURATION))) {
+                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                        "pushMutedUntil cannot exceed 30 days from now");
+            }
+            user.changePushMutedUntil(until.isAfter(now) ? until : null);
+        }
+        if (request.preferredLanguage() != null) {
+            String normalized = normalizePreferredLanguage(request.preferredLanguage());
+            if (normalized != null && !SUPPORTED_PREFERRED_LANGUAGES.contains(normalized)) {
+                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                        "Unsupported preferred language");
+            }
+            user.changePreferredLanguage(normalized);
+        }
+        return toResponse(user, now);
+    }
+
+    public static String normalizePreferredLanguage(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim().toLowerCase(Locale.ROOT).replace('_', '-');
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        if (trimmed.startsWith("zh")) {
+            return "zh";
+        }
+        int dash = trimmed.indexOf('-');
+        return dash > 0 ? trimmed.substring(0, dash) : trimmed;
     }
 
     @Transactional(readOnly = true)
@@ -194,10 +273,28 @@ public class UserSettingsService {
     }
 
     private UserSettingsResponse toResponse(User user) {
+        return toResponse(user, Instant.now());
+    }
+
+    private UserSettingsResponse toResponse(User user, Instant now) {
         boolean streakReminders = streakService != null
                 && streakService.reminderEnabled(user.getId());
-        return new UserSettingsResponse(user.isShowPresence(), user.isShowSeen(),
-                user.isAiSummaryConsent(), user.getTranslateTargetLang(), streakReminders,
-                user.isSocialNotificationsEnabled(), user.isEmailNotificationsEnabled());
+        Instant mutedUntil = user.getPushMutedUntil();
+        Instant activeMutedUntil = (mutedUntil != null && mutedUntil.isAfter(now)) ? mutedUntil : null;
+        String tz = user.getQuietHoursTimezone();
+        return new UserSettingsResponse(
+                user.isShowPresence(),
+                user.isShowSeen(),
+                user.isAiSummaryConsent(),
+                user.getTranslateTargetLang(),
+                streakReminders,
+                user.isSocialNotificationsEnabled(),
+                user.isEmailNotificationsEnabled(),
+                user.isQuietHoursEnabled(),
+                user.getQuietHoursStartMinute(),
+                user.getQuietHoursEndMinute(),
+                (tz == null || tz.isBlank()) ? "UTC" : tz,
+                activeMutedUntil,
+                user.getPreferredLanguage());
     }
 }

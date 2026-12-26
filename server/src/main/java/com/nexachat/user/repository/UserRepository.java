@@ -49,7 +49,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     /** Active, non-suspended, opted-in accounts with verified email addresses for broadcast notices. */
     @Query("""
-            SELECT new com.nexachat.mail.model.EmailRecipient(u.id, u.email, u.displayName)
+            SELECT new com.nexachat.mail.model.EmailRecipient(u.id, u.email, u.displayName, u.preferredLanguage)
             FROM User u
             WHERE u.deletedAt IS NULL
               AND u.suspendedAt IS NULL
@@ -59,6 +59,22 @@ public interface UserRepository extends JpaRepository<User, UUID> {
             ORDER BY u.id
             """)
     List<com.nexachat.mail.model.EmailRecipient> findActiveVerifiedEmailRecipients();
+
+    /** Disables non-essential email notifications for RFC 8058 one-click unsubscribe. */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE User u SET u.emailNotificationsEnabled = false WHERE u.id = :id AND u.deletedAt IS NULL")
+    int disableEmailNotificationsById(@Param("id") UUID id);
+
+    /** Batch-reads push silence settings (quiet hours & quick mute) for notification fan-out. */
+    @Query("""
+            SELECT new com.nexachat.notification.model.PushSilenceConfig(
+                u.id, u.quietHoursEnabled, CAST(u.quietHoursStartMinute AS integer),
+                CAST(u.quietHoursEndMinute AS integer), u.quietHoursTimezone, u.pushMutedUntil)
+            FROM User u
+            WHERE u.id IN :ids AND u.deletedAt IS NULL
+            """)
+    List<com.nexachat.notification.model.PushSilenceConfig> findPushSilenceConfigsByIdIn(
+            @Param("ids") java.util.Collection<UUID> ids);
 
     /** Count of active, non-suspended, opted-in accounts eligible for broadcast emails. */
     @Query("""

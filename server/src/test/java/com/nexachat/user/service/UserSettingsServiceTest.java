@@ -182,6 +182,57 @@ public class UserSettingsServiceTest {
         verify(eventPublisher, times(2)).publishEvent(new UserPresenceVisibilityChangedEvent(userId, false));
     }
 
+    @Test
+    public void quietHoursPushMuteAndPreferredLanguageValidateAndPersist() {
+        UserRepository repository = mock(UserRepository.class);
+        UserSettingsService service = service(repository, mock(ConversationMemberRepository.class),
+                mock(PresenceSessionState.class), mock(ApplicationEventPublisher.class));
+        UUID userId = UUID.randomUUID();
+        User user = User.create("+84901112299", "hash", "User");
+        when(repository.findById(userId)).thenReturn(Optional.of(user));
+        when(repository.findByIdForUpdate(userId)).thenReturn(Optional.of(user));
+
+        var req = new com.nexachat.user.dto.UpdateUserSettingsRequest(
+                null, null, null, null, null, null, null,
+                true, 22 * 60 + 30, 6 * 60 + 45, "Asia/Ho_Chi_Minh",
+                java.time.Instant.now().plus(java.time.Duration.ofHours(2)), null, "zh-CN");
+        var updated = service.updateSettings(userId, req);
+        assertThat(updated.quietHoursEnabled()).isTrue();
+        assertThat(updated.quietHoursStartMinute()).isEqualTo(22 * 60 + 30);
+        assertThat(updated.quietHoursEndMinute()).isEqualTo(6 * 60 + 45);
+        assertThat(updated.quietHoursTimezone()).isEqualTo("Asia/Ho_Chi_Minh");
+        assertThat(updated.pushMutedUntil()).isNotNull();
+        assertThat(updated.preferredLanguage()).isEqualTo("zh");
+
+        var cleared = service.updateSettings(userId, new com.nexachat.user.dto.UpdateUserSettingsRequest(
+                null, null, null, null, null, null, null,
+                null, null, null, null, null, true, "  "));
+        assertThat(cleared.pushMutedUntil()).isNull();
+        assertThat(cleared.preferredLanguage()).isNull();
+
+        assertThatThrownBy(() -> service.updateSettings(userId, new com.nexachat.user.dto.UpdateUserSettingsRequest(
+                null, null, null, null, null, null, null,
+                null, 1440, null, null, null, null, null)))
+                .isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        assertThatThrownBy(() -> service.updateSettings(userId, new com.nexachat.user.dto.UpdateUserSettingsRequest(
+                null, null, null, null, null, null, null,
+                null, null, null, "Not/AZone", null, null, null)))
+                .isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        assertThatThrownBy(() -> service.updateSettings(userId, new com.nexachat.user.dto.UpdateUserSettingsRequest(
+                null, null, null, null, null, null, null,
+                null, null, null, null, null, null, "fr")))
+                .isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        assertThatThrownBy(() -> service.updateSettings(userId, new com.nexachat.user.dto.UpdateUserSettingsRequest(
+                null, null, null, null, null, null, null,
+                null, null, null, null,
+                java.time.Instant.now().plus(java.time.Duration.ofDays(31)), null, null)))
+                .isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+    }
+
     private static UserSettingsService service(UserRepository repository,
                                                ConversationMemberRepository memberRepository,
                                                PresenceSessionState sessionState,

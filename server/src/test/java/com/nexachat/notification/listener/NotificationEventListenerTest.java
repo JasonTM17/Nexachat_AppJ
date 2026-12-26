@@ -557,6 +557,40 @@ class NotificationEventListenerTest {
                 eq(mutedId), eq(List.of(token)), eq(conversationId), eq(occurred.toEpochMilli()));
     }
 
+    @Test
+    void silencedRecipientDoesNotReceiveOrdinaryMessageOrSocialPushButCallsStillRing() {
+        MessageResponse message = message(Message.Type.TEXT, 99L);
+        when(memberRepository.findPushRecipients(eq(conversationId), any(Instant.class), any(Instant.class)))
+                .thenReturn(List.of(new PushRecipientRow(senderId, false),
+                        new PushRecipientRow(recipientId, false)));
+        when(userRepository.findPushSilenceConfigsByIdIn(any()))
+                .thenReturn(List.of(new com.nexachat.notification.model.PushSilenceConfig(
+                        recipientId, false, 1380, 420, "UTC",
+                        Instant.parse("2026-11-11T15:00:00Z"))));
+
+        listener.onMessageCreated(new MessageCreatedEvent(conversationId, message));
+        verify(fcmPushService, never()).sendNewMessageNotification(
+                any(), any(), any(), any(), anyLong(), any(), anyBoolean());
+
+        User mutedUser = mock(User.class);
+        when(mutedUser.getDeletedAt()).thenReturn(null);
+        when(mutedUser.getSuspendedAt()).thenReturn(null);
+        when(mutedUser.isSocialNotificationsEnabled()).thenReturn(true);
+        when(mutedUser.getPushMutedUntil()).thenReturn(Instant.parse("2026-11-11T15:00:00Z"));
+        when(userRepository.findById(recipientId)).thenReturn(Optional.of(mutedUser));
+        listener.onActivityCreated(new ActivityCreatedEvent(
+                UUID.randomUUID(), recipientId, senderId, ActivityKind.POST_REACTION, UUID.randomUUID()));
+        verify(fcmPushService, never()).sendSocialActivityNotification(
+                any(), any(), any(), any(), any(), any(), any());
+
+        UUID callId = UUID.randomUUID();
+        stubRingingCall(callId, recipientId);
+        listener.onCallRinging(new CallRingingEvent(callId));
+        verify(fcmPushService).sendCallInviteNotification(
+                eq(recipientId), eq(callId), eq(conversationId), eq(callerId),
+                eq("Caller"), eq("AUDIO"), anyLong());
+    }
+
     private static UserDeviceToken sharedRow(Instant updatedAt, UUID ownerId) {
         UserDeviceToken row = mock(UserDeviceToken.class);
         when(row.getToken()).thenReturn("shared-device-token");

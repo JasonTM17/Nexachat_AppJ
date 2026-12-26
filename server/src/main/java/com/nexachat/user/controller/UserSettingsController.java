@@ -32,10 +32,7 @@ public class UserSettingsController {
     @PatchMapping
     public UserSettingsResponse update(@AuthenticationPrincipal JwtPrincipal principal,
                                        @Valid @RequestBody UpdateUserSettingsRequest request) {
-        return settingsService.updateSettings(requireUserId(principal),
-                request.showPresence(), request.showSeen(), request.aiSummaryConsent(),
-                request.translateTargetLang(), request.streakReminders(),
-                request.socialNotifications(), request.emailNotifications());
+        return settingsService.updateSettings(requireUserId(principal), request);
     }
 
     private static UUID requireUserId(JwtPrincipal principal) {
