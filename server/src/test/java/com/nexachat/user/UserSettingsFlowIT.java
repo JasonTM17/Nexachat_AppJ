@@ -3,6 +3,7 @@ package com.nexachat.user;
 import com.nexachat.testutil.ItPhoneRanges;
 import com.nexachat.auth.service.JwtService;
 import com.nexachat.common.dto.JwtPrincipal;
+import com.nexachat.mail.service.EmailUnsubscribeTokenService;
 import com.nexachat.summary.service.PreparedSummaryProvider;
 import com.nexachat.summary.repository.SummaryConsentRepository;
 import com.nexachat.summary.model.SummaryFallbackReason;
@@ -36,6 +37,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import com.nexachat.user.entity.User;
@@ -108,6 +110,8 @@ public class UserSettingsFlowIT {
     private SummaryConsentRepository summaryConsentRepository;
     @Autowired
     private SummaryProviderSelector summaryProviderSelector;
+    @Autowired
+    private EmailUnsubscribeTokenService emailUnsubscribeTokenService;
 
     private User user;
     private String accessToken;
@@ -273,7 +277,14 @@ public class UserSettingsFlowIT {
                 .hasSize(1)
                 .allSatisfy(cfg -> assertThat(cfg.quietHoursEnabled()).isTrue());
 
-        assertThat(userRepository.disableEmailNotificationsById(user.getId())).isEqualTo(1);
+        String unsubscribeToken = emailUnsubscribeTokenService.createToken(user.getId());
+        mockMvc.perform(get("/api/v1/mail/unsubscribe").param("token", unsubscribeToken))
+                .andExpect(status().isOk());
+        assertThat(userRepository.findActiveVerifiedEmailRecipients())
+                .anyMatch(r -> r.userId().equals(user.getId()));
+
+        mockMvc.perform(post("/api/v1/mail/unsubscribe").param("token", unsubscribeToken))
+                .andExpect(status().isOk());
         assertThat(userRepository.findActiveVerifiedEmailRecipients())
                 .noneMatch(r -> r.userId().equals(user.getId()));
     }

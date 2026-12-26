@@ -381,7 +381,9 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
                 assertResponse(result.andReturn(), route, 401, ApiErrorCode.UNAUTHORIZED.getCode());
             } else {
                 String content = result.andReturn().getResponse().getContentAsString();
-                JsonNode body = content.isBlank() ? null : objectMapper.readTree(content);
+                String trimmed = content.trim();
+                JsonNode body = (trimmed.startsWith("{") || trimmed.startsWith("["))
+                        ? objectMapper.readTree(trimmed) : null;
                 String code = body == null ? "" : body.path("error").path("code").asText();
                 assertThat(code)
                         .as("public route must not be rejected by the bearer-token entry point: " + route)
