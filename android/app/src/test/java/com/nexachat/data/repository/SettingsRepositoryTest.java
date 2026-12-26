@@ -475,6 +475,34 @@ public final class SettingsRepositoryTest {
         assertEquals(false, repository.getShowSeen().blockingFirst());
     }
 
+    @Test
+    public void emailNotificationsDefaultOffPersistOptimisticallyAndRollBackOnFailure() throws Exception {
+        build(new HashMap<>());
+        assertEquals(false, repository.getEmailNotifications().blockingFirst());
+
+        Call<UserSettingsDto> refreshCall = mock(Call.class);
+        when(userApi.getSettings(SESSION)).thenReturn(refreshCall);
+        when(refreshCall.execute()).thenReturn(Response.success(
+                new UserSettingsDto(true, true, null, false, false, true)));
+        assertTrue(await(repository.refreshSettings().test()) instanceof Result.Success<?>);
+        assertEquals(true, repository.getEmailNotifications().blockingFirst());
+
+        Call<UserSettingsDto> failCall = mock(Call.class);
+        when(userApi.updateSettings(UpdateUserSettingsRequest.emailNotifications(false), SESSION))
+                .thenReturn(failCall);
+        when(failCall.execute()).thenThrow(new IOException("offline"));
+        assertTrue(await(repository.setEmailNotifications(false).test()) instanceof Result.Failure<?>);
+        assertEquals(true, repository.getEmailNotifications().blockingFirst());
+
+        Call<UserSettingsDto> saveOffCall = mock(Call.class);
+        when(userApi.updateSettings(UpdateUserSettingsRequest.emailNotifications(false), SESSION))
+                .thenReturn(saveOffCall);
+        when(saveOffCall.execute()).thenReturn(Response.success(
+                new UserSettingsDto(true, true, null, false, false, false)));
+        assertTrue(await(repository.setEmailNotifications(false).test()) instanceof Result.Success<?>);
+        assertEquals(false, repository.getEmailNotifications().blockingFirst());
+    }
+
     private static Call<UserSettingsDto> delayedSettings(
             CountDownLatch started, CountDownLatch release, UserSettingsDto response) throws IOException {
         Call<UserSettingsDto> call = mock(Call.class);

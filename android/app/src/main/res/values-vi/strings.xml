@@ -1160,6 +1160,8 @@
     <string name="activity_push_title">Hoạt động trên NexaChat</string>
     <string name="activity_push_body_generic">%1$s vừa tương tác với bạn</string>
     <string name="social_notifications_title">Thông báo tương tác mạng xã hội</string>
+    <string name="email_notifications_title">Thông báo qua email</string>
+    <string name="email_notifications_subtitle">Nhận thông báo cập nhật ứng dụng và tin quan trọng qua email. Mã bảo mật vẫn luôn được gửi.</string>
     <string name="notes_audience_close_friends">Bạn thân</string>
     <string name="notes_close_friends_hint">Chỉ những liên hệ trong danh sách bạn thân mới xem được ghi chú này.</string>
     <string name="notes_manage_close_friends">Chọn bạn thân</string>

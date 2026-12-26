@@ -15,37 +15,46 @@ public final class UserSettingsDto {
     @Nullable private final Boolean streakReminders;
     /** Additive field; opt-in for social activity push notifications. */
     @Nullable private final Boolean socialNotifications;
+    /** Additive field; opt-in for non-essential email notifications. */
+    @Nullable private final Boolean emailNotifications;
 
     public UserSettingsDto() {
-        this(null, null, null, null, null);
+        this(null, null, null, null, null, null);
     }
 
     public UserSettingsDto(@Nullable Boolean showPresence) {
-        this(showPresence, null, null, null, null);
+        this(showPresence, null, null, null, null, null);
     }
 
     public UserSettingsDto(@Nullable Boolean showPresence, @Nullable Boolean showSeen) {
-        this(showPresence, showSeen, null, null, null);
+        this(showPresence, showSeen, null, null, null, null);
     }
 
     public UserSettingsDto(@Nullable Boolean showPresence, @Nullable Boolean showSeen,
             @Nullable String translateTargetLang) {
-        this(showPresence, showSeen, translateTargetLang, null, null);
+        this(showPresence, showSeen, translateTargetLang, null, null, null);
     }
 
     public UserSettingsDto(@Nullable Boolean showPresence, @Nullable Boolean showSeen,
             @Nullable String translateTargetLang, @Nullable Boolean streakReminders) {
-        this(showPresence, showSeen, translateTargetLang, streakReminders, null);
+        this(showPresence, showSeen, translateTargetLang, streakReminders, null, null);
     }
 
     public UserSettingsDto(@Nullable Boolean showPresence, @Nullable Boolean showSeen,
             @Nullable String translateTargetLang, @Nullable Boolean streakReminders,
             @Nullable Boolean socialNotifications) {
+        this(showPresence, showSeen, translateTargetLang, streakReminders, socialNotifications, null);
+    }
+
+    public UserSettingsDto(@Nullable Boolean showPresence, @Nullable Boolean showSeen,
+            @Nullable String translateTargetLang, @Nullable Boolean streakReminders,
+            @Nullable Boolean socialNotifications, @Nullable Boolean emailNotifications) {
         this.showPresence = showPresence;
         this.showSeen = showSeen;
         this.translateTargetLang = translateTargetLang;
         this.streakReminders = streakReminders;
         this.socialNotifications = socialNotifications;
+        this.emailNotifications = emailNotifications;
     }
 
     @Nullable
@@ -56,6 +65,11 @@ public final class UserSettingsDto {
     @Nullable
     public Boolean getSocialNotifications() {
         return socialNotifications;
+    }
+
+    @Nullable
+    public Boolean getEmailNotifications() {
+        return emailNotifications;
     }
 
     @Nullable

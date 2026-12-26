@@ -1180,6 +1180,8 @@
     <string name="activity_push_title">Actividad de NexaChat</string>
     <string name="activity_push_body_generic">%1$s interactuó contigo</string>
     <string name="social_notifications_title">Notificaciones de actividad social</string>
+    <string name="email_notifications_title">Notificaciones por correo</string>
+    <string name="email_notifications_subtitle">Recibe actualizaciones y anuncios por correo. Los códigos de seguridad siempre se envían.</string>
     <string name="notes_audience_close_friends">Mejores amigos</string>
     <string name="notes_close_friends_hint">Solo los contactos mutuos en tu lista de mejores amigos ven esta nota.</string>
     <string name="notes_manage_close_friends">Elegir mejores amigos</string>

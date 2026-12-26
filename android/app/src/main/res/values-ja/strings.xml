@@ -1074,6 +1074,8 @@
     <string name="activity_push_title">NexaChat アクティビティ</string>
     <string name="activity_push_body_generic">%1$s があなたに反応しました</string>
     <string name="social_notifications_title">ソーシャルアクティビティの通知</string>
+    <string name="email_notifications_title">メール通知</string>
+    <string name="email_notifications_subtitle">アプリのアップデートやお知らせをメールで受け取ります。セキュリティコードは常に送信されます。</string>
     <string name="notes_audience_close_friends">親しい友だち</string>
     <string name="notes_close_friends_hint">親しい友だちリストに含まれる相互連絡先のみがこのノートを閲覧できます。</string>
     <string name="notes_manage_close_friends">親しい友だちを選択</string>

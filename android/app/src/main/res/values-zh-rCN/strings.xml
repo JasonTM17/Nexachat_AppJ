@@ -1074,6 +1074,8 @@
     <string name="activity_push_title">NexaChat 互动</string>
     <string name="activity_push_body_generic">%1$s 与你进行了互动</string>
     <string name="social_notifications_title">社交互动通知</string>
+    <string name="email_notifications_title">电子邮件通知</string>
+    <string name="email_notifications_subtitle">通过电子邮件接收应用更新和公告。安全验证码将始终发送。</string>
     <string name="notes_audience_close_friends">密友</string>
     <string name="notes_close_friends_hint">仅你密友列表中的双向联系人可见此笔记。</string>
     <string name="notes_manage_close_friends">选择密友</string>

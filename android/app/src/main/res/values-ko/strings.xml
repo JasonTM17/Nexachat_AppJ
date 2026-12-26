@@ -1156,6 +1156,8 @@
     <string name="activity_push_title">NexaChat 활동</string>
     <string name="activity_push_body_generic">%1$s님이 회원님과 상호작용했습니다</string>
     <string name="social_notifications_title">소셜 활동 알림</string>
+    <string name="email_notifications_title">이메일 알림</string>
+    <string name="email_notifications_subtitle">앱 업데이트 및 공지사항을 이메일로 받습니다. 보안 코드는 항상 전송됩니다.</string>
     <string name="notes_audience_close_friends">친한 친구</string>
     <string name="notes_close_friends_hint">친한 친구 목록에 있는 서로 연락처 등록된 사람만 이 메모를 볼 수 있습니다.</string>
     <string name="notes_manage_close_friends">친한 친구 선택</string>

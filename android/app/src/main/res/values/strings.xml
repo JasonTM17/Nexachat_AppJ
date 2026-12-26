@@ -1192,6 +1192,8 @@
     <string name="activity_push_title">NexaChat Activity</string>
     <string name="activity_push_body_generic">%1$s interacted with you</string>
     <string name="social_notifications_title">Social activity notifications</string>
+    <string name="email_notifications_title">Email notifications</string>
+    <string name="email_notifications_subtitle">Receive app updates and announcements by email. Security codes are always sent.</string>
     <string name="feed_carousel_counter" translatable="false">%1$d / %2$d</string>
     <string name="feed_album_more" translatable="false">+%1$d</string>
     <string name="notes_audience_close_friends">Close friends</string>

@@ -110,6 +110,10 @@ public final class SettingsRepository implements AutoCloseable {
             BehaviorProcessor.createDefault(Boolean.FALSE);
     private final Flowable<Boolean> socialNotifications =
             mutableSocialNotifications.hide().distinctUntilChanged();
+    private final BehaviorProcessor<Boolean> mutableEmailNotifications =
+            BehaviorProcessor.createDefault(Boolean.FALSE);
+    private final Flowable<Boolean> emailNotifications =
+            mutableEmailNotifications.hide().distinctUntilChanged();
     private final BehaviorProcessor<String> mutableTranslateTargetLang =
             BehaviorProcessor.create();
     private final Flowable<String> translateTargetLang =
@@ -522,6 +526,11 @@ public final class SettingsRepository implements AutoCloseable {
         return socialNotifications;
     }
 
+    @NonNull
+    public Flowable<Boolean> getEmailNotifications() {
+        return emailNotifications;
+    }
+
     /**
      * Account-level translation target. Emits the server value after the
      * first settings refresh; an empty string means "use the app language"
@@ -707,6 +716,9 @@ public final class SettingsRepository implements AutoCloseable {
         if (settings.getSocialNotifications() != null) {
             mutableSocialNotifications.onNext(settings.getSocialNotifications());
         }
+        if (settings.getEmailNotifications() != null) {
+            mutableEmailNotifications.onNext(settings.getEmailNotifications());
+        }
         mutableTranslateTargetLang.onNext(langOrEmpty(settings.getTranslateTargetLang()));
     }
 
@@ -717,6 +729,7 @@ public final class SettingsRepository implements AutoCloseable {
         seen.reset();
         mutableStreakReminders.onNext(Boolean.FALSE);
         mutableSocialNotifications.onNext(Boolean.FALSE);
+        mutableEmailNotifications.onNext(Boolean.FALSE);
         mutableTranslateTargetLang.onNext("");
     }
 
@@ -795,6 +808,35 @@ public final class SettingsRepository implements AutoCloseable {
                             return new Result.Success<Unit>(Unit.INSTANCE);
                         }
                         mutableSocialNotifications.onNext(previous);
+                        return Result.<Unit>cast(settingsFailure(result));
+                    });
+        });
+    }
+
+    /** Optimistic: flips email notification opt-in and rolls back on failure. */
+    @NonNull
+    public Single<Result<Unit>> setEmailNotifications(boolean value) {
+        long boundary = sessionOperations.currentGeneration();
+        return Single.defer(() -> {
+            if (boundary != sessionOperations.currentGeneration()) {
+                return Single.just(Result.failure(ApiError.SessionExpired.INSTANCE));
+            }
+            boolean previous = Boolean.TRUE.equals(mutableEmailNotifications.getValue());
+            if (previous == value) {
+                return Single.<Result<Unit>>just(new Result.Success<>(Unit.INSTANCE));
+            }
+            mutableEmailNotifications.onNext(value);
+            return settingsCall(boundary, session ->
+                            userApi.updateSettings(UpdateUserSettingsRequest.emailNotifications(value), session))
+                    .map(result -> {
+                        if (result instanceof ApiResult.Success<?> success) {
+                            UserSettingsDto settings = (UserSettingsDto) success.getBody();
+                            if (settings != null && settings.getEmailNotifications() != null) {
+                                mutableEmailNotifications.onNext(settings.getEmailNotifications());
+                            }
+                            return new Result.Success<Unit>(Unit.INSTANCE);
+                        }
+                        mutableEmailNotifications.onNext(previous);
                         return Result.<Unit>cast(settingsFailure(result));
                     });
         });

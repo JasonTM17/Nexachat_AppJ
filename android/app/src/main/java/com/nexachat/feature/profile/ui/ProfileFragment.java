@@ -92,6 +92,7 @@ public final class ProfileFragment extends Fragment {
     /** True while the reminder switch shows a stored value, so it is not saved back. */
     private boolean syncingStreakReminders;
     private boolean syncingSocialNotifications;
+    private boolean syncingEmailNotifications;
     private ActivityResultLauncher<String> avatarPicker;
     private final ActivityResultLauncher<String> coverPicker;
     private ProfileCoverEditor coverEditor;
@@ -461,6 +462,20 @@ public final class ProfileFragment extends Fragment {
             syncingSocialNotifications = true;
             binding.socialNotifications.setChecked(Boolean.TRUE.equals(value));
             syncingSocialNotifications = false;
+        });
+        binding.emailNotifications.setSaveEnabled(false);
+        binding.emailNotificationsRow.setOnClickListener(v -> binding.emailNotifications.toggle());
+        SwitchRowAccessibility.describe(binding.emailNotificationsRow,
+                R.string.email_notifications_title, binding.emailNotifications.isChecked());
+        binding.emailNotifications.setOnCheckedChangeListener((button, checked) -> {
+            SwitchRowAccessibility.describe(binding.emailNotificationsRow,
+                    R.string.email_notifications_title, checked);
+            if (!syncingEmailNotifications) streakSettingsViewModel.setEmailNotifications(checked);
+        });
+        streakSettingsViewModel.getEmailNotifications().observe(getViewLifecycleOwner(), value -> {
+            syncingEmailNotifications = true;
+            binding.emailNotifications.setChecked(Boolean.TRUE.equals(value));
+            syncingEmailNotifications = false;
         });
         streakSettingsViewModel.getUpdateFailed().observe(getViewLifecycleOwner(), failed -> {
             if (Boolean.TRUE.equals(failed)) {
