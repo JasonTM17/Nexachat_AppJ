@@ -74,6 +74,8 @@ def rewrite_api_path(path_with_query: str) -> Optional[str]:
         "/api/social/v1/session/google/nonce": "/api/v1/auth/google/nonce",
         "/api/social/v1/session/google": "/api/social/v1/session/google",
         "/api/social/v1/account/settings": "/api/v1/users/me/settings",
+        "/api/social/v1/account/web-push": "/api/v1/web-push/subscriptions",
+        "/api/social/v1/account/notices": "/api/v1/users/me/notices",
         "/api/social/v1/account/me": "/api/v1/users/me",
         "/api/social/v1/account/avatar": "/api/v1/users/me/avatar",
         "/api/social/v1/account/cover": "/api/v1/users/me/cover",
@@ -102,6 +104,10 @@ def rewrite_api_path(path_with_query: str) -> Optional[str]:
     }
     if path in exact_map:
         return exact_map[path] + query
+
+    notice_read = re.fullmatch(r"/api/social/v1/account/notices/([^/]+)/read", path)
+    if notice_read:
+        return f"/api/v1/users/me/notices/{notice_read.group(1)}/read" + query
 
     chat_prefix = "/api/social/v1/chat/"
     if path.startswith(chat_prefix):
