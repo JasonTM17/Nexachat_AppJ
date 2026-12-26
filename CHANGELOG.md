@@ -6,6 +6,33 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.122] - 2026-12-26
+
+- **Database hotpath indexes (`V104__runtime_hotpath_indexes.sql`)**:
+  - Added partial index `idx_call_records_live_state` on
+    `call_records (state)` for `RINGING`/`ACTIVE` startup reconciliation.
+  - Added partial indexes `idx_bot_updates_live_head` on
+    `bot_updates (bot_id, update_id)` (`READY`/`CLAIMED`) and
+    `idx_bot_dispatch_config_webhook_active` on `bot_dispatch_config (bot_id)`
+    to speed up `BotDeliveryRepository.captureDueWebhookHeads`.
+- **Production server runtime & build identity**:
+  - Added env-overridable Tomcat thread-pool bounds to `application-prod.yml`
+    (`max=64`, `min-spare=4`, `accept-count=100`, `max-connections=1024`;
+    Render profile keeps its smaller `20`/`2` override).
+  - Added `server/RELEASE_VERSION` fallback and baked `/app/build-built-at`
+    timestamp in `server/Dockerfile` (after AppCDS) so direct Docker builds
+    such as Render report accurate `version` and `builtAt` on
+    `/api/v1/meta/runtime` (build-args and runtime env vars still override).
+    Enforced by `tools/checks/test_dockerfile_build_metadata.py`.
+- **Admin Web bundle caching**:
+  - Split React (`vendor-react`) and React Router (`vendor-router`) into
+    dedicated vendor chunks in `admin-web/vite.config.ts` and rebuilt
+    `site/admin/` (entry `index-*.js` reduced from `466.0 KiB` to `233.0 KiB`).
+- **Azure VM operations**:
+  - Added `tools/ops/prune-azure-images.sh` and documented safe image
+    retention cleanup preserving running containers, `nexachat-app:azure-prod`,
+    and the latest rollback tag (`KEEP_PRE=1`).
+
 ## [1.2.121] - 2026-12-26
 
 - **End-to-end encrypted calls (Call E2EE v1)**:
