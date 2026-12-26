@@ -62,20 +62,26 @@ public class SocialSettingsService {
     /** The anonymous bootstrap projection: no revisions, drafts, or identities. */
     public record PublicConfig(boolean webEnabled, boolean videoUploadsEnabled, boolean shortVideosVisible,
                                Announcement announcement, String googleWebClientId, boolean mapsEnabled,
-                               AppUpdateInfo appUpdate) {
+                               AppUpdateInfo appUpdate, String webPushPublicKey) {
         public PublicConfig(boolean webEnabled, boolean videoUploadsEnabled, boolean shortVideosVisible,
                             Announcement announcement) {
-            this(webEnabled, videoUploadsEnabled, shortVideosVisible, announcement, null, false, null);
+            this(webEnabled, videoUploadsEnabled, shortVideosVisible, announcement, null, false, null, null);
         }
 
         public PublicConfig(boolean webEnabled, boolean videoUploadsEnabled, boolean shortVideosVisible,
                             Announcement announcement, String googleWebClientId) {
-            this(webEnabled, videoUploadsEnabled, shortVideosVisible, announcement, googleWebClientId, false, null);
+            this(webEnabled, videoUploadsEnabled, shortVideosVisible, announcement, googleWebClientId, false, null, null);
         }
 
         public PublicConfig(boolean webEnabled, boolean videoUploadsEnabled, boolean shortVideosVisible,
                             Announcement announcement, String googleWebClientId, boolean mapsEnabled) {
-            this(webEnabled, videoUploadsEnabled, shortVideosVisible, announcement, googleWebClientId, mapsEnabled, null);
+            this(webEnabled, videoUploadsEnabled, shortVideosVisible, announcement, googleWebClientId, mapsEnabled, null, null);
+        }
+
+        public PublicConfig(boolean webEnabled, boolean videoUploadsEnabled, boolean shortVideosVisible,
+                            Announcement announcement, String googleWebClientId, boolean mapsEnabled,
+                            AppUpdateInfo appUpdate) {
+            this(webEnabled, videoUploadsEnabled, shortVideosVisible, announcement, googleWebClientId, mapsEnabled, appUpdate, null);
         }
     }
 

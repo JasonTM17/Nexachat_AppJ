@@ -5,6 +5,7 @@ import com.nexachat.notification.model.PushSilenceConfig;
 import com.nexachat.notification.support.DeviceTokenOwners;
 import com.nexachat.notification.support.NotificationQuietPolicy;
 import com.nexachat.notification.service.FcmPushService;
+import com.nexachat.notification.webpush.WebPushService;
 import com.nexachat.notification.entity.UserDeviceToken;
 import com.nexachat.notification.repository.UserDeviceTokenRepository;
 import com.nexachat.activity.dto.ActivityModels.ActivityCreatedEvent;
@@ -27,7 +28,9 @@ import com.nexachat.user.repository.UserBlockRepository;
 import com.nexachat.user.repository.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.event.TransactionPhase;
@@ -55,6 +58,7 @@ public class NotificationEventListener {
     private final CallRegistry callRegistry;
     private final UserRepository userRepository;
     private final UserDeviceTokenRepository tokenRepository;
+    private final @Nullable WebPushService webPushService;
     private final Clock clock;
     private final long activeFocusTtlMillis;
 
@@ -67,6 +71,22 @@ public class NotificationEventListener {
                                      UserRepository userRepository,
                                      UserDeviceTokenRepository tokenRepository,
                                      Clock clock,
+                                     long activeFocusTtlMillis) {
+        this(fcmPushService, memberRepository, messageRepository, blockRepository, presenceState,
+                callRegistry, userRepository, tokenRepository, null, clock, activeFocusTtlMillis);
+    }
+
+    @Autowired
+    public NotificationEventListener(FcmPushService fcmPushService,
+                                     ConversationMemberRepository memberRepository,
+                                     MessageRepository messageRepository,
+                                     UserBlockRepository blockRepository,
+                                     PresenceSessionState presenceState,
+                                     CallRegistry callRegistry,
+                                     UserRepository userRepository,
+                                     UserDeviceTokenRepository tokenRepository,
+                                     @Nullable WebPushService webPushService,
+                                     Clock clock,
                                      @Value("${nexachat.notification.active-focus-ttl-ms:"
                                              + "90000}") long activeFocusTtlMillis) {
         this.fcmPushService = fcmPushService;
@@ -77,6 +97,7 @@ public class NotificationEventListener {
         this.callRegistry = callRegistry;
         this.userRepository = userRepository;
         this.tokenRepository = tokenRepository;
+        this.webPushService = webPushService;
         this.clock = clock;
         this.activeFocusTtlMillis = activeFocusTtlMillis;
     }
@@ -207,6 +228,23 @@ public class NotificationEventListener {
                     event.message().id(), event.message().seq(),
                     event.message().senderDisplayName(), mentionedRecipients.contains(recipientId));
         });
+        if (webPushService != null && webPushService.isConfigured()) {
+            Set<UUID> webTargets = new java.util.LinkedHashSet<>(candidates);
+            webTargets.removeAll(focusedRecipients);
+            if (!webTargets.isEmpty()) {
+                String senderLabel = event.message().senderDisplayName() != null
+                        && !event.message().senderDisplayName().isBlank()
+                        ? event.message().senderDisplayName()
+                        : "NexaChat";
+                webPushService.sendToUsers(webTargets, Map.of(
+                        "type", "NEW_MESSAGE",
+                        "convId", conversationId.toString(),
+                        "title", senderLabel,
+                        "body", "New message on NexaChat",
+                        "tag", "nexachat-msg-" + conversationId,
+                        "url", "/social/#chat/" + conversationId));
+            }
+        }
     }
 
     // A device can have registrations for accounts outside the audience.
@@ -381,21 +419,30 @@ public class NotificationEventListener {
         List<UserDeviceToken> activeTokens = ownedDevices(
                 tokenRepository.findByUserId(event.recipientId()), Set.of(event.recipientId()))
                 .get(event.recipientId());
-        if (activeTokens == null || activeTokens.isEmpty()) {
-            return;
-        }
         String actorName = event.actorId() == null ? ""
                 : userRepository.findById(event.actorId())
                         .map(User::getDisplayName)
                         .orElse("");
-        fcmPushService.sendSocialActivityNotification(
-                event.recipientId(),
-                activeTokens,
-                event.notificationId(),
-                event.kind().name(),
-                event.targetId(),
-                event.actorId(),
-                actorName);
+        if (activeTokens != null && !activeTokens.isEmpty()) {
+            fcmPushService.sendSocialActivityNotification(
+                    event.recipientId(),
+                    activeTokens,
+                    event.notificationId(),
+                    event.kind().name(),
+                    event.targetId(),
+                    event.actorId(),
+                    actorName);
+        }
+        if (webPushService != null && webPushService.isConfigured()) {
+            String title = actorName.isBlank() ? "NexaChat" : actorName;
+            webPushService.sendToUsers(Set.of(event.recipientId()), Map.of(
+                    "type", "SOCIAL_ACTIVITY",
+                    "kind", event.kind().name(),
+                    "title", title,
+                    "body", "New activity on NexaChat",
+                    "tag", "nexachat-activity-" + event.notificationId(),
+                    "url", "/social/"));
+        }
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)

@@ -48,7 +48,7 @@ public class UserNoticeController {
             AdminUserNoticeText.resolveLanguage(lang, null, null);
         }
         List<String> preferences = jdbcTemplate.query(
-                "SELECT COALESCE(translate_target_lang, '') FROM users WHERE id = ?",
+                "SELECT COALESCE(NULLIF(preferred_language, ''), COALESCE(translate_target_lang, '')) FROM users WHERE id = ?",
                 (rs, rowNum) -> rs.getString(1), userId);
         String resolvedLang = AdminUserNoticeText.resolveLanguage(lang, acceptLanguage,
                 preferences.isEmpty() ? null : preferences.getFirst());

@@ -488,3 +488,5 @@ POST	/api/v1/admin/bots/{botId}/enable	ADMIN_STAFF	admin_staff	rest-485
 POST	/api/v1/admin/bots/{botId}/revoke-credentials	ADMIN_STAFF	admin_staff	rest-486
 GET	/api/v1/mail/unsubscribe	PUBLIC_AUTH	public_auth	rest-488
 POST	/api/v1/mail/unsubscribe	PUBLIC_AUTH	public_auth	rest-489
+POST	/api/v1/web-push/subscriptions	AUTHENTICATED	authenticated_self	rest-490
+DELETE	/api/v1/web-push/subscriptions	AUTHENTICATED	authenticated_self	rest-491

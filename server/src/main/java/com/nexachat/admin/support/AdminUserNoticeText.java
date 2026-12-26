@@ -36,6 +36,28 @@ public final class AdminUserNoticeText {
     public static final String VI_MESSAGE_BODY =
             "Tin nhắn của bạn đã bị phát hiện vi phạm quy tắc cộng đồng. "
                     + "Vui lòng xem lại hướng dẫn cộng đồng.";
+    public static final String JA_ACCOUNT_BODY =
+            "あなたのアカウントがコミュニティルールに違反していることが確認されました。"
+                    + "コミュニティガイドラインをご確認ください。";
+    public static final String JA_MESSAGE_BODY =
+            "あなたのメッセージがコミュニティルールに違反していることが確認されました。"
+                    + "コミュニティガイドラインをご確認ください。";
+    public static final String KO_ACCOUNT_BODY =
+            "계정이 커뮤니티 규칙을 위반한 것으로 확인되었습니다. "
+                    + "커뮤니티 가이드라인을 확인해 주세요.";
+    public static final String KO_MESSAGE_BODY =
+            "메시지가 커뮤니티 규칙을 위반한 것으로 확인되었습니다. "
+                    + "커뮤니티 가이드라인을 확인해 주세요.";
+    public static final String ZH_ACCOUNT_BODY =
+            "您的账号被发现违反了社区规则。请查看社区指南。";
+    public static final String ZH_MESSAGE_BODY =
+            "您的消息被发现违反了社区规则。请查看社区指南。";
+    public static final String ES_ACCOUNT_BODY =
+            "Se detectó que tu cuenta infringió las normas de la comunidad. "
+                    + "Por favor, revisa las pautas de la comunidad.";
+    public static final String ES_MESSAGE_BODY =
+            "Se detectó que tus mensajes infringieron las normas de la comunidad. "
+                    + "Por favor, revisa las pautas de la comunidad.";
 
     private AdminUserNoticeText() {
     }
@@ -90,12 +112,25 @@ public final class AdminUserNoticeText {
             return userMessage;
         }
         String lang = normalizeLanguageTag(language);
-        boolean vi = "vi".equals(lang);
         if (CATEGORY_MESSAGE.equals(category)) {
-            return vi ? VI_MESSAGE_BODY : EN_MESSAGE_BODY;
+            return switch (lang == null ? "en" : lang) {
+                case "vi" -> VI_MESSAGE_BODY;
+                case "ja" -> JA_MESSAGE_BODY;
+                case "ko" -> KO_MESSAGE_BODY;
+                case "zh" -> ZH_MESSAGE_BODY;
+                case "es" -> ES_MESSAGE_BODY;
+                default -> EN_MESSAGE_BODY;
+            };
         }
         if (CATEGORY_ACCOUNT.equals(category)) {
-            return vi ? VI_ACCOUNT_BODY : EN_ACCOUNT_BODY;
+            return switch (lang == null ? "en" : lang) {
+                case "vi" -> VI_ACCOUNT_BODY;
+                case "ja" -> JA_ACCOUNT_BODY;
+                case "ko" -> KO_ACCOUNT_BODY;
+                case "zh" -> ZH_ACCOUNT_BODY;
+                case "es" -> ES_ACCOUNT_BODY;
+                default -> EN_ACCOUNT_BODY;
+            };
         }
         return storedBody == null ? "" : storedBody;
     }
@@ -103,15 +138,15 @@ public final class AdminUserNoticeText {
     /**
      * Language precedence: explicit {@code lang} query parameter, then the
      * request {@code Accept-Language} header, then the account preference, then
-     * English. Only Vietnamese and English templates exist; other preferences
-     * fall through to English.
+     * English. Supported templates: {@code vi}, {@code en}, {@code ja},
+     * {@code ko}, {@code zh}, {@code es}.
      */
     public static String resolveLanguage(String explicitLang, String acceptLanguage, String preference) {
         if (explicitLang != null && !explicitLang.isBlank()) {
             String normalized = normalizeLanguageTag(explicitLang);
             if (normalized == null) {
                 throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                        "lang must be en or vi");
+                        "lang must be one of vi, en, ja, ko, zh, es");
             }
             return normalized;
         }
@@ -153,7 +188,7 @@ public final class AdminUserNoticeText {
         return null;
     }
 
-    /** Normalizes {@code vi}, {@code vi-VN}, {@code en_US} onto {@code vi}/{@code en}. */
+    /** Normalizes {@code vi}, {@code en}, {@code ja}, {@code ko}, {@code zh}, {@code es} tags. */
     public static String normalizeLanguageTag(String raw) {
         if (raw == null) {
             return null;
@@ -164,6 +199,18 @@ public final class AdminUserNoticeText {
         }
         if (normalized.equals("en") || normalized.startsWith("en-")) {
             return "en";
+        }
+        if (normalized.equals("ja") || normalized.startsWith("ja-")) {
+            return "ja";
+        }
+        if (normalized.equals("ko") || normalized.startsWith("ko-")) {
+            return "ko";
+        }
+        if (normalized.equals("zh") || normalized.startsWith("zh-")) {
+            return "zh";
+        }
+        if (normalized.equals("es") || normalized.startsWith("es-")) {
+            return "es";
         }
         return null;
     }

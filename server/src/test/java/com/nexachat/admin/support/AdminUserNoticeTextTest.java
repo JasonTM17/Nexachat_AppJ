@@ -55,8 +55,24 @@ class AdminUserNoticeTextTest {
                 .isEqualTo(AdminUserNoticeText.VI_ACCOUNT_BODY);
         assertThat(AdminUserNoticeText.render(null, "ACCOUNT", null, "en"))
                 .isEqualTo(AdminUserNoticeText.EN_ACCOUNT_BODY);
+        assertThat(AdminUserNoticeText.render(null, "ACCOUNT", null, "ja"))
+                .isEqualTo(AdminUserNoticeText.JA_ACCOUNT_BODY);
+        assertThat(AdminUserNoticeText.render(null, "ACCOUNT", null, "ko"))
+                .isEqualTo(AdminUserNoticeText.KO_ACCOUNT_BODY);
+        assertThat(AdminUserNoticeText.render(null, "ACCOUNT", null, "zh-CN"))
+                .isEqualTo(AdminUserNoticeText.ZH_ACCOUNT_BODY);
+        assertThat(AdminUserNoticeText.render(null, "ACCOUNT", null, "es"))
+                .isEqualTo(AdminUserNoticeText.ES_ACCOUNT_BODY);
         assertThat(AdminUserNoticeText.render(null, "MESSAGE", null, "vi"))
                 .isEqualTo(AdminUserNoticeText.VI_MESSAGE_BODY);
+        assertThat(AdminUserNoticeText.render(null, "MESSAGE", null, "ja"))
+                .isEqualTo(AdminUserNoticeText.JA_MESSAGE_BODY);
+        assertThat(AdminUserNoticeText.render(null, "MESSAGE", null, "ko"))
+                .isEqualTo(AdminUserNoticeText.KO_MESSAGE_BODY);
+        assertThat(AdminUserNoticeText.render(null, "MESSAGE", null, "zh"))
+                .isEqualTo(AdminUserNoticeText.ZH_MESSAGE_BODY);
+        assertThat(AdminUserNoticeText.render(null, "MESSAGE", null, "es"))
+                .isEqualTo(AdminUserNoticeText.ES_MESSAGE_BODY);
         assertThat(AdminUserNoticeText.render(null, "ACCOUNT", "custom text", "vi"))
                 .isEqualTo("custom text");
         assertThat(AdminUserNoticeText.render("legacy body", "LEGACY", null, "vi"))

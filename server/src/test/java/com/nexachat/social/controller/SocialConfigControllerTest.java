@@ -134,4 +134,21 @@ public class SocialConfigControllerTest {
         assertThat(new SocialConfigController(settings, null, null, disabled, fixedClock)
                 .config().getBody().appUpdate()).isNull();
     }
+
+    @Test
+    public void configExposesWebPushPublicKeyOnlyWhenWebAndVapidConfigured() {
+        SocialSettingsService settings = mock(SocialSettingsService.class);
+        when(settings.publicConfig()).thenReturn(
+                new SocialSettingsService.PublicConfig(true, true, true, null));
+        var webPush = mock(com.nexachat.notification.webpush.WebPushService.class);
+        when(webPush.publicVapidKey()).thenReturn("BP_test_vapid_public_key");
+
+        assertThat(new SocialConfigController(settings, null, null, null, null, webPush)
+                .config().getBody().webPushPublicKey()).isEqualTo("BP_test_vapid_public_key");
+
+        when(settings.publicConfig()).thenReturn(
+                new SocialSettingsService.PublicConfig(false, false, false, null));
+        assertThat(new SocialConfigController(settings, null, null, null, null, webPush)
+                .config().getBody().webPushPublicKey()).isNull();
+    }
 }

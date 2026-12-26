@@ -127,7 +127,7 @@ public class UserNoticeControllerTest {
         UUID customId = UUID.randomUUID();
         UUID legacyId = UUID.randomUUID();
         signInAs(userId);
-        when(jdbcTemplate.query(contains("COALESCE(translate_target_lang)"), any(RowMapper.class),
+        when(jdbcTemplate.query(contains("preferred_language"), any(RowMapper.class),
                 eq(userId))).thenReturn(List.of("vi"));
         when(jdbcTemplate.query(contains("FROM user_notices WHERE user_id = ?"), any(RowMapper.class),
                 eq(userId))).thenAnswer(invocation -> {
@@ -161,7 +161,7 @@ public class UserNoticeControllerTest {
     void listExplicitLangOverridesHeaderAndRejectsUnsupportedLang() throws Exception {
         UUID userId = UUID.randomUUID();
         signInAs(userId);
-        when(jdbcTemplate.query(contains("COALESCE(translate_target_lang)"), any(RowMapper.class),
+        when(jdbcTemplate.query(contains("preferred_language"), any(RowMapper.class),
                 eq(userId))).thenReturn(List.of("vi"));
         when(jdbcTemplate.query(contains("FROM user_notices WHERE user_id = ?"), any(RowMapper.class),
                 eq(userId))).thenAnswer(invocation -> {

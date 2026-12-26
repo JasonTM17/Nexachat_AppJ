@@ -133,6 +133,13 @@ nexachat:
       api-key: ${RESEND_API_KEY:}
     unsubscribe-secret: ${NEXACHAT_MAIL_UNSUBSCRIBE_SECRET:}
     public-api-base-url: ${NEXACHAT_PUBLIC_API_BASE_URL:https://api.nexachat.io.vn}
+  web-push:
+    enabled: ${NEXACHAT_WEBPUSH_ENABLED:true}
+    vapid-public-key: ${NEXACHAT_WEBPUSH_VAPID_PUBLIC_KEY:}
+    vapid-private-key: ${NEXACHAT_WEBPUSH_VAPID_PRIVATE_KEY:}
+    subject: ${NEXACHAT_WEBPUSH_SUBJECT:mailto:security@nexachat.io.vn}
+    ttl-seconds: ${NEXACHAT_WEBPUSH_TTL_SECONDS:86400}
+    max-subscriptions-per-user: 10
   auth:
     refresh-replay:
       key: ${NEXACHAT_REFRESH_REPLAY_KEY:}
