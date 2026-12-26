@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="sender_violet">#FF514D85</color>
-    <color name="sender_blue">#FF055D7E</color>
-    <color name="sender_cyan">#FF006467</color>
-    <color name="sender_olive">#FF5A590F</color>
-    <color name="sender_bronze">#FF764A11</color>
-    <color name="sender_rose">#FF9C2B4A</color>
-    <color name="sender_green">#FF2E6B3C</color>
+    <!-- Sender-name hues mirror the avatar palette: deep avatar ink on porcelain bubbles. -->
+    <color name="sender_indigo">@color/avatar_indigo_on</color>
+    <color name="sender_blue">@color/avatar_blue_on</color>
+    <color name="sender_cyan">@color/avatar_cyan_on</color>
+    <color name="sender_teal">@color/avatar_teal_on</color>
+    <color name="sender_emerald">@color/avatar_emerald_on</color>
+    <color name="sender_amber">@color/avatar_amber_on</color>
+    <color name="sender_rose">@color/avatar_rose_on</color>
+    <color name="sender_purple">@color/avatar_purple_on</color>
 </resources>

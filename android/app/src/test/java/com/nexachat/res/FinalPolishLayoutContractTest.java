@@ -63,15 +63,23 @@ public final class FinalPolishLayoutContractTest {
     @Test
     public void skeletonRowsUseVisibleSurfaceContainerHighBlocks() throws Exception {
         Document row = parse("layout/include_shimmer_row.xml");
-        int blocks = 0;
+        int bars = 0;
+        int avatars = 0;
         NodeList views = row.getElementsByTagName("View");
         for (int i = 0; i < views.getLength(); i++) {
             Element view = (Element) views.item(i);
-            assertEquals("skeleton block must use the contrasting skeleton drawable",
-                    "@drawable/bg_skeleton_block", android(view, "background"));
-            blocks++;
+            String background = android(view, "background");
+            if ("@drawable/bg_skeleton_avatar".equals(background)) {
+                avatars++;
+            } else {
+                assertEquals("skeleton text bar must use the contrasting skeleton drawable",
+                        "@drawable/bg_skeleton_block", background);
+                bars++;
+            }
         }
-        assertEquals("avatar slot plus two text bars", 3, blocks);
+        assertEquals("avatar slot plus two text bars", 3, bars + avatars);
+        assertEquals("one circular avatar placeholder", 1, avatars);
+        assertEquals("two text bars", 2, bars);
         String rowXml = Files.readString(
                 locate("layout/include_shimmer_row.xml"), StandardCharsets.UTF_8);
         assertFalse("surfaceContainerLowest (grouped-list band) is invisible on the list surface",
@@ -111,6 +119,50 @@ public final class FinalPolishLayoutContractTest {
         assertTrue(amoled.contains("<color name=\"amoled_black\">#FF000000</color>"));
         assertTrue(amoled.contains(
                 "<color name=\"amoled_surface_container_high\">#FF1D1F25</color>"));
+    }
+
+    @Test
+    public void skeletonAvatarPlaceholderIsCircularAndMatchesLoadedAvatarSize() throws Exception {
+        Document row = parse("layout/include_shimmer_row.xml");
+        Element avatar = null;
+        NodeList views = row.getElementsByTagName("View");
+        for (int i = 0; i < views.getLength(); i++) {
+            Element view = (Element) views.item(i);
+            if ("@drawable/bg_skeleton_avatar".equals(android(view, "background"))) {
+                avatar = view;
+            }
+        }
+        assertNotNull("skeleton avatar slot uses the circular placeholder drawable", avatar);
+        assertEquals("@dimen/avatar_sm", android(avatar, "layout_width"));
+        assertEquals("@dimen/avatar_sm", android(avatar, "layout_height"));
+
+        Document dimens = parse("values/dimens_nexachat.xml");
+        NodeList dimenNodes = dimens.getElementsByTagName("dimen");
+        String avatarSm = null;
+        for (int i = 0; i < dimenNodes.getLength(); i++) {
+            Element node = (Element) dimenNodes.item(i);
+            if ("avatar_sm".equals(node.getAttribute("name"))) {
+                avatarSm = node.getTextContent().trim();
+            }
+        }
+        assertEquals("skeleton avatar matches the loaded 40dp list avatar", "40dp", avatarSm);
+
+        Document shape = parse("drawable/bg_skeleton_avatar.xml");
+        Element oval = shape.getDocumentElement();
+        assertEquals("shape", oval.getTagName());
+        assertEquals("skeleton avatar placeholder must be a circle, not a rounded square",
+                "oval", android(oval, "shape"));
+        Element fill = (Element) shape.getElementsByTagName("solid").item(0);
+        assertNotNull("skeleton avatar needs the skeleton fill", fill);
+        assertEquals("avatar placeholder shares the skeleton fill with the text bars",
+                "?attr/colorSurfaceContainerHigh", android(fill, "color"));
+        assertEquals("no rounded-rectangle corners on the circle placeholder", 0,
+                shape.getElementsByTagName("corners").getLength());
+
+        // Loaded rows keep circular avatars at the skeleton's avatar column.
+        Element inboxAvatar = byId(parse("layout/item_inbox_conversation.xml"), "avatar");
+        assertEquals("com.nexachat.core.ui.components.AvatarView", inboxAvatar.getTagName());
+        assertEquals("@dimen/avatar_inbox_size", android(inboxAvatar, "layout_width"));
     }
 
     @Test

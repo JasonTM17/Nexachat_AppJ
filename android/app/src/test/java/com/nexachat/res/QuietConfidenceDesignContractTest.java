@@ -85,6 +85,56 @@ public final class QuietConfidenceDesignContractTest {
     }
 
     @Test
+    public void groupReceiptDropsBelowTheTimestampRowInsteadOfInline() throws Exception {
+        Document meta = parse("layout/include_message_bubble_meta.xml");
+        Element root = meta.getDocumentElement();
+        assertEquals("LinearLayout", root.getTagName());
+        assertEquals("@+id/bubbleMetaRow", root.getAttributeNS(ANDROID, "id"));
+        assertEquals("vertical meta block", "vertical", root.getAttributeNS(ANDROID, "orientation"));
+        assertEquals("meta children align to the bubble end", "end", root.getAttributeNS(ANDROID, "gravity"));
+        assertEquals("end", root.getAttributeNS(ANDROID, "layout_gravity"));
+
+        Element statusRow = byId(meta, "bubbleMetaStatusRow");
+        assertEquals("LinearLayout", statusRow.getTagName());
+        assertEquals("horizontal time/status row", "horizontal",
+                statusRow.getAttributeNS(ANDROID, "orientation"));
+        assertEquals("center_vertical", statusRow.getAttributeNS(ANDROID, "gravity"));
+        assertTrue("status row must be a direct child of bubbleMetaRow",
+                root == statusRow.getParentNode());
+
+        String[] statusIds = {
+                "starIcon", "editedLabel", "timeLabel", "timerIcon", "sendingProgress",
+                "deliveryIcon", "seenAvatar1", "deliveryStatusText"};
+        int previousIndex = -1;
+        for (String id : statusIds) {
+            Element child = byId(meta, id);
+            assertTrue(id + " belongs to the horizontal time/status row",
+                    statusRow == child.getParentNode());
+            int index = childIndex(statusRow, child);
+            assertTrue(id + " keeps its order in the status row", index > previousIndex);
+            previousIndex = index;
+        }
+        Element time = byId(meta, "timeLabel");
+        assertEquals("tabular timestamp", "tnum", time.getAttributeNS(ANDROID, "fontFeatureSettings"));
+
+        Element receipt = byId(meta, "groupReceiptText");
+        assertTrue("receipt sits under the meta row, not beside the timestamp",
+                root == receipt.getParentNode());
+        assertEquals("status row is the first meta line", 0, childIndex(root, statusRow));
+        assertEquals("receipt is the second meta line below the time/status row",
+                1, childIndex(root, receipt));
+        assertEquals("end", receipt.getAttributeNS(ANDROID, "gravity"));
+        assertEquals("end", receipt.getAttributeNS(ANDROID, "ellipsize"));
+        assertEquals("3", receipt.getAttributeNS(ANDROID, "maxLines"));
+        assertEquals("@dimen/bubble_meta_status_max_width",
+                receipt.getAttributeNS(ANDROID, "maxWidth"));
+        assertEquals("receipt keeps a small top gap below the time row",
+                "@dimen/space_xxs", receipt.getAttributeNS(ANDROID, "layout_marginTop"));
+        assertFalse("receipt must not keep the old side-by-side start margin",
+                "@dimen/space_xs".equals(receipt.getAttributeNS(ANDROID, "layout_marginStart")));
+    }
+
+    @Test
     public void bubblesUseTheRefinedAsymmetricRadiusScale() throws Exception {
         Document dimens = parse("values/dimens_nexachat.xml");
         assertEquals("18dp", dimen(dimens, "corner_bubble_outer"));
@@ -347,6 +397,22 @@ public final class QuietConfidenceDesignContractTest {
             }
         }
         throw new AssertionError("Missing view " + id);
+    }
+
+    /** Index of {@code child} among its parent's direct element children. */
+    private static int childIndex(Element parent, Element child) {
+        int index = 0;
+        NodeList children = parent.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            if (children.item(i).getNodeType() != org.w3c.dom.Node.ELEMENT_NODE) {
+                continue;
+            }
+            if (children.item(i) == child) {
+                return index;
+            }
+            index++;
+        }
+        throw new AssertionError("Element is not a direct child of " + parent.getTagName());
     }
 
     private Document parse(String relative) throws Exception {

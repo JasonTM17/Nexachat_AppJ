@@ -79,6 +79,80 @@ public final class AppPaletteSwatchTest {
     }
 
     @Test
+    public void chatColorSwatchesUseNightTintedPaletteAndKeepContrastOnEveryCard() throws Exception {
+        Map<String, String> light = resolvedTheme(false);
+        Map<String, String> dark = resolvedTheme(true);
+        String inkName = colorResourceName(AppPalette.swatchOnColorRes());
+        int dayInk = parseArgb(light.get(inkName));
+        int nightInk = parseArgb(dark.get(inkName));
+        int graphiteCard = parseArgb(dark.get("surface_container_light"));
+        int amoledCard = parseArgb(dark.get("amoled_black"));
+        int porcelainCard = parseArgb(light.get("surface_light"));
+        String[] lightCards = {
+                light.get("colorSurfaceContainerLowest"), light.get("accent_background"), light.get("surface_light")};
+        String[] darkCards = {
+                dark.get("colorSurfaceContainerLowest"), dark.get("amoled_black"), dark.get("accent_background")};
+
+        for (ChatColor color : ChatColor.values()) {
+            int resId = AppPalette.swatchColorRes(color);
+            String name = colorResourceName(resId);
+            int daySwatch = parseArgb(light.get(name));
+            int nightSwatch = parseArgb(dark.get(name));
+            // Light swatch equals the true day bubble fill; night swatch is the pastel night variant.
+            assertEquals(color + " day swatch must equal the day bubble fill",
+                    color.getDayArgb(), daySwatch);
+            assertEquals("chat bubbles keep the true ChatColor fill at night",
+                    color.getNightArgb(), com.nexachat.feature.chat.model.ChatBubbleColors.bubbleArgb(color, true));
+            assertTrue(color + " night swatch must not be the raw night bubble fill",
+                    nightSwatch != color.getNightArgb());
+            assertTrue(color + " night swatch must be a light pastel (lum=" + luminance(nightSwatch) + ")",
+                    luminance(nightSwatch) > 0.40);
+            // Regression proof: raw night bubble fills failed 3:1 against the graphite card.
+            assertTrue(color + " raw night fill would fail non-text contrast",
+                    contrast(color.getNightArgb(), graphiteCard) < 3.0);
+
+            for (String card : lightCards) {
+                assertTrue(color + " light swatch vs card " + Integer.toHexString(parseArgb(card))
+                                + " contrast=" + contrast(daySwatch, parseArgb(card)),
+                        contrast(daySwatch, parseArgb(card)) >= 3.0);
+            }
+            for (String card : darkCards) {
+                assertTrue(color + " night swatch vs card " + Integer.toHexString(parseArgb(card))
+                                + " contrast=" + contrast(nightSwatch, parseArgb(card)),
+                        contrast(nightSwatch, parseArgb(card)) >= 3.0);
+            }
+            assertTrue(color + " night swatch vs graphite #181A20",
+                    contrast(nightSwatch, 0xFF181A20) >= 3.0);
+            assertTrue(color + " night swatch vs AMOLED " + Integer.toHexString(amoledCard),
+                    contrast(nightSwatch, amoledCard) >= 3.0);
+            assertTrue(color + " light swatch vs porcelain " + Integer.toHexString(porcelainCard),
+                    contrast(daySwatch, porcelainCard) >= 3.0);
+            assertTrue(color + " day check mark contrast " + contrast(daySwatch, dayInk),
+                    contrast(daySwatch, dayInk) >= 4.5);
+            assertTrue(color + " night check mark contrast " + contrast(nightSwatch, nightInk),
+                    contrast(nightSwatch, nightInk) >= 4.5);
+        }
+    }
+
+    @Test
+    public void profileChatColorBindUsesPaletteResourcesNotRawNightBubbleArgb() throws Exception {
+        String source = Files.readString(
+                locateSource("feature/profile/ui/ProfileFragment.java"), StandardCharsets.UTF_8);
+        int start = source.indexOf("private void bindChatColorSwatches(");
+        int end = source.indexOf("private void renderChatColorSelection(", start);
+        assertTrue("bindChatColorSwatches missing", start >= 0 && end > start);
+        String method = source.substring(start, end);
+        assertTrue(method.contains("AppPalette.swatchColorRes(color)"));
+        assertTrue(method.contains("AppPalette.swatchOnColorRes()"));
+        assertTrue(method.contains("setBackgroundTintList("));
+        assertTrue(method.contains("setImageTintList("));
+        assertFalse("chat-color swatches must not tint with the raw bubble fill",
+                method.contains("bubbleArgb("));
+        assertFalse("chat-color swatches must not branch on night mode for the fill",
+                method.contains("UI_MODE_NIGHT"));
+    }
+
+    @Test
     public void nightAccentFileDefinesSecondaryTextAndOutlineRolesExplicitly() throws Exception {
         Map<String, String> day = colors("values/colors_app_accent.xml");
         Map<String, String> night = colors("values-night/colors_app_accent.xml");
@@ -123,6 +197,28 @@ public final class AppPaletteSwatchTest {
             }
         }
         throw new AssertionError("Unknown color resource id " + resId);
+    }
+
+    /** Merges base + night color files and resolves {@code @color/} aliases. */
+    private static Map<String, String> resolvedTheme(boolean night) throws Exception {
+        Map<String, String> raw = new HashMap<>();
+        raw.putAll(colors("values/colors_nexachat.xml"));
+        raw.putAll(colors("values/colors_app_accent.xml"));
+        raw.putAll(colors("values/colors_amoled.xml"));
+        if (night) {
+            raw.putAll(colors("values-night/colors_nexachat.xml"));
+            raw.putAll(colors("values-night/colors_app_accent.xml"));
+        }
+        Map<String, String> resolved = new HashMap<>();
+        for (String key : raw.keySet()) {
+            String value = raw.get(key);
+            int guard = 0;
+            while (value != null && value.startsWith("@color/") && guard++ < 20) {
+                value = raw.get(value.substring("@color/".length()));
+            }
+            resolved.put(key, value);
+        }
+        return resolved;
     }
 
     private static Map<String, String> colors(String relative) throws Exception {

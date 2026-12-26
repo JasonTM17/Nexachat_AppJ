@@ -6,12 +6,13 @@
     android:orientation="horizontal"
     android:paddingVertical="@dimen/space_sm">
 
-    <!-- Skeleton blocks sit on ?attr/colorSurfaceContainerHigh (bg_skeleton_block),
-         which stays distinct from the colorSurface list background in light and dark. -->
+    <!-- Skeleton blocks sit on ?attr/colorSurfaceContainerHigh (bg_skeleton_block,
+         bg_skeleton_avatar), which stays distinct from the colorSurface list background
+         in light and dark. -->
     <View
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:background="@drawable/bg_skeleton_block" />
+        android:layout_width="@dimen/avatar_sm"
+        android:layout_height="@dimen/avatar_sm"
+        android:background="@drawable/bg_skeleton_avatar" />
 
     <LinearLayout
         android:layout_width="0dp"

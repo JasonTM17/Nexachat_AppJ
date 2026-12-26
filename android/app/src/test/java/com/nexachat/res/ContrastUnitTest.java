@@ -51,14 +51,14 @@ public final class ContrastUnitTest {
     };
 
     private static final String[] SENDER_PALETTE = {
-            "colorPrimary",
-            "sender_violet",
+            "sender_indigo",
             "sender_blue",
             "sender_cyan",
-            "sender_olive",
-            "sender_bronze",
-            "colorPrimary",
-            "sender_blue"
+            "sender_teal",
+            "sender_emerald",
+            "sender_amber",
+            "sender_rose",
+            "sender_purple"
     };
 
     private File resDir;

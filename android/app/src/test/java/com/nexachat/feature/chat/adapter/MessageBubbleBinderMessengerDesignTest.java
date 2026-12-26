@@ -614,6 +614,7 @@ public final class MessageBubbleBinderMessengerDesignTest {
             verify(f.groupReceiptText).setText("s" + R.string.receipt_seen_and_unseen);
             verify(f.groupReceiptText).setTextColor(COLOR_OUTGOING_TEXT_DAY);
             verify(f.groupReceiptText, atLeastOnce()).setAlpha(1.0f);
+            verify(f.groupReceiptText, atLeastOnce()).setAlpha(0.80f);
             verify(f.deliveryIcon, atLeastOnce()).setVisibility(View.GONE);
             verify(f.seenAvatar, atLeastOnce()).setVisibility(View.GONE);
             verify(f.deliveryText, atLeastOnce()).setVisibility(View.GONE);
