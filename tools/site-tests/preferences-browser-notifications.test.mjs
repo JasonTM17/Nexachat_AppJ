@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDocument } from './dom-shim.mjs';
-import { initPreferences } from '../../site/social/preferences.js';
+import { initPreferences, urlBase64ToUint8Array } from '../../site/social/preferences.js';
 
 const FIELDS = ['showPresence', 'showSeen', 'socialNotifications', 'streakReminders', 'emailNotifications'];
 const STATIC_IDS = ['scope', 'privacy', 'presence', 'online', 'seen', 'receipts',
@@ -96,4 +96,9 @@ test('browser notification status explains denied and unsupported browsers', () 
   unsupported.open.click();
   assert.match(unsupported.browserState.textContent, /không hỗ trợ/);
   assert.equal(unsupported.browserEnable.hidden, true);
+});
+
+test('urlBase64ToUint8Array decodes unpadded VAPID keys', () => {
+  const bytes = urlBase64ToUint8Array('SGVsbG8td29ybGRf');
+  assert.equal(Buffer.from(bytes).toString('utf8'), 'Hello-world_');
 });

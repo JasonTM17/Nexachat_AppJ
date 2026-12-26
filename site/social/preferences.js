@@ -94,7 +94,29 @@ function muteHours(choice) {
   return 0;
 }
 
-export function initPreferences({ $, client, expireSession, win = globalThis.window }) {
+export function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+function arrayBufferToBase64Url(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+export function initPreferences({
+  $,
+  client,
+  expireSession,
+  win = globalThis.window,
+  getWebPushPublicKey = () => null,
+}) {
   const get = key => $('prefs-' + key);
   const maybeGet = key => {
     try {
@@ -174,6 +196,36 @@ export function initPreferences({ $, client, expireSession, win = globalThis.win
     }
   }
 
+  async function syncWebPushSubscription() {
+    if (browserPermission() !== 'granted') return;
+    if (typeof client?.subscribeWebPush !== 'function') return;
+    const vapidKey = String(getWebPushPublicKey?.() || '').trim();
+    if (!vapidKey) return;
+    const sw = win?.navigator?.serviceWorker;
+    if (!sw?.ready) return;
+    try {
+      const registration = await sw.ready;
+      if (!registration?.pushManager) return;
+      let subscription = await registration.pushManager.getSubscription();
+      if (!subscription) {
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(vapidKey),
+        });
+      }
+      const p256dhBuf = subscription?.getKey?.('p256dh');
+      const authBuf = subscription?.getKey?.('auth');
+      if (!subscription?.endpoint || !p256dhBuf || !authBuf) return;
+      await client.subscribeWebPush({
+        endpoint: subscription.endpoint,
+        p256dh: arrayBufferToBase64Url(p256dhBuf),
+        auth: arrayBufferToBase64Url(authBuf),
+      });
+    } catch {
+      // Push subscription is best-effort; permission status UI stays accurate.
+    }
+  }
+
   async function requestBrowserPermission() {
     const Impl = browserApi();
     if (browserBusy || !Impl || typeof Impl.requestPermission !== 'function') return;
@@ -183,6 +235,9 @@ export function initPreferences({ $, client, expireSession, win = globalThis.win
     try {
       const result = await Impl.requestPermission();
       browserPermissionOverride = browserPermissions.includes(result) ? result : null;
+      if (browserPermissionOverride === 'granted') {
+        void syncWebPushSubscription();
+      }
     } catch {
       browserPermissionOverride = null;
     }
@@ -341,10 +396,14 @@ export function initPreferences({ $, client, expireSession, win = globalThis.win
 
   return {
     translate,
+    syncWebPushSubscription,
     setSignedIn(active) {
       reset();
       if (dialog.open) dialog.close();
       open.hidden = !active;
+      if (active && browserPermission() === 'granted') {
+        void syncWebPushSubscription();
+      }
     },
   };
 }

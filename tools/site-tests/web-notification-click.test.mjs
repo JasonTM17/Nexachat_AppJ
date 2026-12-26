@@ -102,3 +102,33 @@ test('WEB-3: a missing clients.openWindow API is tolerated', async () => {
   const sw = loadServiceWorker([], { openWindow: false });
   await clickNotification(sw, { convId: 'conv-3' });
 });
+
+test('WEB-4: service worker push handler shows notification from JSON payload', async () => {
+  const listeners = new Map();
+  const shown = [];
+  const self = {
+    addEventListener(type, fn) { listeners.set(type, fn); },
+    skipWaiting() {},
+    registration: {
+      showNotification: async (title, options) => { shown.push({ title, options }); },
+    },
+    clients: { claim: async () => {}, matchAll: async () => [] },
+  };
+  vm.runInNewContext(SW_SOURCE, { self });
+  const pushHandler = listeners.get('push');
+  assert.equal(typeof pushHandler, 'function');
+  let pending = null;
+  pushHandler({
+    data: {
+      json: () => ({ title: 'Alice', body: 'New message on NexaChat', convId: 'c-42', tag: 't-1', url: '/social/#chat/c-42' }),
+    },
+    waitUntil(p) { pending = p; },
+  });
+  await pending;
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0].title, 'Alice');
+  assert.equal(shown[0].options.body, 'New message on NexaChat');
+  assert.equal(shown[0].options.data.convId, 'c-42');
+  assert.equal(shown[0].options.data.url, '/social/#chat/c-42');
+  assert.equal(shown[0].options.tag, 't-1');
+});

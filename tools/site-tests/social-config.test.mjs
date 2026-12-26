@@ -110,6 +110,37 @@ test('fetchSocialConfig surfaces mapsEnabled only when true and rejects non-bool
   );
 });
 
+test('fetchSocialConfig surfaces trimmed webPushPublicKey and rejects non-string values', async () => {
+  const configured = await fetchSocialConfig(async () => jsonResponse(200, {
+    webEnabled: true,
+    videoUploadsEnabled: true,
+    shortVideosVisible: true,
+    announcement: null,
+    webPushPublicKey: '  BP_valid_vapid_pub  ',
+  }));
+  assert.equal(configured.webPushPublicKey, 'BP_valid_vapid_pub');
+
+  const absent = await fetchSocialConfig(async () => jsonResponse(200, {
+    webEnabled: true,
+    videoUploadsEnabled: true,
+    shortVideosVisible: true,
+    announcement: null,
+    webPushPublicKey: null,
+  }));
+  assert.equal('webPushPublicKey' in absent, false);
+
+  await assert.rejects(
+    () => fetchSocialConfig(async () => jsonResponse(200, {
+      webEnabled: true,
+      videoUploadsEnabled: true,
+      shortVideosVisible: true,
+      announcement: null,
+      webPushPublicKey: 123,
+    })),
+    (error) => error instanceof SocialApiError && error.status === 200,
+  );
+});
+
 test('fetchSocialConfig exposes valid appUpdate metadata and ignores malformed update blocks', async () => {
   const configured = await fetchSocialConfig(async () => jsonResponse(200, {
     webEnabled: true,
