@@ -38,6 +38,9 @@ public class HybridRagRetrieverTest {
 
         assertThat(sqlQuery.sql())
                 .contains("admitted_scope AS NOT MATERIALIZED")
+                .contains("JOIN messages linked_message ON linked_message.id = a.message_id")
+                .contains("JOIN admitted_scope linked_scope")
+                .doesNotContain("WHERE a.message_id IS NOT NULL")
                 .contains("NOT c.e2ee_enabled")
                 .contains("u.deleted_at IS NULL")
                 .contains("NOT m.peer_suppressed")

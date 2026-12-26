@@ -199,9 +199,14 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
      * Builds the lexical candidate query. Terms longer than two characters are matched
      * against {@code public.f_unaccent(m.content)} in an index-aligned branch served by
      * the V8 composite trigram GIN index {@code idx_msg_conv_content_trgm}, and against
-     * the media/attachment metadata in separate branches. Short (<= 2 chars) and blank
-     * terms keep the word-boundary/substring fallback over the combined searchable text
-     * because pg_trgm cannot extract trigrams for them.
+     * the media/attachment metadata in separate branches.
+     *
+     * <p>Short (&lt;= 2 chars) terms cannot use pg_trgm, so matching them in SQL requires
+     * a word-boundary regex scan over every eligible message in the conversation. When at
+     * least one longer term exists, those short tokens are left to the hybrid FTS query
+     * (which indexes every term) and to the Java ranker, keeping the lexical candidate
+     * query index-bounded. A query whose terms are all short (plus blank-term fallback)
+     * still uses the regex/substring branch because it has no indexable term at all.
      */
     public static SqlQuery buildLexicalCandidatesQuery(
             UUID conversationId, UUID senderId, List<String> terms, int limit, Instant admittedFrom) {
@@ -276,7 +281,10 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
             appendLongTermPredicates(sql, parameters, "public.f_unaccent(" + SEARCHABLE_MEDIA_SQL + ")", longTerms);
         }
 
-        if (!shortTerms.isEmpty() || !blankTerms.isEmpty()) {
+        // Only pay for the unindexed short-term scan when no indexed long-term branch
+        // exists. With long terms present, hybrid FTS still searches every term.
+        List<String> scannedShortTerms = longTerms.isEmpty() ? shortTerms : List.of();
+        if (!scannedShortTerms.isEmpty() || !blankTerms.isEmpty()) {
             if (hasBranch) {
                 sql.append("UNION\n");
             }
@@ -296,7 +304,7 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
                       AND (
                     """);
             boolean firstCondition = true;
-            for (String shortTerm : shortTerms) {
+            for (String shortTerm : scannedShortTerms) {
                 if (!firstCondition) {
                     sql.append("      OR ");
                 } else {
@@ -447,9 +455,25 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
         return List.copyOf(jdbcTemplate.query(combinedSql, MESSAGE_MAPPER, allParams.toArray()));
     }
 
+    /**
+     * Opt-out rows are keyed by conversation, so a conversation without any
+     * {@code conversation_ai_opt_outs} row can never match the opted-out author
+     * predicates. This primary-key prefix probe replaces a full message scan with
+     * identical results.
+     */
+    private boolean hasConversationOptOuts(UUID conversationId) {
+        Boolean exists = jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM conversation_ai_opt_outs WHERE conversation_id = ?)",
+                Boolean.class, conversationId);
+        return Boolean.TRUE.equals(exists);
+    }
+
     @Override
     public boolean hasOptedOutLexicalCandidates(UUID conversationId, List<String> terms, Instant admittedFrom) {
         if (terms == null || terms.isEmpty()) {
+            return false;
+        }
+        if (!hasConversationOptOuts(conversationId)) {
             return false;
         }
         StringBuilder sql = new StringBuilder("SELECT EXISTS (SELECT 1 " + OPTED_OUT_MESSAGE_WHERE);
@@ -480,6 +504,9 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
 
     @Override
     public boolean hasOptedOutMessages(UUID conversationId, Instant admittedFrom) {
+        if (!hasConversationOptOuts(conversationId)) {
+            return false;
+        }
         StringBuilder sql = new StringBuilder("SELECT EXISTS (SELECT 1 " + OPTED_OUT_MESSAGE_WHERE);
         List<Object> parameters = new ArrayList<>();
         parameters.add(conversationId);

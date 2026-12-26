@@ -13,6 +13,7 @@ import com.nexachat.message.repository.MessageReactionRepository;
 import com.nexachat.message.event.MessageReadEvent;
 import com.nexachat.message.config.MessageRecallProperties;
 import com.nexachat.message.repository.MessageRepository;
+import com.nexachat.message.repository.MessageSidecarRepository;
 import com.nexachat.message.support.MessageResponseAssembler;
 import com.nexachat.message.event.MessageUpdatedEvent;
 import com.nexachat.message.event.PinUpdatedEvent;
@@ -299,6 +300,14 @@ public class MessageService {
         this.clock = clock;
         this.recallProperties = recallProperties;
         this.blockRepository = blockRepository;
+    }
+
+    /** Optional in isolated constructor tests; Spring installs one-statement page sidecar hydration. */
+    @Autowired(required = false)
+    void setSidecarRepository(MessageSidecarRepository sidecarRepository) {
+        if (sidecarRepository != null) {
+            this.responses.setSidecarRepository(sidecarRepository);
+        }
     }
 
     @Autowired(required = false)
