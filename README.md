@@ -25,15 +25,33 @@ integrations (both off by default).
 
 ## Screenshots
 
-### Web, Social, Download & Admin Console
+### Web Desktop — Dark & Light
 
-| Landing (`nexachat.io.vn`) | Multi-Platform Download |
+| Landing — Dark (`nexachat.io.vn`) | Landing — Light (`nexachat.io.vn`) |
 | :---: | :---: |
-| ![NexaChat web landing](docs/media/screens/web-landing-dark.png) | ![NexaChat multi-platform download](docs/media/screens/web-download.png) |
+| ![NexaChat web landing dark](docs/media/screens/web-landing-dark.png) | ![NexaChat web landing light](docs/media/screens/web-landing-light.png) |
 
-| NexaChat Social & Web Messenger | Staff Admin Console (`admin-web`) |
+| Multi-Platform Download `v1.2.127` — Dark | Multi-Platform Download `v1.2.127` — Light |
 | :---: | :---: |
-| ![NexaChat Social web sign-in](docs/media/screens/web-social-auth.png) | ![NexaChat Admin Console login](docs/media/screens/web-admin-login.png) |
+| ![NexaChat multi-platform download dark](docs/media/screens/web-download.png) | ![NexaChat multi-platform download light](docs/media/screens/web-download-light.png) |
+
+| Social & Web Messenger — Dark | Social & Web Messenger — Light |
+| :---: | :---: |
+| ![NexaChat Social web sign-in dark](docs/media/screens/web-social-auth.png) | ![NexaChat Social web sign-in light](docs/media/screens/web-social-auth-light.png) |
+
+| Staff Admin Console · 6 Languages — Dark | Staff Admin Console · 6 Languages — Light |
+| :---: | :---: |
+| ![NexaChat Admin Console login dark](docs/media/screens/web-admin-login.png) | ![NexaChat Admin Console login light](docs/media/screens/web-admin-login-light.png) |
+
+### Mobile Web — Dark & Light
+
+| Landing (Dark) | Download `v1.2.127` (Dark) | Social (Dark) | Admin (Dark) |
+| :---: | :---: | :---: | :---: |
+| ![Mobile landing dark](docs/media/screens/web-mobile-landing-dark.png) | ![Mobile download dark](docs/media/screens/web-mobile-download-dark.png) | ![Mobile social dark](docs/media/screens/web-mobile-social-dark.png) | ![Mobile admin dark](docs/media/screens/web-mobile-admin-dark.png) |
+
+| Landing (Light) | Download `v1.2.127` (Light) | Social (Light) | Admin (Light) |
+| :---: | :---: | :---: | :---: |
+| ![Mobile landing light](docs/media/screens/web-mobile-landing-light.png) | ![Mobile download light](docs/media/screens/web-mobile-download-light.png) | ![Mobile social light](docs/media/screens/web-mobile-social-light.png) | ![Mobile admin light](docs/media/screens/web-mobile-admin-light.png) |
 
 ### Android App (Material 3 · Tonal Plum)
 

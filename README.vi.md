@@ -25,15 +25,33 @@ và nhà cung cấp AI tùy chọn (mặc định đều tắt).
 
 ## Ảnh chụp màn hình
 
-### Web, Social, Trang tải & Admin Console
+### Web Desktop — Tối & Sáng
 
-| Trang chủ (`nexachat.io.vn`) | Trang tải đa nền tảng |
+| Trang chủ — Tối (`nexachat.io.vn`) | Trang chủ — Sáng (`nexachat.io.vn`) |
 | :---: | :---: |
-| ![Trang chủ web NexaChat](docs/media/screens/web-landing-dark.png) | ![Trang tải đa nền tảng NexaChat](docs/media/screens/web-download.png) |
+| ![Trang chủ web NexaChat tối](docs/media/screens/web-landing-dark.png) | ![Trang chủ web NexaChat sáng](docs/media/screens/web-landing-light.png) |
 
-| NexaChat Social & Web Messenger | Bảng điều khiển Admin (`admin-web`) |
+| Trang tải đa nền tảng `v1.2.127` — Tối | Trang tải đa nền tảng `v1.2.127` — Sáng |
 | :---: | :---: |
-| ![Đăng nhập NexaChat Social trên web](docs/media/screens/web-social-auth.png) | ![Đăng nhập Admin Console NexaChat](docs/media/screens/web-admin-login.png) |
+| ![Trang tải đa nền tảng NexaChat tối](docs/media/screens/web-download.png) | ![Trang tải đa nền tảng NexaChat sáng](docs/media/screens/web-download-light.png) |
+
+| Social & Web Messenger — Tối | Social & Web Messenger — Sáng |
+| :---: | :---: |
+| ![Đăng nhập NexaChat Social tối](docs/media/screens/web-social-auth.png) | ![Đăng nhập NexaChat Social sáng](docs/media/screens/web-social-auth-light.png) |
+
+| Bảng điều khiển Admin · 6 ngôn ngữ — Tối | Bảng điều khiển Admin · 6 ngôn ngữ — Sáng |
+| :---: | :---: |
+| ![Đăng nhập Admin Console NexaChat tối](docs/media/screens/web-admin-login.png) | ![Đăng nhập Admin Console NexaChat sáng](docs/media/screens/web-admin-login-light.png) |
+
+### Mobile Web — Tối & Sáng
+
+| Trang chủ (Tối) | Tải app `v1.2.127` (Tối) | Social (Tối) | Admin (Tối) |
+| :---: | :---: | :---: | :---: |
+| ![Trang chủ mobile tối](docs/media/screens/web-mobile-landing-dark.png) | ![Trang tải mobile tối](docs/media/screens/web-mobile-download-dark.png) | ![Social mobile tối](docs/media/screens/web-mobile-social-dark.png) | ![Admin mobile tối](docs/media/screens/web-mobile-admin-dark.png) |
+
+| Trang chủ (Sáng) | Tải app `v1.2.127` (Sáng) | Social (Sáng) | Admin (Sáng) |
+| :---: | :---: | :---: | :---: |
+| ![Trang chủ mobile sáng](docs/media/screens/web-mobile-landing-light.png) | ![Trang tải mobile sáng](docs/media/screens/web-mobile-download-light.png) | ![Social mobile sáng](docs/media/screens/web-mobile-social-light.png) | ![Admin mobile sáng](docs/media/screens/web-mobile-admin-light.png) |
 
 ### Ứng dụng Android (Material 3 · Tonal Plum)
 
