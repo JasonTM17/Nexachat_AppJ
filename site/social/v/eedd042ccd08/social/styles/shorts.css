@@ -652,14 +652,6 @@
 }
 
 .shorts-actions .button,
-@media (pointer: coarse) {
-  .shorts-actions .button,
-  .shorts-toolbar .button,
-  .shorts-feedback .button {
-    min-block-size: 44px;
-  }
-}
-
 .shorts-toolbar .button,
 .shorts-feedback .button {
   margin: 0;
@@ -667,11 +659,13 @@
   border: 1px solid var(--viewer-glass-border);
   background: var(--viewer-glass);
   color: var(--viewer-ink);
+  box-shadow: none;
   backdrop-filter: blur(10px);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
+  min-height: 42px;
   min-block-size: 42px;
   padding: 6px 12px;
   font-size: 0.82rem;
@@ -679,11 +673,35 @@
   text-align: center;
 }
 
+@media (pointer: coarse) {
+  .shorts-actions .button,
+  .shorts-toolbar .button,
+  .shorts-feedback .button {
+    min-height: 44px;
+    min-block-size: 44px;
+  }
+}
+
+/* Neutralize .button-secondary and :root[data-theme="dark"] .button-secondary
+   from social.css inside the dark-pinned Shorts viewer across both themes. */
+:root .shorts-dialog .shorts-toolbar .button.button-secondary,
+:root .shorts-dialog .shorts-feedback .button.button-secondary,
+:root .shorts-dialog .shorts-actions .button.button-secondary {
+  border: 1px solid var(--viewer-glass-border);
+  background: var(--viewer-glass);
+  color: var(--viewer-ink);
+  box-shadow: none;
+}
+
+:root .shorts-dialog .shorts-toolbar .button.button-secondary:hover:not(:disabled),
+:root .shorts-dialog .shorts-feedback .button.button-secondary:hover:not(:disabled),
+:root .shorts-dialog .shorts-actions .button.button-secondary:hover:not(:disabled),
 .shorts-actions .button:hover:not(:disabled),
 .shorts-toolbar .button:hover:not(:disabled),
 .shorts-feedback .button:hover:not(:disabled) {
   background: var(--viewer-glass-hover);
   color: #fff;
+  box-shadow: none;
 }
 
 .shorts-rail-circle {
@@ -713,9 +731,41 @@
   display: grid;
   place-items: center;
   inline-size: 44px;
+  min-height: 44px;
   min-block-size: 44px;
   padding: 0;
   border-radius: 999px;
+  color: var(--viewer-ink);
+  background: rgb(28 24 34 / 82%);
+  border: 1px solid rgb(255 255 255 / 22%);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 35%);
+}
+
+:root .shorts-dialog .shorts-actions .shorts-step.button-secondary,
+:root .shorts-dialog .shorts-toolbar .shorts-step.button-secondary,
+:root .shorts-dialog .shorts-toolbar .shorts-close-btn.button-secondary {
+  color: var(--viewer-ink);
+  background: rgb(28 24 34 / 82%);
+  border: 1px solid rgb(255 255 255 / 22%);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 35%);
+}
+
+:root .shorts-dialog .shorts-actions .shorts-step.button-secondary:hover:not(:disabled),
+:root .shorts-dialog .shorts-toolbar .shorts-step.button-secondary:hover:not(:disabled),
+:root .shorts-dialog .shorts-toolbar .shorts-close-btn.button-secondary:hover:not(:disabled) {
+  color: #fff;
+  background: rgb(52 44 62 / 92%);
+  border-color: rgb(255 255 255 / 32%);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 40%);
+}
+
+:root .shorts-dialog .shorts-actions .shorts-step.button-secondary:disabled,
+:root .shorts-dialog .shorts-toolbar .shorts-step.button-secondary:disabled {
+  color: rgb(245 239 243 / 82%);
+  background: rgb(22 19 27 / 62%);
+  border-color: rgb(255 255 255 / 14%);
+  box-shadow: none;
+  opacity: 0.42;
 }
 
 .shorts-close-btn .shorts-btn-label {
@@ -789,8 +839,8 @@
 @media (min-width: 48rem) and (min-height: 30rem) and (orientation: landscape) {
   .shorts-dialog {
     --viewer-stage: clamp(220px, calc(100dvh - 7rem - 2px), 52rem);
-    /* 16px padding x2 + 12px gap x2 + 44px nav rail + 68px action rail + 2px border. */
-    inline-size: min(100% - 2 * var(--viewer-padding), calc(var(--viewer-stage) * 9 / 16 + 10.625rem));
+    /* 16px padding x2 + 12px gap x2 + 44px nav rail + 80px action rail + 2px border. */
+    inline-size: min(100% - 2 * var(--viewer-padding), calc(var(--viewer-stage) * 9 / 16 + 11.375rem));
     background: #111015;
     transition: inline-size 180ms ease;
   }
@@ -801,7 +851,7 @@
 
   .shorts-viewer {
     grid-template-areas: "toolbar toolbar toolbar" "stage nav side";
-    grid-template-columns: minmax(0, 1fr) 2.75rem 4.25rem;
+    grid-template-columns: minmax(0, 1fr) 2.75rem 5rem;
     grid-template-rows: auto minmax(0, var(--viewer-stage));
     column-gap: 12px;
     padding: 14px 16px;
@@ -904,30 +954,35 @@
     display: none;
   }
 
-  .shorts-actions .shorts-rail-btn {
+  .shorts-actions .shorts-rail-btn,
+  :root .shorts-dialog .shorts-actions .shorts-rail-btn.button-secondary {
     flex-direction: column;
-    gap: 4px;
+    gap: 5px;
     padding: 0;
     border: 0;
+    border-radius: 0;
     background: transparent;
+    box-shadow: none;
     backdrop-filter: none;
+    min-height: 0;
     min-block-size: 0;
-  }
-
-  .shorts-actions .shorts-rail-btn {
     color: #fff;
   }
 
-  .shorts-actions .shorts-rail-btn:hover:not(:disabled) {
+  .shorts-actions .shorts-rail-btn:hover:not(:disabled),
+  :root .shorts-dialog .shorts-actions .shorts-rail-btn.button-secondary:hover:not(:disabled) {
     background: transparent;
+    border: 0;
+    box-shadow: none;
+    color: #fff;
   }
 
   .shorts-actions .shorts-rail-circle {
     inline-size: 44px;
     block-size: 44px;
     border-radius: 999px;
-    background: rgb(28 24 34 / 78%);
-    border: 1px solid rgb(255 255 255 / 18%);
+    background: rgb(28 24 34 / 82%);
+    border: 1px solid rgb(255 255 255 / 22%);
     box-shadow: 0 4px 14px rgb(0 0 0 / 35%);
     transition: transform 0.14s ease, background-color 0.14s ease;
   }
@@ -940,6 +995,14 @@
   .shorts-actions #shorts-share:not(:disabled) {
     background: transparent;
     border-color: transparent;
+    color: var(--viewer-ink);
+  }
+
+  :root .shorts-dialog .shorts-actions #shorts-share.button-secondary:not(:disabled),
+  :root .shorts-dialog .shorts-actions #shorts-share.button-secondary:hover:not(:disabled) {
+    background: transparent;
+    border: 0;
+    box-shadow: none;
     color: var(--viewer-ink);
   }
 
@@ -957,9 +1020,12 @@
   .shorts-actions .shorts-btn-label {
     font-size: 0.72rem;
     font-weight: 600;
-    line-height: 1.15;
+    line-height: 1.2;
     color: rgb(255 255 255 / 92%);
-    max-inline-size: 64px;
+    max-inline-size: 76px;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: break-word;
   }
 
   .shorts-dialog[data-comments-open="true"] .shorts-side {
@@ -1000,9 +1066,12 @@
     width: 100%;
     flex-direction: row;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: flex-start;
     gap: 8px;
-    padding: 0 0 10px;
+    padding: 4px 0 10px;
+    background: transparent;
+    border-block-start: 0;
+    border-inline: 0;
     border-block-end: 1px solid rgb(255 255 255 / 10%);
   }
 
@@ -1028,8 +1097,8 @@
   .shorts-dialog[data-comments-open="true"] .shorts-post-actions {
     flex: 1 1 auto;
     flex-direction: row;
-    justify-content: flex-end;
-    gap: 6px;
+    justify-content: flex-start;
+    gap: 10px;
     max-block-size: none;
     overflow: visible;
     padding: 0;
@@ -1371,29 +1440,34 @@
       gap: var(--rail-gap, 6px);
     }
 
-    .shorts-actions .shorts-rail-btn {
+    .shorts-actions .shorts-rail-btn,
+    :root .shorts-dialog .shorts-actions .shorts-rail-btn.button-secondary {
       flex-direction: column;
       gap: 4px;
       padding: 0;
       border: 0;
+      border-radius: 0;
       background: transparent;
+      box-shadow: none;
       backdrop-filter: none;
+      min-height: 0;
       min-block-size: 0;
-    }
-
-    .shorts-actions .shorts-rail-btn {
       color: #fff;
     }
 
-    .shorts-actions .shorts-rail-btn:hover:not(:disabled) {
+    .shorts-actions .shorts-rail-btn:hover:not(:disabled),
+    :root .shorts-dialog .shorts-actions .shorts-rail-btn.button-secondary:hover:not(:disabled) {
       background: transparent;
+      border: 0;
+      box-shadow: none;
+      color: #fff;
     }
 
     .shorts-actions .shorts-rail-circle {
       inline-size: 44px;
       block-size: 44px;
       border-radius: 999px;
-      background: rgb(18 15 24 / 62%);
+      background: rgb(18 15 24 / 68%);
       border: 1px solid rgb(255 255 255 / 24%);
       backdrop-filter: blur(12px);
       box-shadow: 0 4px 14px rgb(0 0 0 / 35%);
@@ -1401,13 +1475,17 @@
     }
 
     .shorts-actions .shorts-rail-btn:hover:not(:disabled) .shorts-rail-circle {
-      background: rgb(32 27 42 / 82%);
+      background: rgb(32 27 42 / 86%);
       transform: scale(1.06);
     }
 
-    #shorts-share:not(:disabled) {
+    #shorts-share:not(:disabled),
+    :root .shorts-dialog .shorts-actions #shorts-share.button-secondary:not(:disabled),
+    :root .shorts-dialog .shorts-actions #shorts-share.button-secondary:hover:not(:disabled) {
       background: transparent;
+      border: 0;
       border-color: transparent;
+      box-shadow: none;
       color: #fff;
     }
 
@@ -1424,10 +1502,13 @@
       display: block;
       font-size: 0.7rem;
       font-weight: 600;
-      line-height: 1.15;
+      line-height: 1.2;
       color: rgb(255 255 255 / 92%);
       text-shadow: 0 1px 4px rgb(0 0 0 / 85%);
-      max-inline-size: 56px;
+      max-inline-size: 64px;
+      text-align: center;
+      white-space: normal;
+      overflow-wrap: break-word;
     }
   }
 

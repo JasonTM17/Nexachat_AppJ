@@ -91,6 +91,26 @@ export function createClipComments({
   let commentsRequestSeq = 0;
   let commentSending = false;
   let replyTarget = null;
+  let commentsAutoLoadObserver = null;
+  let commentsAutoLoadPaused = false;
+
+  function syncCommentsAutoLoadObserver() {
+    const Observer = window?.IntersectionObserver || globalThis.IntersectionObserver;
+    if (!commentsMore || typeof Observer !== 'function') return;
+    if (!commentsOpen || !currentClip() || !isActive() || !commentsNextCursor || commentsError || commentsAutoLoadPaused) {
+      commentsAutoLoadObserver?.disconnect?.();
+      return;
+    }
+    if (!commentsAutoLoadObserver) {
+      commentsAutoLoadObserver = new Observer((entries) => {
+        if (!Array.isArray(entries) || !entries.some((entry) => entry?.isIntersecting)) return;
+        if (!commentsOpen || !currentClip() || !isActive() || commentsLoading || commentsError || commentsAutoLoadPaused || !commentsNextCursor) return;
+        void loadComments(false);
+      }, { root: commentsList || commentsDrawer || null, rootMargin: '160px 0px', threshold: 0 });
+    }
+    commentsAutoLoadObserver.unobserve?.(commentsMore);
+    commentsAutoLoadObserver.observe?.(commentsMore);
+  }
   const likeSaves = new Set();
   const actionNodes = new Map();
   const rowNodes = new Map();
@@ -557,6 +577,8 @@ export function createClipComments({
       commentsItems = [];
       commentsNextCursor = null;
       commentsLoaded = false;
+      commentsAutoLoadPaused = false;
+      commentsAutoLoadObserver?.disconnect?.();
       replyTarget = null;
       renderCommentsList();
     }
@@ -582,6 +604,7 @@ export function createClipComments({
       if (commentsItems.length > visibleCommentCount) visibleCommentCount = commentsItems.length;
     } catch (error) {
       if (!isActive() || seq !== commentsRequestSeq || currentClip()?.id !== clip.id) return;
+      if (!reset) commentsAutoLoadPaused = true;
       commentsError = 'load';
       onError?.(error);
     } finally {
@@ -591,6 +614,7 @@ export function createClipComments({
         loadingMore = false;
         renderCommentsList();
         render();
+        syncCommentsAutoLoadObserver();
         if (restoreRetryFocus && isActive() && currentClip()?.id === clip.id && focusLost(commentsRetry)) {
           if (commentsError === 'load' && commentsRetry && !commentsRetry.hidden) {
             commentsRetry.focus?.();
@@ -606,6 +630,8 @@ export function createClipComments({
   }
 
   function resetCommentsState({ keepOpen = false } = {}) {
+    commentsAutoLoadObserver?.disconnect?.();
+    commentsAutoLoadPaused = false;
     commentsRequestSeq += 1;
     if (!keepOpen) commentsOpen = false;
     commentsItems = [];
@@ -636,6 +662,7 @@ export function createClipComments({
     }
   });
   function closeCommentsDrawer() {
+    commentsAutoLoadObserver?.disconnect?.();
     commentsOpen = false;
     replyTarget = null;
     commentsNotice = '';
@@ -648,7 +675,10 @@ export function createClipComments({
     const hadFocus = document.activeElement === commentsRetry;
     void loadComments(true, { restoreRetryFocus: hadFocus });
   });
-  commentsMore?.addEventListener('click', () => void loadComments(false));
+  commentsMore?.addEventListener('click', () => {
+    commentsAutoLoadPaused = false;
+    void loadComments(false);
+  });
   replyCancel?.addEventListener('click', cancelReplyTarget);
   commentForm?.addEventListener('submit', async (event) => {
     event.preventDefault();

@@ -6,6 +6,12 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.128] - 2026-12-27
+
+- **Web Social Shorts UI fix & infinite-scroll auto-load**:
+  - **Shorts CSS syntax & cascade fix (`site/social/styles/shorts.css`)**: removed the dangling comma before `@media (pointer: coarse)` introduced in `90261badfb8e` that discarded `.shorts-actions .button` base styles; neutralized `.button-secondary` / `:root[data-theme="dark"] .button-secondary` overrides inside `#shorts-dialog` so right-rail buttons have zero outer rectangular outline boxes, prev/next chevrons stay crisp and legible in both Light and Dark mode (including disabled `↑`), and multi-word labels (`Bật tiếng`, `Chia sẻ`, `Bài đăng gốc`) fit cleanly in an `80px` rail.
+  - **Automatic infinite scroll (`social-app.js`, `feed/author-dialog.js`, `clip-comments.js`, `styles/feed.css`)**: added `IntersectionObserver`-backed auto-loading on the main Social Feed (`320px` rootMargin), author profile posts/shorts/connections (`200px`), and Shorts comments drawer (`160px`). Failed auto-loads pause cleanly so users can retry manually via the button without request loops; keyboard focus behavior and accessibility remain intact.
+
 ## [1.2.127] - 2026-12-26
 
 - **Native Web Push (`V108`), 6-language moderation notices on Web/Desktop, Desktop SHA-256 update verifier, 3-shard CI & ops tooling**:

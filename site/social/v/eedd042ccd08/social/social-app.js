@@ -644,6 +644,8 @@ let pendingHashChat = null;
 let posts = [];
 let nextCursor = null;
 let feedLoading = false;
+let feedAutoLoadPaused = false;
+let feedAutoLoadObserver = null;
 let feedRendered = false;
 let feedRequestSeq = 0;
 let searchQuery = '';
@@ -721,16 +723,16 @@ let chatViewRequest = null;
 // both the static core order and the lazily injected order match.
 const LAZY_STYLES = {
   shorts: [
-    ['/social/v/9e3ab4f3208d/social/styles/shorts.css', '/social/v/9e3ab4f3208d/social/styles/feed.css'],
+    ['/social/v/eedd042ccd08/social/styles/shorts.css', '/social/v/eedd042ccd08/social/styles/feed.css'],
   ],
   chat: [
-    ['/social/v/9e3ab4f3208d/social/styles/thread.css', '/social/v/9e3ab4f3208d/social/styles/compact.css'],
-    ['/social/v/9e3ab4f3208d/social/styles/emoji-picker.css', '/social/v/9e3ab4f3208d/social/styles/media.css'],
-    ['/social/v/9e3ab4f3208d/social/styles/emoji-shortcuts.css', '/social/v/9e3ab4f3208d/social/styles/media.css'],
-    ['/social/v/9e3ab4f3208d/social/styles/groups.css', '/social/v/9e3ab4f3208d/social/home.css'],
-    ['/social/v/9e3ab4f3208d/social/group-info.css', '/social/v/9e3ab4f3208d/assets/app-color.css'],
-    ['/social/v/9e3ab4f3208d/social/group-call.css', '/social/v/9e3ab4f3208d/assets/app-color.css'],
-    ['/social/v/9e3ab4f3208d/social/chat-settings.css', null],
+    ['/social/v/eedd042ccd08/social/styles/thread.css', '/social/v/eedd042ccd08/social/styles/compact.css'],
+    ['/social/v/eedd042ccd08/social/styles/emoji-picker.css', '/social/v/eedd042ccd08/social/styles/media.css'],
+    ['/social/v/eedd042ccd08/social/styles/emoji-shortcuts.css', '/social/v/eedd042ccd08/social/styles/media.css'],
+    ['/social/v/eedd042ccd08/social/styles/groups.css', '/social/v/eedd042ccd08/social/home.css'],
+    ['/social/v/eedd042ccd08/social/group-info.css', '/social/v/eedd042ccd08/assets/app-color.css'],
+    ['/social/v/eedd042ccd08/social/group-call.css', '/social/v/eedd042ccd08/assets/app-color.css'],
+    ['/social/v/eedd042ccd08/social/chat-settings.css', null],
   ],
 };
 let stylePromises = Object.create(null);
@@ -1084,6 +1086,7 @@ function applyWorkspaceViewChrome() {
   syncRailHold();
   if (els.workspaceStream) els.workspaceStream.hidden = !member || isChat;
   if (els.feedPanel) els.feedPanel.hidden = !member || isChat;
+  syncFeedAutoLoadObserver();
 }
 
 function revealLinkedPost(postId) {
@@ -1414,7 +1417,7 @@ function updateWelcomePreviewImage() {
   }
   const localePart = lang === 'en' ? 'en' : 'vi';
   const themePart = isDarkActive() ? 'dark' : 'light';
-  const base = `/social/v/9e3ab4f3208d/assets/social-preview-${localePart}-${themePart}`;
+  const base = `/social/v/eedd042ccd08/assets/social-preview-${localePart}-${themePart}`;
   const nextSrc = `${base}.webp`;
   const nextSrcset = `${base}-640.webp 640w, ${base}-960.webp 960w, ${nextSrc} 1600w`;
   if (els.welcomeSocialPreview.getAttribute('src') !== nextSrc) {
@@ -1931,6 +1934,8 @@ function clearSocialState() {
   applySurfaceState();
   els.refreshButton.hidden = true;
   els.loadMoreButton.hidden = true;
+  feedAutoLoadPaused = false;
+  feedAutoLoadObserver?.disconnect?.();
   els.composerDetails.open = false;
 
   els.refreshButton.disabled = false;
@@ -2073,6 +2078,25 @@ function emptyFeedStatusKey() {
   return searchQuery || authorFilter ? 'noSearchResults' : 'empty';
 }
 
+function syncFeedAutoLoadObserver() {
+  const Observer = env.window?.IntersectionObserver || globalThis.IntersectionObserver;
+  const sentinel = els.loadMoreButton;
+  if (!sentinel || typeof Observer !== 'function') return;
+  if (!account || !nextCursor || feedAutoLoadPaused || els.feedPanel?.hidden) {
+    feedAutoLoadObserver?.disconnect?.();
+    return;
+  }
+  if (!feedAutoLoadObserver) {
+    feedAutoLoadObserver = new Observer((entries) => {
+      if (!Array.isArray(entries) || !entries.some((entry) => entry?.isIntersecting)) return;
+      if (!account || !nextCursor || feedLoading || feedAutoLoadPaused || els.feedPanel?.hidden) return;
+      void loadFeed(false);
+    }, { root: null, rootMargin: '320px 0px', threshold: 0 });
+  }
+  feedAutoLoadObserver.unobserve?.(sentinel);
+  feedAutoLoadObserver.observe?.(sentinel);
+}
+
 async function loadFeed(reset) {
   if (!account) {
     return;
@@ -2089,7 +2113,9 @@ async function loadFeed(reset) {
   feedLoading = true;
   if (reset) {
     nextCursor = null;
+    feedAutoLoadPaused = false;
     els.loadMoreButton.hidden = true;
+    feedAutoLoadObserver?.disconnect?.();
   }
   // Phones place notes/friends below the feed; keep that rail out of the
   // viewport while the first page is still loading so it never jumps below
@@ -2138,6 +2164,7 @@ async function loadFeed(reset) {
     }
   } catch (error) {
     if (epoch === uiEpoch && seq === feedRequestSeq) {
+      if (!reset) feedAutoLoadPaused = true;
       if (focusedPostId && [403, 404].includes(error.status)) {
         clearFeedRows();
       }
@@ -2152,6 +2179,7 @@ async function loadFeed(reset) {
       els.loadMoreButton.removeAttribute('aria-busy');
       els.loadMoreButton.removeAttribute('aria-disabled');
       els.loadMoreButton.hidden = !nextCursor;
+      syncFeedAutoLoadObserver();
       if (loadMoreWasFocused && !nextCursor && settledOk) {
         const firstNewCard = firstNewPostId ? findCardForPost(firstNewPostId) : null;
         const target = firstNewCard?.querySelector('.author-trigger')
@@ -4363,7 +4391,10 @@ export function initSocialApp(overrides = {}) {
     void home?.refresh(true);
     void activity.refresh();
   });
-  els.loadMoreButton.addEventListener('click', () => void loadFeed(false));
+  els.loadMoreButton.addEventListener('click', () => {
+    feedAutoLoadPaused = false;
+    void loadFeed(false);
+  });
   if (els.feedSearchInput) {
     els.feedSearchInput.addEventListener('input', handleSearchInput);
     els.feedSearchInput.addEventListener('keydown', (event) => {
