@@ -107,7 +107,7 @@ integrations (both off by default).
 
 **Platform**
 
-- Bilingual Vietnamese/English UI across Android, Web, Desktop, and Admin Console; Material 3 / Tonal Plum light & dark themes
+- Localized in 6 languages (`vi`, `en`, `ja`, `ko`, `zh`, `es`) across Android, Web, Desktop, Admin Console, and email/moderation notices; Material 3 / Tonal Plum light & dark themes
 - Java 21 end to end across Android and Server
 
 ## Architecture
@@ -261,7 +261,16 @@ on `localhost:5433`, or `IT_DB_URL`/`IT_DB_USER`/`IT_DB_PASSWORD` otherwise; see
 [docs/quality/testing.md](docs/quality/testing.md). CI (`.github/workflows/ci.yml`)
 runs all server, Android, repo-hygiene, site, Firebase rules, admin-web, desktop,
 and secret-scan checks on every PR and push to `main`/`develop`; a green `main`
-build also publishes the server image to `ghcr.io`.
+build also publishes all 3 container images (`nexachat-server`, `nexachat-web`,
+`nexachat-admin`) to `ghcr.io`.
+
+### Container Images (GitHub Packages)
+
+| Package | Image | Purpose |
+|---|---|---|
+| `nexachat-server` | `ghcr.io/jasontm17/nexachat_appj/nexachat-server:latest` | Spring Boot 4 / Java 21 API & STOMP server (`server/Dockerfile`) |
+| `nexachat-web` | `ghcr.io/jasontm17/nexachat_appj/nexachat-web:latest` | Static site, Web Social/Messenger SPA, and `/admin/` bundle (`deploy/docker/web.Dockerfile`) |
+| `nexachat-admin` | `ghcr.io/jasontm17/nexachat_appj/nexachat-admin:latest` | Standalone Staff Admin Console (`deploy/docker/admin.Dockerfile`) |
 
 ## Release
 
@@ -293,6 +302,7 @@ android/   Java 21 app (XML Views, Fragments, ViewBinding, RxJava 3)
 site/      static site & Web Social/Messenger SPA (Vercel: landing, download, social, admin, assetlinks)
 desktop/   Electron 45 cross-platform Desktop wrapper (loopback Google OAuth, hardened preload)
 admin-web/ React + TypeScript staff Admin Console source (builds into site/admin/)
+deploy/    Dockerfiles & Nginx configs for web/admin GHCR images (deploy/docker/)
 docs/      audience-grouped documentation — index: docs/README.md
 demo/      seed.sql + LAN bootstrap scripts
 tools/     checks/ release/ ops/ backup/ e2e/ gif/ firebase-rules/ site-tests/ rag-eval/ …

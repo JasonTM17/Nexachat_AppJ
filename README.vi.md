@@ -107,7 +107,7 @@ và nhà cung cấp AI tùy chọn (mặc định đều tắt).
 
 **Nền tảng**
 
-- Giao diện song ngữ Việt/Anh xuyên suốt Android, Web, Desktop và Admin Console; giao diện Material 3 / Tonal Plum sáng & tối
+- Hỗ trợ **6 ngôn ngữ** (`vi`, `en`, `ja`, `ko`, `zh`, `es`) xuyên suốt Android, Web, Desktop, Admin Console, email và thông báo kiểm duyệt; giao diện Material 3 / Tonal Plum sáng & tối
 - Java 21 xuyên suốt cả client Android lẫn server
 
 ## Kiến trúc
@@ -258,7 +258,16 @@ Integration test (`*IT`) cần PostgreSQL thật — cục bộ là database Com
 [docs/quality/testing.md](docs/quality/testing.md). CI (`.github/workflows/ci.yml`)
 chạy toàn bộ bộ test server, Android, repo-hygiene, site, Firebase rules,
 admin-web, desktop và quét secret trên mọi PR và push lên `main`/`develop`;
-bản `main` xanh cũng publish image server lên `ghcr.io`.
+bản `main` xanh cũng publish đầy đủ 3 container image (`nexachat-server`,
+`nexachat-web`, `nexachat-admin`) lên `ghcr.io`.
+
+### Container Images (GitHub Packages)
+
+| Package | Image | Mục đích |
+|---|---|---|
+| `nexachat-server` | `ghcr.io/jasontm17/nexachat_appj/nexachat-server:latest` | Máy chủ API & STOMP Spring Boot 4 / Java 21 (`server/Dockerfile`) |
+| `nexachat-web` | `ghcr.io/jasontm17/nexachat_appj/nexachat-web:latest` | Site tĩnh, Web Social/Messenger SPA và bundle `/admin/` (`deploy/docker/web.Dockerfile`) |
+| `nexachat-admin` | `ghcr.io/jasontm17/nexachat_appj/nexachat-admin:latest` | Trang quản trị Staff Admin Console độc lập (`deploy/docker/admin.Dockerfile`) |
 
 ## Phát hành
 
@@ -290,6 +299,7 @@ android/   ứng dụng Java 21 (XML Views, Fragments, ViewBinding, RxJava 3)
 site/      site tĩnh & Web Social/Messenger SPA (Vercel: trang chủ, tải app, social, admin, assetlinks)
 desktop/   ứng dụng Electron 45 đa nền tảng (loopback Google OAuth, preload cô lập)
 admin-web/ mã nguồn Admin Console React + TypeScript (build xuất vào site/admin/)
+deploy/    Dockerfile & cấu hình Nginx cho image web/admin trên GHCR (deploy/docker/)
 docs/      tài liệu nhóm theo đối tượng đọc — mục lục: docs/README.md
 demo/      seed.sql + script khởi động LAN
 tools/     checks/ release/ ops/ backup/ e2e/ gif/ firebase-rules/ site-tests/ rag-eval/ …

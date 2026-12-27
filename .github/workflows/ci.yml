@@ -503,6 +503,82 @@ jobs:
       - name: Audit Maven runtime dependencies against OSV
         run: python3 tools/checks/check-dependency-cves.py
 
+  publish-web-containers:
+    # Publishes the static web/social and admin console images to GitHub Packages (ghcr.io).
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'JasonTM17/Nexachat_AppJ'
+    needs: [server-test, android-test, repo-hygiene, site-js-test, firebase-rules, admin-web, secret-scan, desktop-test, dependency-audit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Compute image metadata
+        id: meta
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          REPO_LOWER="$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          VERSION="$(sed -nE 's/^## \[([0-9]+\.[0-9]+\.[0-9]+)\].*/\1/p' CHANGELOG.md | head -n1)"
+          VERSION="${VERSION:-0.0.1-SNAPSHOT}"
+          BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          {
+            echo "repo_lower=$REPO_LOWER"
+            echo "version=$VERSION"
+            echo "built_at=$BUILT_AT"
+            echo "short_sha=${SHA::7}"
+          } >> "$GITHUB_OUTPUT"
+      - name: Log in to ghcr.io
+        env:
+          GH_ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GH_ACTOR" --password-stdin
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build and push nexachat-web to ghcr.io
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/docker/web.Dockerfile
+          push: true
+          provenance: false
+          tags: |
+            ghcr.io/${{ steps.meta.outputs.repo_lower }}/nexachat-web:latest
+            ghcr.io/${{ steps.meta.outputs.repo_lower }}/nexachat-web:sha-${{ steps.meta.outputs.short_sha }}
+            ghcr.io/${{ steps.meta.outputs.repo_lower }}/nexachat-web:v${{ steps.meta.outputs.version }}
+            ghcr.io/${{ steps.meta.outputs.repo_lower }}/nexachat-web:${{ steps.meta.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+            org.opencontainers.image.created=${{ steps.meta.outputs.built_at }}
+            org.opencontainers.image.title=nexachat-web
+            org.opencontainers.image.description=NexaChat static site, Web Messenger/Social SPA, and Admin bundle
+          cache-from: type=gha,scope=nexachat-web-image
+          cache-to: type=gha,mode=max,scope=nexachat-web-image
+      - name: Build and push nexachat-admin to ghcr.io
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/docker/admin.Dockerfile
+          push: true
+          provenance: false
+          tags: |
+            ghcr.io/${{ steps.meta.outputs.repo_lower }}/nexachat-admin:latest
+            ghcr.io/${{ steps.meta.outputs.repo_lower }}/nexachat-admin:sha-${{ steps.meta.outputs.short_sha }}
+            ghcr.io/${{ steps.meta.outputs.repo_lower }}/nexachat-admin:v${{ steps.meta.outputs.version }}
+            ghcr.io/${{ steps.meta.outputs.repo_lower }}/nexachat-admin:${{ steps.meta.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+            org.opencontainers.image.created=${{ steps.meta.outputs.built_at }}
+            org.opencontainers.image.title=nexachat-admin
+            org.opencontainers.image.description=NexaChat Staff Admin Console (React + Vite + unprivileged Nginx)
+          cache-from: type=gha,scope=nexachat-admin-image
+          cache-to: type=gha,mode=max,scope=nexachat-admin-image
+
   publish-container:
     # Publishes the server image to GitHub Packages (ghcr.io) after all gates pass on main.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'JasonTM17/Nexachat_AppJ'

@@ -7,7 +7,7 @@ Material 3) and Web/Social/Admin.
 
 | File | Size | What it shows |
 | --- | --- | --- |
-| `gif/nexachat-web-tour.gif` | ~0.5 MB | Interactive tour of Landing (VI/EN switch & features), balanced 3-platform Download (`v1.2.52`), Social Web Messenger (Dark/Light toggle), and Admin Console login (password toggle) |
+| `gif/nexachat-web-tour.gif` | ~1.3 MB | Interactive tour of Landing (EN/VI switch & features), balanced 3-platform Download (`v1.2.127`), Social Web Messenger (Dark/Light toggle), and Admin Console login (6-language `VI/EN/JA/KO/ZH/ES`) |
 | `gif/nexachat-android-showcase.gif` | ~1.2 MB | Smooth showcase across all 6 current Tonal Plum Android screens (`01-inbox-dark.png` .. `06-summary-dark.png`) |
 
 Recording and palette-conversion tooling for live Android emulator walkthroughs lives in [`tools/gif/`](../../tools/gif/README.md).
@@ -19,9 +19,9 @@ Captured at `1440x900` (dark mode) from the built `site/` and `site/admin/` bund
 | File | What it shows |
 | --- | --- |
 | `screens/web-landing-dark.png` | Landing page hero with dual Social + Android previews and route cards |
-| `screens/web-download.png` | Multi-platform download page (`v1.2.52`): balanced 3-column grid for Android APK, Desktop Electron installers, and iOS Web App |
+| `screens/web-download.png` | Multi-platform download page (`v1.2.127`): balanced 3-column grid for Android APK, Desktop Electron installers, and iOS Web App |
 | `screens/web-social-auth.png` | NexaChat Social & Web Messenger guest landing with interactive preview and sign-in/register card |
-| `screens/web-admin-login.png` | NexaChat Staff Admin Console login with password visibility toggle and VI/EN + Dark/Light controls |
+| `screens/web-admin-login.png` | NexaChat Staff Admin Console login with password visibility toggle, 6-language (`VI/EN/JA/KO/ZH/ES`) selector, and Dark/Light controls |
 
 ## Current Android Tonal Plum Frames (`screens/01-*` .. `screens/06-*`)
 
