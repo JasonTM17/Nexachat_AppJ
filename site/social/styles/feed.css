@@ -1257,7 +1257,39 @@
   .comment-reply-draft .action-pill { min-height: 44px; padding: 8px 12px; }
   .comments-load-more { min-height: 44px; padding: 8px 16px; }
 }
-.load-more { display: flex; margin: 18px auto 0; }
+.load-more {
+  display: flex;
+  margin: 18px auto 0;
+  min-height: 40px;
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: var(--surface-container);
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  box-shadow: none;
+}
+.load-more:hover:not(:disabled) {
+  background: var(--surface-high);
+  color: var(--ink);
+}
+.load-more[aria-busy="true"] {
+  background: transparent;
+  color: var(--muted);
+  box-shadow: none;
+}
+:root[data-theme="dark"] .load-more {
+  background: var(--surface-container);
+  color: var(--muted);
+  box-shadow: none;
+}
+:root[data-theme="dark"] .load-more:hover:not(:disabled) {
+  background: var(--surface-high);
+  color: var(--ink);
+}
+:root[data-theme="dark"] .load-more[aria-busy="true"] {
+  background: transparent;
+}
 
 .context-panel {
   grid-area: notes;

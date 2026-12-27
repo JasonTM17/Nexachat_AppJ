@@ -1157,3 +1157,35 @@ test('Shorts comments Load more keeps focus while loading and moves to the compo
   assert.equal(h.doc.activeElement, h.byId('shorts-comment-input'),
     'focus moves to the comment input after the final page');
 });
+
+test('Shorts comments auto-load next page when IntersectionObserver reports Load more visible', async () => {
+  const [first, second] = commentFixtures();
+  const observers = [];
+  const origIO = globalThis.IntersectionObserver;
+  globalThis.IntersectionObserver = class FakeIO {
+    constructor(cb) { this.cb = cb; this.targets = new Set(); observers.push(this); }
+    observe(t) { this.targets.add(t); }
+    unobserve(t) { this.targets.delete(t); }
+    disconnect() { this.targets.clear(); }
+    emit(t) { this.cb([{ target: t, isIntersecting: true }], this); }
+  };
+  try {
+    const h = harness({
+      language: 'en',
+      page: (path) => (path.includes('cursor=cursor-2')
+        ? { items: [second], nextCursor: null }
+        : { items: [first], nextCursor: 'cursor-2' }),
+    });
+    await h.open();
+    const more = h.byId('shorts-comments-more');
+    const io = observers.find((o) => o.targets.has(more));
+    assert.ok(io, 'expected IntersectionObserver observing #shorts-comments-more');
+    io.emit(more);
+    await flush();
+    await flush();
+    assert.equal(more.hidden, true, 'auto-load finishes final page and hides Load more');
+    assert.equal(h.byId('shorts-comments-list').children.length, 2);
+  } finally {
+    globalThis.IntersectionObserver = origIO;
+  }
+});

@@ -6517,3 +6517,77 @@ test('feed comment Load more and comment reporting keep focus and confirm in the
   assert.equal(doc.getElementById('feed-status').textContent, '');
   assert.equal(doc.activeElement, reportButton, 'focus returns to the report trigger');
 });
+
+test('feed auto-loads the next page when Load more intersects and pauses after a failed auto-load', async () => {
+  const me = { id: '11111111-1111-4111-8111-000000000001', displayName: 'An' };
+  const mkPost = (id, body) => ({
+    id,
+    body,
+    createdAt: '2026-12-27T07:00:00Z',
+    author: me,
+    reactions: [],
+    commentCount: 0,
+    mine: true,
+  });
+  const p1 = mkPost('aaaaaaaa-1111-4111-8111-000000000001', 'Page 1 post');
+  const p2 = mkPost('aaaaaaaa-1111-4111-8111-000000000002', 'Page 2 post');
+  const p3 = mkPost('aaaaaaaa-1111-4111-8111-000000000003', 'Page 3 post');
+  let failCursor3 = true;
+  const requests = [];
+  const h = makeHarness({
+    intersectionObserver: true,
+    handler: (url) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, { user: me, accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref' });
+      }
+      if (url === '/api/social/v1/notes') return jsonRes(200, { serverNow: '2026-12-27T07:00:00Z', own: null, notes: [] });
+      if (url.startsWith('/api/social/v1/activity')) return jsonRes(200, { items: [], unreadCount: 0 });
+      if (url.startsWith('/api/social/v1/posts?')) {
+        requests.push(url);
+        if (url.includes('cursor=c2')) return jsonRes(200, { items: [p2], nextCursor: 'c3' });
+        if (url.includes('cursor=c3')) {
+          return failCursor3
+            ? jsonRes(500, { error: { code: 'SERVER_ERROR', message: 'Boom' } })
+            : jsonRes(200, { items: [p3], nextCursor: null });
+        }
+        return jsonRes(200, { items: [p1], nextCursor: 'c2' });
+      }
+      return null;
+    },
+  });
+  await signInHarness(h);
+  await flush();
+  const more = h.doc.getElementById('load-more-button');
+  assert.equal(more.hidden, false);
+  const observer = h.intersectionObservers.find((io) => io.targets.has(more));
+  assert.ok(observer, 'expected IntersectionObserver attached to #load-more-button');
+
+  // Auto-load page 2 without clicking.
+  observer.emit(more, { isIntersecting: true });
+  await flush();
+  await flush();
+  assert.ok(h.doc.getElementById(`post-${p2.id}`), 'page 2 post appended automatically');
+  assert.ok(requests.some((u) => u.includes('cursor=c2')));
+
+  // Auto-load page 3 fails once and pauses auto-load.
+  const failedObserver = h.intersectionObservers.find((io) => io.targets.has(more));
+  assert.ok(failedObserver);
+  failedObserver.emit(more, { isIntersecting: true });
+  await flush();
+  await flush();
+  const failedCount = requests.filter((u) => u.includes('cursor=c3')).length;
+  assert.equal(failedCount, 1);
+
+  // Additional intersections while paused must not spam retries.
+  failedObserver.emit(more, { isIntersecting: true });
+  await flush();
+  assert.equal(requests.filter((u) => u.includes('cursor=c3')).length, 1);
+
+  // Manual click unpauses and loads page 3.
+  failCursor3 = false;
+  more.click();
+  await flush();
+  await flush();
+  assert.ok(h.doc.getElementById(`post-${p3.id}`), 'manual retry loads page 3');
+  assert.equal(more.hidden, true);
+});

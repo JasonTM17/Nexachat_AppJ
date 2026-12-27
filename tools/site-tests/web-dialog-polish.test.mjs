@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const SHORTS_CSS = readFileSync(new URL('../../site/social/styles/shorts.css', import.meta.url), 'utf8');
 const GROUPS_CSS = readFileSync(new URL('../../site/social/styles/groups.css', import.meta.url), 'utf8');
+const SOCIAL_DIR = fileURLToPath(new URL('../../site/social', import.meta.url));
 
 function block(css, start) {
   const open = css.indexOf('{', start);
@@ -60,4 +63,33 @@ test('inbox quick actions wrap instead of clipping New group / Friends at 200% t
   assert.match(button, /max-width:\s*100%;/);
   assert.doesNotMatch(button, /flex:\s*1 1 0/);
   assert.match(button, /min-height:\s*44px;/);
+});
+
+test('social CSS files have no dangling commas before at-rules and shorts rail defeats .button-secondary', () => {
+  function walk(dir) {
+    const out = [];
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === 'v') continue;
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) out.push(...walk(full));
+      else if (entry.name.endsWith('.css')) out.push(full);
+    }
+    return out;
+  }
+  for (const file of walk(SOCIAL_DIR)) {
+    const css = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.doesNotMatch(css, /,\s*@(?:media|supports|container|keyframes|layer)\b/, `dangling comma in ${file}`);
+  }
+  assert.match(
+    SHORTS_CSS,
+    /:root \.shorts-dialog \.shorts-actions \.shorts-rail-btn\.button-secondary\s*\{[^}]*background:\s*transparent;[^}]*box-shadow:\s*none;/,
+  );
+  assert.match(
+    SHORTS_CSS,
+    /:root \.shorts-dialog \.shorts-actions \.shorts-step\.button-secondary[^{]*\{[^}]*color:\s*var\(--viewer-ink\);/,
+  );
+  assert.match(
+    SHORTS_CSS,
+    /:root \.shorts-dialog \.shorts-actions \.shorts-step\.button-secondary:disabled[^{]*\{[^}]*opacity:\s*0\.42;/,
+  );
 });

@@ -39,6 +39,49 @@ export function createAuthorDialog({
   let authorConnectionsListGen = 0;
   const authorConnectionsInFlight = new Set();
   let authorConnectionsLoading = false;
+  let authorAutoLoadObserver = null;
+  let authorConnectionsAutoLoadObserver = null;
+  const authorObserverCtor = () => document?.defaultView?.IntersectionObserver || globalThis.IntersectionObserver;
+
+  function syncAuthorAutoLoadObservers() {
+    const Observer = authorObserverCtor();
+    const dialogOpen = Boolean(els.authorDialog && (els.authorDialog.open || els.authorDialog.hasAttribute?.('open')));
+    if (typeof Observer !== 'function' || !dialogOpen || !viewer()) {
+      authorAutoLoadObserver?.disconnect?.();
+      authorConnectionsAutoLoadObserver?.disconnect?.();
+      return;
+    }
+    const contentSentinel = els.authorProfileMore;
+    if (contentSentinel && authorDialogViewMode === 'main' && authorDialogProfile?.userId && authorContentNextCursor && !authorContentFailed) {
+      if (!authorAutoLoadObserver) {
+        authorAutoLoadObserver = new Observer((entries) => {
+          if (!Array.isArray(entries) || !entries.some((entry) => entry?.isIntersecting)) return;
+          const isOpen = Boolean(els.authorDialog && (els.authorDialog.open || els.authorDialog.hasAttribute?.('open')));
+          if (!isOpen || authorDialogViewMode !== 'main' || !authorDialogProfile?.userId || authorContentLoading || authorContentFailed || !authorContentNextCursor) return;
+          void loadAuthorProfileContent(authorDialogProfile.userId, authorProfileTab, false);
+        }, { root: els.authorDialog, rootMargin: '200px 0px', threshold: 0 });
+      }
+      authorAutoLoadObserver.unobserve?.(contentSentinel);
+      authorAutoLoadObserver.observe?.(contentSentinel);
+    } else {
+      authorAutoLoadObserver?.disconnect?.();
+    }
+    const connSentinel = els.authorConnectionsMore;
+    if (connSentinel && authorDialogViewMode !== 'main' && authorDialogProfile?.userId && authorConnectionsNextCursor && !authorConnectionsLoading) {
+      if (!authorConnectionsAutoLoadObserver) {
+        authorConnectionsAutoLoadObserver = new Observer((entries) => {
+          if (!Array.isArray(entries) || !entries.some((entry) => entry?.isIntersecting)) return;
+          const isOpen = Boolean(els.authorDialog && (els.authorDialog.open || els.authorDialog.hasAttribute?.('open')));
+          if (!isOpen || authorDialogViewMode === 'main' || !authorDialogProfile?.userId || authorConnectionsLoading || !authorConnectionsNextCursor) return;
+          void loadAuthorConnections(authorDialogViewMode, false);
+        }, { root: els.authorDialog, rootMargin: '200px 0px', threshold: 0 });
+      }
+      authorConnectionsAutoLoadObserver.unobserve?.(connSentinel);
+      authorConnectionsAutoLoadObserver.observe?.(connSentinel);
+    } else {
+      authorConnectionsAutoLoadObserver?.disconnect?.();
+    }
+  }
   const photoViewer = createProfilePhotoViewer({
     document,
     language: () => (document?.documentElement?.lang === 'en' ? 'en' : 'vi'),
@@ -383,11 +426,13 @@ export function createAuthorDialog({
       }
       authorContentLoading = false;
       authorContentFailed = true;
+      authorAutoLoadObserver?.disconnect?.();
       renderAuthorContent();
       return;
     }
     authorContentLoading = false;
     renderAuthorContent();
+    syncAuthorAutoLoadObservers();
   }
 
   function renderAuthorConnections() {
@@ -534,6 +579,7 @@ export function createAuthorDialog({
     }
     authorConnectionsLoading = false;
     renderAuthorConnections();
+    syncAuthorAutoLoadObservers();
   }
 
   async function toggleAuthorDialogFollow() {
@@ -750,6 +796,8 @@ export function createAuthorDialog({
   }
 
   function resetAuthorDialogSessionState() {
+    authorAutoLoadObserver?.disconnect?.();
+    authorConnectionsAutoLoadObserver?.disconnect?.();
     photoViewer.close({ restoreFocus: false });
     authorRequest?.abort();
     authorRequest = null;
