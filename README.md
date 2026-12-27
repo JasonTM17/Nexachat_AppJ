@@ -43,25 +43,39 @@ integrations (both off by default).
 | :---: | :---: |
 | ![NexaChat Admin Console login dark](docs/media/screens/web-admin-login.png) | ![NexaChat Admin Console login light](docs/media/screens/web-admin-login-light.png) |
 
+### Web Social & Messenger (Logged-In) — Dark & Light
+
+| Social Feed & 24h Notes — Dark | Social Feed & 24h Notes — Light |
+| :---: | :---: |
+| ![Logged-in Social feed dark](docs/media/screens/web-social-feed-dark.png) | ![Logged-in Social feed light](docs/media/screens/web-social-feed-light.png) |
+
+| Web Messenger Group Chat — Dark | Web Messenger Group Chat — Light |
+| :---: | :---: |
+| ![Logged-in Web Messenger chat dark](docs/media/screens/web-social-chat-dark.png) | ![Logged-in Web Messenger chat light](docs/media/screens/web-social-chat-light.png) |
+
+| Privacy & Notification Settings — Dark | Privacy & Notification Settings — Light |
+| :---: | :---: |
+| ![Privacy and notifications settings dark](docs/media/screens/web-social-settings-dark.png) | ![Privacy and notifications settings light](docs/media/screens/web-social-settings-light.png) |
+
 ### Mobile Web — Dark & Light
 
-| Landing (Dark) | Download `v1.2.127` (Dark) | Social (Dark) | Admin (Dark) |
+| Landing (Dark) | Download `v1.2.127` (Dark) | Social Sign-in (Dark) | Social Feed (Dark) | Admin (Dark) |
+| :---: | :---: | :---: | :---: | :---: |
+| ![Mobile landing dark](docs/media/screens/web-mobile-landing-dark.png) | ![Mobile download dark](docs/media/screens/web-mobile-download-dark.png) | ![Mobile social dark](docs/media/screens/web-mobile-social-dark.png) | ![Mobile social feed dark](docs/media/screens/web-mobile-social-feed-dark.png) | ![Mobile admin dark](docs/media/screens/web-mobile-admin-dark.png) |
+
+| Landing (Light) | Download `v1.2.127` (Light) | Social Sign-in (Light) | Social Feed (Light) | Admin (Light) |
+| :---: | :---: | :---: | :---: | :---: |
+| ![Mobile landing light](docs/media/screens/web-mobile-landing-light.png) | ![Mobile download light](docs/media/screens/web-mobile-download-light.png) | ![Mobile social light](docs/media/screens/web-mobile-social-light.png) | ![Mobile social feed light](docs/media/screens/web-mobile-social-feed-light.png) | ![Mobile admin light](docs/media/screens/web-mobile-admin-light.png) |
+
+### Android App (Material 3 · Tonal Plum) — Dark & Light
+
+| Inbox (dark) | Inbox (light) | Chat (dark) | Chat (light) |
 | :---: | :---: | :---: | :---: |
-| ![Mobile landing dark](docs/media/screens/web-mobile-landing-dark.png) | ![Mobile download dark](docs/media/screens/web-mobile-download-dark.png) | ![Mobile social dark](docs/media/screens/web-mobile-social-dark.png) | ![Mobile admin dark](docs/media/screens/web-mobile-admin-dark.png) |
+| ![Inbox in dark mode](docs/media/screens/01-inbox-dark.png) | ![Inbox in light mode](docs/media/screens/01-inbox-light.png) | ![Chat in dark mode](docs/media/screens/02-chat-dark.png) | ![Chat in light mode](docs/media/screens/02-chat-light.png) |
 
-| Landing (Light) | Download `v1.2.127` (Light) | Social (Light) | Admin (Light) |
-| :---: | :---: | :---: | :---: |
-| ![Mobile landing light](docs/media/screens/web-mobile-landing-light.png) | ![Mobile download light](docs/media/screens/web-mobile-download-light.png) | ![Mobile social light](docs/media/screens/web-mobile-social-light.png) | ![Mobile admin light](docs/media/screens/web-mobile-admin-light.png) |
-
-### Android App (Material 3 · Tonal Plum)
-
-| Inbox (dark) | Chat (dark) | Contacts (dark) |
-| :---: | :---: | :---: |
-| ![Inbox in dark mode](docs/media/screens/01-inbox-dark.png) | ![Chat in dark mode](docs/media/screens/02-chat-dark.png) | ![Contacts in dark mode](docs/media/screens/03-contacts-dark.png) |
-
-| Profile (light) | Outgoing call | AI summary (dark) |
-| :---: | :---: | :---: |
-| ![Profile in light mode](docs/media/screens/04-profile-light.png) | ![Outgoing call screen](docs/media/screens/05-call-dark.png) | ![Summary sheet in dark mode](docs/media/screens/06-summary-dark.png) |
+| Social Feed (light) | Profile & Theme (light) | Contacts (dark) | Outgoing call (dark) | AI summary (dark) |
+| :---: | :---: | :---: | :---: | :---: |
+| ![Social feed in light mode](docs/media/screens/07-social-feed-light.png) | ![Profile in light mode](docs/media/screens/04-profile-light.png) | ![Contacts in dark mode](docs/media/screens/03-contacts-dark.png) | ![Outgoing call screen](docs/media/screens/05-call-dark.png) | ![Summary sheet in dark mode](docs/media/screens/06-summary-dark.png) |
 
 ## Features
 
@@ -170,10 +184,27 @@ flowchart LR
 Two transports, one enforcement point: REST `/api/v1` for request/response and
 STOMP `/ws` for realtime push both funnel through the same services. The server
 commits before it broadcasts, so a received frame always describes a committed
-row. Detail: [docs/architecture/architecture.md](docs/architecture/architecture.md)
+row. Detail: [docs/architecture/system-design.md](docs/architecture/system-design.md)
+· [architecture.md](docs/architecture/architecture.md)
 · [api-contract.md](docs/architecture/api-contract.md) ·
 [websocket-protocol.md](docs/architecture/websocket-protocol.md) ·
 [social-api.md](docs/architecture/social-api.md).
+
+### System Design & Architecture Diagrams
+
+Full visual walkthrough with vector SVGs and interactive Mermaid v11 protocol flows: [docs/architecture/system-design.md](docs/architecture/system-design.md).
+
+| 1. End-to-End System Architecture | 2. Realtime Messaging & Sync Flow |
+| :---: | :---: |
+| [![System Architecture](docs/media/diagrams/01-system-architecture.png)](docs/architecture/system-design.md#1-end-to-end-system-architecture) | [![Realtime Messaging Flow](docs/media/diagrams/02-realtime-messaging-flow.png)](docs/architecture/system-design.md#2-realtime-messaging-sync--notification-flow) |
+
+| 3. E2EE & Call E2EE v1 Architecture | 4. AI Summary, RAG & Translation Pipeline |
+| :---: | :---: |
+| [![E2EE and Call E2EE v1](docs/media/diagrams/03-e2ee-calls-architecture.png)](docs/architecture/system-design.md#3-e2ee-messaging--call-e2ee-v1-architecture) | [![AI RAG Pipeline](docs/media/diagrams/04-ai-rag-pipeline.png)](docs/architecture/system-design.md#4-ai-summary-rag-ask-this-chat--translation-pipeline) |
+
+| 5. CI/CD, GHCR & Cloud Topology | 6. Core PostgreSQL ER Schema |
+| :---: | :---: |
+| [![CI/CD and Cloud Topology](docs/media/diagrams/05-cicd-cloud-topology.png)](docs/architecture/system-design.md#5-cicd-github-packages--cloud-production-topology) | [![Core PostgreSQL ER Schema](docs/media/diagrams/06-er-core-schema.png)](docs/architecture/system-design.md#6-core-postgresql-schema-er-diagram) |
 
 ## Tech stack
 

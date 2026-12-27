@@ -1,0 +1,180 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 780" width="1280" height="780">
+  <style>text { font-family: 'Helvetica Neue', Helvetica, Arial, 'Segoe UI', sans-serif; }</style>
+  <defs>
+    <marker id="arr-blue" markerWidth="9" markerHeight="6.5" refX="8" refY="3.25" orient="auto"><polygon points="0 0, 9 3.25, 0 6.5" fill="#2563eb"/></marker>
+    <marker id="arr-purple" markerWidth="9" markerHeight="6.5" refX="8" refY="3.25" orient="auto"><polygon points="0 0, 9 3.25, 0 6.5" fill="#7c3aed"/></marker>
+    <marker id="arr-green" markerWidth="9" markerHeight="6.5" refX="8" refY="3.25" orient="auto"><polygon points="0 0, 9 3.25, 0 6.5" fill="#059669"/></marker>
+    <marker id="arr-orange" markerWidth="9" markerHeight="6.5" refX="8" refY="3.25" orient="auto"><polygon points="0 0, 9 3.25, 0 6.5" fill="#ea580c"/></marker>
+    <marker id="arr-gray" markerWidth="9" markerHeight="6.5" refX="8" refY="3.25" orient="auto"><polygon points="0 0, 9 3.25, 0 6.5" fill="#64748b"/></marker>
+    <marker id="arr-plum" markerWidth="9" markerHeight="6.5" refX="8" refY="3.25" orient="auto"><polygon points="0 0, 9 3.25, 0 6.5" fill="#733f68"/></marker>
+    <filter id="soft-shadow" x="-5%" y="-5%" width="110%" height="115%"><feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0f172a" flood-opacity="0.06"/></filter>
+  </defs>
+  <rect width="1280" height="780" fill="#ffffff"/>
+  <text x="640" y="34" text-anchor="middle" font-size="20" font-weight="700" fill="#111827">NexaChat — Full-Stack System Architecture (v1.2.127)</text>
+  <text x="640" y="54" text-anchor="middle" font-size="12" fill="#6b7280">Multi-Client Real-Time Messaging, Social Feed, WebRTC Calls &amp; Consent-Gated AI on a Spring Boot 4 Modular Monolith</text>
+  <rect x="30" y="76" width="1220" height="106" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="6,4"/>
+  <text x="46" y="95" font-size="11" font-weight="700" fill="#475569">CLIENT LAYER (6 LANGUAGES: VI · EN · JA · KO · ZH · ES)</text>
+  <rect x="56" y="106" width="265" height="62" rx="8" ry="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="188.5" y="125.5" text-anchor="middle" font-size="12.2" font-weight="700" fill="#1e3a8a">Android Client (android/)</text>
+  <text x="188.5" y="141.0" text-anchor="middle" font-size="10.1" fill="#1e40af">Java 21 · Material 3 · XML Views</text>
+  <text x="188.5" y="156.5" text-anchor="middle" font-size="10.1" fill="#1e40af">Room v24 · Hilt · WorkManager · WebRTC</text>
+  <rect x="244.5" y="97" width="70.5" height="18" rx="9" fill="#2563eb"/>
+  <text x="279.75" y="109.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#ffffff">APK / AAB</text>
+  <rect x="354" y="106" width="265" height="62" rx="8" ry="8" fill="#faf5ff" stroke="#8b5cf6" stroke-width="1.5"/>
+  <text x="486.5" y="125.5" text-anchor="middle" font-size="12.2" font-weight="700" fill="#4c1d95">Web Social &amp; Messenger (site/social/)</text>
+  <text x="486.5" y="141.0" text-anchor="middle" font-size="10.1" fill="#5b21b6">Zero-dep ES Module SPA · STOMP 1.2</text>
+  <text x="486.5" y="156.5" text-anchor="middle" font-size="10.1" fill="#5b21b6">Feed · 24h Notes · Shorts · Web Push SW</text>
+  <rect x="569" y="97" width="44" height="18" rx="9" fill="#7c3aed"/>
+  <text x="591.0" y="109.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#ffffff">PWA</text>
+  <rect x="652" y="106" width="265" height="62" rx="8" ry="8" fill="#fff7ed" stroke="#f97316" stroke-width="1.5"/>
+  <text x="784.5" y="125.5" text-anchor="middle" font-size="12.2" font-weight="700" fill="#7c2d12">Desktop App (desktop/)</text>
+  <text x="784.5" y="141.0" text-anchor="middle" font-size="10.1" fill="#9a3412">Electron 45 · Hardened Preload</text>
+  <text x="784.5" y="156.5" text-anchor="middle" font-size="10.1" fill="#9a3412">Loopback OAuth · SHA-256 Updater</text>
+  <rect x="827.5" y="97" width="83.5" height="18" rx="9" fill="#ea580c"/>
+  <text x="869.25" y="109.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#ffffff">Win/Mac/Lin</text>
+  <rect x="950" y="106" width="274" height="62" rx="8" ry="8" fill="#fdf4ff" stroke="#a21caf" stroke-width="1.5"/>
+  <text x="1087.0" y="125.5" text-anchor="middle" font-size="12.2" font-weight="700" fill="#701a75">Admin Console (admin-web/)</text>
+  <text x="1087.0" y="141.0" text-anchor="middle" font-size="10.1" fill="#86198f">React 18 · TypeScript · Vite 7</text>
+  <text x="1087.0" y="156.5" text-anchor="middle" font-size="10.1" fill="#86198f">Moderation · Bot Gov · Audit · Step-up</text>
+  <rect x="1160.5" y="97" width="57.5" height="18" rx="9" fill="#733f68"/>
+  <text x="1189.25" y="109.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#ffffff">/admin/</text>
+  <rect x="30" y="222" width="1220" height="90" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="6,4"/>
+  <text x="46" y="241" font-size="11" font-weight="700" fill="#475569">EDGE, DNS &amp; INGRESS LAYER</text>
+  <rect x="56" y="250" width="350" height="48" rx="8" ry="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <text x="231.0" y="262.5" text-anchor="middle" font-size="12.2" font-weight="700" fill="#0f172a">Vercel Edge — nexachat.io.vn</text>
+  <text x="231.0" y="278.0" text-anchor="middle" font-size="10.1" fill="#4b5563">Static site · /social/ · /admin/ · /api/social/v1 proxy</text>
+  <text x="231.0" y="293.5" text-anchor="middle" font-size="10.1" fill="#4b5563">Injects X-NexaChat-Origin-Secret · HSTS preload</text>
+  <rect x="465" y="250" width="380" height="48" rx="8" ry="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="655.0" y="262.5" text-anchor="middle" font-size="12.2" font-weight="700" fill="#1e3a8a">Azure VM — api.nexachat.io.vn</text>
+  <text x="655.0" y="278.0" text-anchor="middle" font-size="10.1" fill="#4b5563">104.208.81.127 · Caddy 2 TLS + Coturn 4.6</text>
+  <text x="655.0" y="293.5" text-anchor="middle" font-size="10.1" fill="#4b5563">Standard_B2ats_v2 · S4 30 GiB · zram 512M</text>
+  <rect x="781.5" y="241" width="57.5" height="18" rx="9" fill="#2563eb"/>
+  <text x="810.25" y="253.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#ffffff">PRIMARY</text>
+  <rect x="904" y="250" width="320" height="48" rx="8" ry="8" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/>
+  <text x="1064.0" y="262.5" text-anchor="middle" font-size="12.2" font-weight="700" fill="#334155">Render Free — Manual Failover</text>
+  <text x="1064.0" y="278.0" text-anchor="middle" font-size="10.1" fill="#4b5563">nexachat-api-rl1v.onrender.com (shared DB/Blob)</text>
+  <text x="1064.0" y="293.5" text-anchor="middle" font-size="10.1" fill="#4b5563">Standby backup instance (not auto-routed)</text>
+  <rect x="1167.0" y="241" width="51.0" height="18" rx="9" fill="#64748b"/>
+  <text x="1192.5" y="253.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#ffffff">BACKUP</text>
+  <path d="M 188,168 L 188,200 L 585,200 L 585,250" fill="none" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+  <rect x="335.7" y="192.2" width="68.5" height="15.5" rx="4" fill="#ffffff" opacity="0.96"/>
+  <text x="370.0" y="203.2" text-anchor="middle" font-size="9.5" font-weight="600" fill="#1d4ed8">HTTPS / WSS</text>
+  <path d="M 486,168 L 486,192 L 231,192 L 231,250" fill="none" stroke="#7c3aed" stroke-width="1.6" marker-end="url(#arr-purple)"/>
+  <path d="M 784,168 L 784,210 L 655,210 L 655,250" fill="none" stroke="#ea580c" stroke-width="1.6" marker-end="url(#arr-orange)"/>
+  <rect x="739.1" y="185.2" width="89.8" height="15.5" rx="4" fill="#ffffff" opacity="0.96"/>
+  <text x="784.0" y="196.2" text-anchor="middle" font-size="9.5" font-weight="600" fill="#c2410c">hosts SPA / WSS</text>
+  <path d="M 1087,168 L 1087,210 L 340,210 L 340,250" fill="none" stroke="#733f68" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arr-plum)"/>
+  <path d="M 406,274 L 465,274" fill="none" stroke="#2563eb" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+  <rect x="422.4" y="252.5" width="25.1" height="15.0" rx="4" fill="#f8fafc" opacity="0.96"/>
+  <text x="435.0" y="263.1" text-anchor="middle" font-size="9" font-weight="600" fill="#1d4ed8">API</text>
+  <rect x="30" y="350" width="1220" height="198" rx="10" fill="#faf5ff" stroke="#7c3aed" stroke-width="1.5"/>
+  <text x="46" y="370" font-size="11.5" font-weight="700" fill="#5b21b6">BACKEND APPLICATION — SPRING BOOT 4.0.11 MODULAR MONOLITH (JAVA 21 · 42 PACKAGES · 490 API ROUTES)</text>
+  <rect x="56" y="384" width="355" height="52" rx="8" ry="8" fill="#ffffff" stroke="#6d28d9" stroke-width="1.5"/>
+  <text x="233.5" y="398.5" text-anchor="middle" font-size="12.2" font-weight="700" fill="#4c1d95">Security &amp; Ingress Filter Chain</text>
+  <text x="233.5" y="414.0" text-anchor="middle" font-size="10.1" fill="#4b5563">Spring Security 7 · JWT Bearer · Bucket4j Rate Limit</text>
+  <text x="233.5" y="429.5" text-anchor="middle" font-size="10.1" fill="#4b5563">Trusted Proxy CIDR · Step-up MFA · CORS Allowlist</text>
+  <rect x="444" y="384" width="370" height="52" rx="8" ry="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="629.0" y="398.5" text-anchor="middle" font-size="12.2" font-weight="700" fill="#1e3a8a">REST Controllers (/api/v1 &amp; /api/social/v1)</text>
+  <text x="629.0" y="414.0" text-anchor="middle" font-size="10.1" fill="#4b5563">OpenAPI contract-checked · Keyset pagination</text>
+  <text x="629.0" y="429.5" text-anchor="middle" font-size="10.1" fill="#4b5563">Idempotency keys · 25 MB Range media downloads</text>
+  <rect x="847" y="384" width="377" height="52" rx="8" ry="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.5"/>
+  <text x="1035.5" y="398.5" text-anchor="middle" font-size="12.2" font-weight="700" fill="#4c1d95">STOMP /ws &amp; SimpleBroker</text>
+  <text x="1035.5" y="414.0" text-anchor="middle" font-size="10.1" fill="#4b5563">CONNECT JWT Auth · ChannelInterceptor AuthZ</text>
+  <text x="1035.5" y="429.5" text-anchor="middle" font-size="10.1" fill="#4b5563">Events published strictly AFTER_COMMIT</text>
+  <rect x="56" y="456" width="220" height="74" rx="8" ry="8" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+  <path d="M 56,464 Q 56,456 64,456 L 268,456 Q 276,456 276,464 L 276,484 L 56,484 Z" fill="#dbeafe" stroke="none"/>
+  <line x1="56" y1="484" x2="276" y2="484" stroke="#93c5fd" stroke-width="1"/>
+  <text x="166.0" y="475" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1e3a8a">Identity &amp; Prefs</text>
+  <text x="166.0" y="504" text-anchor="middle" font-size="10.8" fill="#4b5563">auth · google · recovery · user</text>
+  <text x="166.0" y="519" text-anchor="middle" font-size="10.8" fill="#4b5563">BCrypt 10 · Refresh replay</text>
+  <rect x="294" y="456" width="232" height="74" rx="8" ry="8" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+  <path d="M 294,464 Q 294,456 302,456 L 518,456 Q 526,456 526,464 L 526,484 L 294,484 Z" fill="#dbeafe" stroke="none"/>
+  <line x1="294" y1="484" x2="526" y2="484" stroke="#93c5fd" stroke-width="1"/>
+  <text x="410.0" y="475" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1e3a8a">Core Messaging</text>
+  <text x="410.0" y="504" text-anchor="middle" font-size="10.8" fill="#4b5563">conversation · message · ws</text>
+  <text x="410.0" y="519" text-anchor="middle" font-size="10.8" fill="#4b5563">presence · archive · label · poll</text>
+  <rect x="544" y="456" width="222" height="74" rx="8" ry="8" fill="#fdf4ff" stroke="#d8b4fe" stroke-width="1.5"/>
+  <path d="M 544,464 Q 544,456 552,456 L 758,456 Q 766,456 766,464 L 766,484 L 544,484 Z" fill="#f3e8ff" stroke="none"/>
+  <line x1="544" y1="484" x2="766" y2="484" stroke="#d8b4fe" stroke-width="1"/>
+  <text x="655.0" y="475" text-anchor="middle" font-size="12.5" font-weight="700" fill="#581c87">Calls, Media &amp; E2EE</text>
+  <text x="655.0" y="504" text-anchor="middle" font-size="10.8" fill="#4b5563">call · attachment · e2ee</text>
+  <text x="655.0" y="519" text-anchor="middle" font-size="10.8" fill="#4b5563">P-256 SAS · X25519 · BlurHash</text>
+  <rect x="784" y="456" width="212" height="74" rx="8" ry="8" fill="#fff7ed" stroke="#fdba74" stroke-width="1.5"/>
+  <path d="M 784,464 Q 784,456 792,456 L 988,456 Q 996,456 996,464 L 996,484 L 784,484 Z" fill="#ffedd5" stroke="none"/>
+  <line x1="784" y1="484" x2="996" y2="484" stroke="#fdba74" stroke-width="1"/>
+  <text x="890.0" y="475" text-anchor="middle" font-size="12.5" font-weight="700" fill="#7c2d12">Social, Notes &amp; AI</text>
+  <text x="890.0" y="504" text-anchor="middle" font-size="10.8" fill="#4b5563">feed · notes · streak · bot</text>
+  <text x="890.0" y="519" text-anchor="middle" font-size="10.8" fill="#4b5563">summary · rag · translate</text>
+  <rect x="1014" y="456" width="210" height="74" rx="8" ry="8" fill="#f0fdf4" stroke="#86efac" stroke-width="1.5"/>
+  <path d="M 1014,464 Q 1014,456 1022,456 L 1216,456 Q 1224,456 1224,464 L 1224,484 L 1014,484 Z" fill="#dcfce7" stroke="none"/>
+  <line x1="1014" y1="484" x2="1224" y2="484" stroke="#86efac" stroke-width="1"/>
+  <text x="1119.0" y="475" text-anchor="middle" font-size="12.5" font-weight="700" fill="#14532d">Ops &amp; Governance</text>
+  <text x="1119.0" y="504" text-anchor="middle" font-size="10.8" fill="#4b5563">admin · report · notification</text>
+  <text x="1119.0" y="519" text-anchor="middle" font-size="10.8" fill="#4b5563">retention · observability · mail</text>
+  <path d="M 655,298 L 655,350" fill="none" stroke="#2563eb" stroke-width="2.0" marker-end="url(#arr-blue)"/>
+  <rect x="610.1" y="318.2" width="89.8" height="15.5" rx="4" fill="#ffffff" opacity="0.96"/>
+  <text x="655.0" y="329.2" text-anchor="middle" font-size="9.5" font-weight="600" fill="#1d4ed8">HTTP :8080 / WS</text>
+  <path d="M 1064,298 L 1064,332 L 730,332 L 730,350" fill="none" stroke="#64748b" stroke-width="1.3" stroke-dasharray="5,3" marker-end="url(#arr-gray)"/>
+  <rect x="867.2" y="324.5" width="75.5" height="15.0" rx="4" fill="#ffffff" opacity="0.96"/>
+  <text x="905.0" y="335.1" text-anchor="middle" font-size="9" fill="#475569">failover path</text>
+  <path d="M 411,410 L 444,410" fill="none" stroke="#7c3aed" stroke-width="1.4" marker-end="url(#arr-purple)"/>
+  <path d="M 814,410 L 847,410" fill="none" stroke="#7c3aed" stroke-width="1.4" marker-end="url(#arr-purple)"/>
+  <path d="M 166,436 L 166,456" fill="none" stroke="#64748b" stroke-width="1.2" marker-end="url(#arr-gray)"/>
+  <path d="M 410,436 L 410,456" fill="none" stroke="#64748b" stroke-width="1.2" marker-end="url(#arr-gray)"/>
+  <path d="M 655,436 L 655,456" fill="none" stroke="#64748b" stroke-width="1.2" marker-end="url(#arr-gray)"/>
+  <path d="M 890,436 L 890,456" fill="none" stroke="#64748b" stroke-width="1.2" marker-end="url(#arr-gray)"/>
+  <path d="M 1119,436 L 1119,456" fill="none" stroke="#64748b" stroke-width="1.2" marker-end="url(#arr-gray)"/>
+  <rect x="30" y="588" width="1220" height="128" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="6,4"/>
+  <text x="46" y="607" font-size="11" font-weight="700" fill="#475569">PERSISTENCE, PUSH, MAIL &amp; OPTIONAL INTEGRATIONS</text>
+  <path d="M 56,633 L 56,687 A 116.0,11 0 0 0 288,687 L 288,633 Z" fill="#ecfdf5" stroke="#059669" stroke-width="1.5"/>
+  <ellipse cx="172.0" cy="633" rx="116.0" ry="11" fill="#d1fae5" stroke="#059669" stroke-width="1.5"/>
+  <text x="172.0" y="655.5" text-anchor="middle" font-size="12" font-weight="700" fill="#065f46">PostgreSQL 16 (Azure B1ms)</text>
+  <text x="172.0" y="670.5" text-anchor="middle" font-size="10.2" fill="#047857">Flyway V1–V108 · 106 migrations</text>
+  <text x="172.0" y="684.5" text-anchor="middle" font-size="9.8" fill="#047857">Trigram · Keyset · Advisory locks</text>
+  <path d="M 318,633 L 318,687 A 107.0,11 0 0 0 532,687 L 532,633 Z" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+  <ellipse cx="425.0" cy="633" rx="107.0" ry="11" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="425.0" y="655.5" text-anchor="middle" font-size="12" font-weight="700" fill="#1e3a8a">Azure Blob / S3 / Local</text>
+  <text x="425.0" y="670.5" text-anchor="middle" font-size="10.2" fill="#1d4ed8">Private container (nexachatmediaea01)</text>
+  <text x="425.0" y="684.5" text-anchor="middle" font-size="9.8" fill="#1d4ed8">25 MB cap · EXIF GPS scrub</text>
+  <rect x="562" y="626" width="206" height="68" rx="8" ry="8" fill="#faf5ff" stroke="#8b5cf6" stroke-width="1.5"/>
+  <text x="665.0" y="648.5" text-anchor="middle" font-size="12.2" font-weight="700" fill="#4c1d95">Push &amp; Quiet Hours</text>
+  <text x="665.0" y="664.0" text-anchor="middle" font-size="10.1" fill="#4b5563">FCM HTTP v1 + RFC 8291 Web Push</text>
+  <text x="665.0" y="679.5" text-anchor="middle" font-size="10.1" fill="#4b5563">VAPID · SSRF guard · muted-by-default</text>
+  <rect x="798" y="626" width="206" height="68" rx="8" ry="8" fill="#fff7ed" stroke="#f97316" stroke-width="1.5"/>
+  <text x="901.0" y="648.5" text-anchor="middle" font-size="12.2" font-weight="700" fill="#7c2d12">Email (SMTP / Resend)</text>
+  <text x="901.0" y="664.0" text-anchor="middle" font-size="10.1" fill="#4b5563">6-language OTP, security &amp; notices</text>
+  <text x="901.0" y="679.5" text-anchor="middle" font-size="10.1" fill="#4b5563">RFC 8058 1-click unsubscribe</text>
+  <rect x="1034" y="626" width="190" height="68" rx="8" ry="8" fill="#f8fafc" stroke="#64748b" stroke-width="1.5"/>
+  <text x="1129.0" y="648.5" text-anchor="middle" font-size="12.2" font-weight="700" fill="#334155">Opt-In AI &amp; Firebase</text>
+  <text x="1129.0" y="664.0" text-anchor="middle" font-size="10.1" fill="#4b5563">Gemini · DeepSeek · Ollama</text>
+  <text x="1129.0" y="679.5" text-anchor="middle" font-size="10.1" fill="#4b5563">RTDB bridge (off by default)</text>
+  <rect x="1167.0" y="617" width="51.0" height="18" rx="9" fill="#64748b"/>
+  <text x="1192.5" y="629.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#ffffff">OPT-IN</text>
+  <path d="M 172,548 L 172,622" fill="none" stroke="#059669" stroke-width="1.9" marker-end="url(#arr-green)"/>
+  <rect x="121.8" y="562.2" width="100.4" height="15.5" rx="4" fill="#ffffff" opacity="0.96"/>
+  <text x="172.0" y="573.2" text-anchor="middle" font-size="9.5" font-weight="600" fill="#047857">JDBC TLS + Hikari</text>
+  <path d="M 425,548 L 425,622" fill="none" stroke="#2563eb" stroke-width="1.7" marker-end="url(#arr-blue)"/>
+  <rect x="382.8" y="562.2" width="84.5" height="15.5" rx="4" fill="#ffffff" opacity="0.96"/>
+  <text x="425.0" y="573.2" text-anchor="middle" font-size="9.5" font-weight="600" fill="#1d4ed8">StorageService</text>
+  <path d="M 665,548 L 665,626" fill="none" stroke="#7c3aed" stroke-width="1.6" stroke-dasharray="5,3" marker-end="url(#arr-purple)"/>
+  <rect x="633.4" y="562.2" width="63.2" height="15.5" rx="4" fill="#ffffff" opacity="0.96"/>
+  <text x="665.0" y="573.2" text-anchor="middle" font-size="9.5" font-weight="600" fill="#6d28d9">async push</text>
+  <path d="M 901,548 L 901,626" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#arr-orange)"/>
+  <rect x="848.1" y="562.2" width="105.8" height="15.5" rx="4" fill="#ffffff" opacity="0.96"/>
+  <text x="901.0" y="573.2" text-anchor="middle" font-size="9.5" font-weight="600" fill="#c2410c">transactional mail</text>
+  <path d="M 1129,548 L 1129,626" fill="none" stroke="#64748b" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arr-gray)"/>
+  <rect x="1089.4" y="562.2" width="79.2" height="15.5" rx="4" fill="#ffffff" opacity="0.96"/>
+  <text x="1129.0" y="573.2" text-anchor="middle" font-size="9.5" font-weight="600" fill="#475569">consent-gated</text>
+  <g transform="translate(36, 738)">
+    <line x1="0" y1="10" x2="30" y2="10" stroke="#2563eb" stroke-width="2" marker-end="url(#arr-blue)"/>
+    <text x="38" y="14" font-size="11" fill="#475569">Primary HTTPS / WSS / Blob</text>
+    <line x1="225" y1="10" x2="255" y2="10" stroke="#059669" stroke-width="2" marker-end="url(#arr-green)"/>
+    <text x="263" y="14" font-size="11" fill="#475569">PostgreSQL JDBC (TLS)</text>
+    <line x1="450" y1="10" x2="480" y2="10" stroke="#7c3aed" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#arr-purple)"/>
+    <text x="488" y="14" font-size="11" fill="#475569">STOMP / Async Push</text>
+    <line x1="675" y1="10" x2="705" y2="10" stroke="#ea580c" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#arr-orange)"/>
+    <text x="713" y="14" font-size="11" fill="#475569">Desktop / Mail Dispatch</text>
+    <line x1="900" y1="10" x2="930" y2="10" stroke="#64748b" stroke-width="2" stroke-dasharray="4,3" marker-end="url(#arr-gray)"/>
+    <text x="938" y="14" font-size="11" fill="#475569">Optional / Backup Path</text>
+  </g>
+</svg>

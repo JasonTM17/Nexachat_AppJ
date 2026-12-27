@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 700" width="1280" height="700">
+  <style>text { font-family: 'Helvetica Neue', Helvetica, Arial, 'Segoe UI', sans-serif; }</style>
+  <defs>
+    <marker id="arr-blue" markerWidth="9" markerHeight="6.5" refX="8" refY="3.25" orient="auto"><polygon points="0 0, 9 3.25, 0 6.5" fill="#2563eb"/></marker>
+    <marker id="arr-green" markerWidth="9" markerHeight="6.5" refX="8" refY="3.25" orient="auto"><polygon points="0 0, 9 3.25, 0 6.5" fill="#059669"/></marker>
+    <marker id="arr-purple" markerWidth="9" markerHeight="6.5" refX="8" refY="3.25" orient="auto"><polygon points="0 0, 9 3.25, 0 6.5" fill="#7c3aed"/></marker>
+    <marker id="arr-orange" markerWidth="9" markerHeight="6.5" refX="8" refY="3.25" orient="auto"><polygon points="0 0, 9 3.25, 0 6.5" fill="#ea580c"/></marker>
+    <marker id="arr-gray" markerWidth="9" markerHeight="6.5" refX="8" refY="3.25" orient="auto"><polygon points="0 0, 9 3.25, 0 6.5" fill="#64748b"/></marker>
+    <filter id="soft-shadow" x="-5%" y="-5%" width="110%" height="115%"><feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0f172a" flood-opacity="0.06"/></filter>
+  </defs>
+  <rect width="1280" height="700" fill="#ffffff"/>
+  <text x="640" y="34" text-anchor="middle" font-size="20" font-weight="700" fill="#111827">CI/CD Pipeline, GitHub Packages &amp; Production Cloud Topology</text>
+  <text x="640" y="54" text-anchor="middle" font-size="12" fill="#6b7280">15-job GitHub Actions CI (~9–11 min with 3-way sharded ITs) → 3 GHCR containers + 18-asset Release → Azure + Vercel + Render</text>
+  <rect x="30" y="78" width="1220" height="206" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="6,4"/>
+  <text x="46" y="98" font-size="11" font-weight="700" fill="#475569">GITHUB ACTIONS CI — 15 JOBS ON MAIN (ci.yml · 3-WAY PARALLEL IT SHARDING)</text>
+  <rect x="56" y="114" width="180" height="74" rx="8" ry="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="146.0" y="139.5" text-anchor="middle" font-size="12.2" font-weight="700" fill="#1e3a8a">Push / PR / Tag v*</text>
+  <text x="146.0" y="155.0" text-anchor="middle" font-size="10.1" fill="#4b5563">JasonTM17/Nexachat_AppJ</text>
+  <text x="146.0" y="170.5" text-anchor="middle" font-size="10.1" fill="#4b5563">Commit identity enforced</text>
+  <rect x="278" y="108" width="546" height="156" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+  <text x="292" y="126" font-size="10.5" font-weight="700" fill="#334155">PARALLEL QUALITY &amp; SECURITY GATES</text>
+  <rect x="294" y="136" width="160" height="50" rx="8" ry="8" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+  <text x="374.0" y="157.2" text-anchor="middle" font-size="12.2" font-weight="700" fill="#14532d">server-unit + 3× IT</text>
+  <text x="374.0" y="172.8" text-anchor="middle" font-size="10.1" fill="#4b5563">Postgres 16 · Testcontainers</text>
+  <rect x="470" y="136" width="160" height="50" rx="8" ry="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="550.0" y="157.2" text-anchor="middle" font-size="12.2" font-weight="700" fill="#1e3a8a">android-test</text>
+  <text x="550.0" y="172.8" text-anchor="middle" font-size="10.1" fill="#4b5563">Direct/Play · Lint · E2EE</text>
+  <rect x="646" y="136" width="162" height="50" rx="8" ry="8" fill="#faf5ff" stroke="#8b5cf6" stroke-width="1.5"/>
+  <text x="727.0" y="157.2" text-anchor="middle" font-size="12.2" font-weight="700" fill="#4c1d95">admin-web + site-js</text>
+  <text x="727.0" y="172.8" text-anchor="middle" font-size="10.1" fill="#4b5563">Vitest · Playwright · Chrome</text>
+  <rect x="294" y="200" width="160" height="50" rx="8" ry="8" fill="#fff7ed" stroke="#f97316" stroke-width="1.5"/>
+  <text x="374.0" y="221.2" text-anchor="middle" font-size="12.2" font-weight="700" fill="#7c2d12">repo-hygiene</text>
+  <text x="374.0" y="236.8" text-anchor="middle" font-size="10.1" fill="#4b5563">API contract · actionlint</text>
+  <rect x="470" y="200" width="160" height="50" rx="8" ry="8" fill="#fdf4ff" stroke="#a21caf" stroke-width="1.5"/>
+  <text x="550.0" y="221.2" text-anchor="middle" font-size="12.2" font-weight="700" fill="#701a75">desktop + firebase</text>
+  <text x="550.0" y="236.8" text-anchor="middle" font-size="10.1" fill="#4b5563">87 Electron · RTDB rules</text>
+  <rect x="646" y="200" width="162" height="50" rx="8" ry="8" fill="#fef2f2" stroke="#dc2626" stroke-width="1.5"/>
+  <text x="727.0" y="221.2" text-anchor="middle" font-size="12.2" font-weight="700" fill="#991b1b">secret + dep audit</text>
+  <text x="727.0" y="236.8" text-anchor="middle" font-size="10.1" fill="#4b5563">Gitleaks · OSV · npm audit</text>
+  <rect x="870" y="114" width="354" height="68" rx="8" ry="8" fill="#ecfdf5" stroke="#059669" stroke-width="1.5"/>
+  <text x="1047.0" y="136.5" text-anchor="middle" font-size="12.2" font-weight="700" fill="#065f46">GHCR Packages (3 Public Images)</text>
+  <text x="1047.0" y="152.0" text-anchor="middle" font-size="10.1" fill="#4b5563">nexachat-server · nexachat-web · nexachat-admin</text>
+  <text x="1047.0" y="167.5" text-anchor="middle" font-size="10.1" fill="#4b5563">Tags: latest, sha-*, v1.2.127, 1.2.127</text>
+  <rect x="1174" y="105" width="44" height="18" rx="9" fill="#059669"/>
+  <text x="1196.0" y="117.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#ffffff">GHCR</text>
+  <rect x="870" y="196" width="354" height="68" rx="8" ry="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="1047.0" y="218.5" text-anchor="middle" font-size="12.2" font-weight="700" fill="#1e3a8a">Unified Release (18 Signed Assets)</text>
+  <text x="1047.0" y="234.0" text-anchor="middle" font-size="10.1" fill="#4b5563">Android APK/AAB · Win/Mac/Linux installers</text>
+  <text x="1047.0" y="249.5" text-anchor="middle" font-size="10.1" fill="#4b5563">Verified SHA-256 checksums + release notes</text>
+  <rect x="1154.0" y="187" width="64.0" height="18" rx="9" fill="#2563eb"/>
+  <text x="1186.0" y="199.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#ffffff">v1.2.127</text>
+  <path d="M 236,151 L 278,151" fill="none" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+  <path d="M 824,148 L 870,148" fill="none" stroke="#059669" stroke-width="1.8" marker-end="url(#arr-green)"/>
+  <path d="M 824,230 L 870,230" fill="none" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+  <rect x="30" y="328" width="1220" height="292" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="6,4"/>
+  <text x="46" y="348" font-size="11" font-weight="700" fill="#475569">PRODUCTION CLOUD TOPOLOGY (AZURE FOR STUDENTS COST-OPTIMIZED · ~$5.25–$5.55/MO)</text>
+  <rect x="56" y="368" width="530" height="226" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="72" y="388" font-size="11" font-weight="700" fill="#1e3a8a">AZURE VM · nexachat-vm (eastasia · 104.208.81.127)</text>
+  <text x="72" y="404" font-size="10" fill="#1e40af">Standard_B2ats_v2 ($0 free) · S4 30 GiB ($1.54) · zram 512M (/swapfile 0B)</text>
+  <rect x="78" y="422" width="148" height="66" rx="8" ry="8" fill="#ffffff" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="152.0" y="443.5" text-anchor="middle" font-size="12.2" font-weight="700" fill="#1e3a8a">nexachat-caddy</text>
+  <text x="152.0" y="459.0" text-anchor="middle" font-size="10.1" fill="#4b5563">Caddy 2 TLS</text>
+  <text x="152.0" y="474.5" text-anchor="middle" font-size="10.1" fill="#4b5563">80/443 → :8080</text>
+  <rect x="246" y="422" width="158" height="66" rx="8" ry="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.5"/>
+  <text x="325.0" y="443.5" text-anchor="middle" font-size="12.2" font-weight="700" fill="#4c1d95">nexachat-app</text>
+  <text x="325.0" y="459.0" text-anchor="middle" font-size="10.1" fill="#4b5563">Spring Boot 4</text>
+  <text x="325.0" y="474.5" text-anchor="middle" font-size="10.1" fill="#4b5563">800m cap · AppCDS</text>
+  <rect x="424" y="422" width="142" height="66" rx="8" ry="8" fill="#ffffff" stroke="#ea580c" stroke-width="1.5"/>
+  <text x="495.0" y="443.5" text-anchor="middle" font-size="12.2" font-weight="700" fill="#7c2d12">nexachat-coturn</text>
+  <text x="495.0" y="459.0" text-anchor="middle" font-size="10.1" fill="#4b5563">Coturn 4.6</text>
+  <text x="495.0" y="474.5" text-anchor="middle" font-size="10.1" fill="#4b5563">WebRTC TURN/STUN</text>
+  <rect x="78" y="512" width="488" height="60" rx="8" ry="8" fill="#dbeafe" stroke="#60a5fa" stroke-width="1.5"/>
+  <text x="322.0" y="530.5" text-anchor="middle" font-size="12.2" font-weight="700" fill="#1e3a8a">Host Optimization &amp; Safety Guardrails</text>
+  <text x="322.0" y="546.0" text-anchor="middle" font-size="10.1" fill="#4b5563">noatime,commit=60 · healthcheck 60s · journald 32M · unattended-upgrades ON</text>
+  <text x="322.0" y="561.5" text-anchor="middle" font-size="10.1" fill="#4b5563">Static Public IP nexachat-ip ($3.65/mo) · Monthly Budget Alert: $8 ($6 actual)</text>
+  <path d="M 226,455 L 246,455" fill="none" stroke="#2563eb" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+  <path d="M 636,387 L 636,457 A 125.0,11 0 0 0 886,457 L 886,387 Z" fill="#ecfdf5" stroke="#059669" stroke-width="1.5"/>
+  <ellipse cx="761.0" cy="387" rx="125.0" ry="11" fill="#d1fae5" stroke="#059669" stroke-width="1.5"/>
+  <text x="761.0" y="417.5" text-anchor="middle" font-size="12" font-weight="700" fill="#065f46">Azure PostgreSQL 16/18</text>
+  <text x="761.0" y="432.5" text-anchor="middle" font-size="10.2" fill="#047857">nexachat-pg-8e41403c4c · B1ms</text>
+  <text x="761.0" y="446.5" text-anchor="middle" font-size="9.8" fill="#047857">32 GiB P4 · $0.00/mo free tier</text>
+  <path d="M 636,507 L 636,577 A 125.0,11 0 0 0 886,577 L 886,507 Z" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+  <ellipse cx="761.0" cy="507" rx="125.0" ry="11" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="761.0" y="537.5" text-anchor="middle" font-size="12" font-weight="700" fill="#1e3a8a">Azure Blob Storage</text>
+  <text x="761.0" y="552.5" text-anchor="middle" font-size="10.2" fill="#1d4ed8">nexachatmediaea01 · Standard_LRS</text>
+  <text x="761.0" y="566.5" text-anchor="middle" font-size="9.8" fill="#1d4ed8">Private container · $0.00/mo free</text>
+  <rect x="938" y="372" width="286" height="64" rx="8" ry="8" fill="#faf5ff" stroke="#7c3aed" stroke-width="1.5"/>
+  <text x="1081.0" y="392.5" text-anchor="middle" font-size="12.2" font-weight="700" fill="#4c1d95">Vercel Production (nexachat.io.vn)</text>
+  <text x="1081.0" y="408.0" text-anchor="middle" font-size="10.1" fill="#4b5563">Static landing · /social/ · /admin/</text>
+  <text x="1081.0" y="423.5" text-anchor="middle" font-size="10.1" fill="#4b5563">API rewrite w/ origin secret header</text>
+  <rect x="938" y="452" width="286" height="64" rx="8" ry="8" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/>
+  <text x="1081.0" y="472.5" text-anchor="middle" font-size="12.2" font-weight="700" fill="#334155">Render Free (Manual Backup)</text>
+  <text x="1081.0" y="488.0" text-anchor="middle" font-size="10.1" fill="#4b5563">nexachat-api-rl1v.onrender.com</text>
+  <text x="1081.0" y="503.5" text-anchor="middle" font-size="10.1" fill="#4b5563">Shares Azure PG + Blob for failover</text>
+  <rect x="938" y="532" width="286" height="60" rx="8" ry="8" fill="#fff7ed" stroke="#ea580c" stroke-width="1.5"/>
+  <text x="1081.0" y="550.5" text-anchor="middle" font-size="12.2" font-weight="700" fill="#7c2d12">prod-keep-warm Canary (10 min)</text>
+  <text x="1081.0" y="566.0" text-anchor="middle" font-size="10.1" fill="#4b5563">GitHub Actions → /actuator/health/readiness</text>
+  <text x="1081.0" y="581.5" text-anchor="middle" font-size="10.1" fill="#4b5563">Auto ops-alert issue + optional webhook</text>
+  <path d="M 870,168 L 846,168 L 846,308 L 325,308 L 325,422" fill="none" stroke="#059669" stroke-width="1.8" marker-end="url(#arr-green)"/>
+  <rect x="509.8" y="300.2" width="100.4" height="15.5" rx="4" fill="#ffffff" opacity="0.96"/>
+  <text x="560.0" y="311.2" text-anchor="middle" font-size="9.5" font-weight="600" fill="#047857">docker pull sha-*</text>
+  <path d="M 1081,264 L 1081,372" fill="none" stroke="#7c3aed" stroke-width="1.6" stroke-dasharray="4,2" marker-end="url(#arr-purple)"/>
+  <rect x="1092.2" y="302.5" width="95.7" height="15.0" rx="4" fill="#ffffff" opacity="0.96"/>
+  <text x="1140.0" y="313.1" text-anchor="middle" font-size="9" fill="#6d28d9">auto-deploy site/</text>
+  <path d="M 586,440 L 636,440" fill="none" stroke="#059669" stroke-width="1.8" marker-end="url(#arr-green)"/>
+  <path d="M 586,540 L 636,540" fill="none" stroke="#2563eb" stroke-width="1.7" marker-end="url(#arr-blue)"/>
+  <path d="M 938,484 L 912,484 L 912,440 L 886,440" fill="none" stroke="#64748b" stroke-width="1.3" stroke-dasharray="4,3" marker-end="url(#arr-gray)"/>
+  <path d="M 938,572 L 912,572 L 912,606 L 44,606 L 44,455 L 78,455" fill="none" stroke="#ea580c" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#arr-orange)"/>
+  <rect x="702.1" y="598.5" width="115.8" height="15.0" rx="4" fill="#ffffff" opacity="0.96"/>
+  <text x="760.0" y="609.1" text-anchor="middle" font-size="9" font-weight="600" fill="#c2410c">HTTPS readiness probe</text>
+  <g transform="translate(46, 646)">
+    <line x1="0" y1="10" x2="28" y2="10" stroke="#059669" stroke-width="2" marker-end="url(#arr-green)"/>
+    <text x="36" y="14" font-size="11" fill="#475569">Image Pull / PostgreSQL</text>
+    <line x1="240" y1="10" x2="268" y2="10" stroke="#2563eb" stroke-width="2" marker-end="url(#arr-blue)"/>
+    <text x="276" y="14" font-size="11" fill="#475569">CI Build / Blob Storage</text>
+    <line x1="480" y1="10" x2="508" y2="10" stroke="#7c3aed" stroke-width="2" stroke-dasharray="4,2" marker-end="url(#arr-purple)"/>
+    <text x="516" y="14" font-size="11" fill="#475569">Vercel Edge Deploy</text>
+    <line x1="705" y1="10" x2="733" y2="10" stroke="#ea580c" stroke-width="2" stroke-dasharray="4,3" marker-end="url(#arr-orange)"/>
+    <text x="741" y="14" font-size="11" fill="#475569">Readiness Canary</text>
+    <line x1="920" y1="10" x2="948" y2="10" stroke="#64748b" stroke-width="2" stroke-dasharray="4,3" marker-end="url(#arr-gray)"/>
+    <text x="956" y="14" font-size="11" fill="#475569">Manual Failover Path</text>
+  </g>
+</svg>

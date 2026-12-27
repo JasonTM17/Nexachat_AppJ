@@ -7,6 +7,7 @@ quick start remain in [README.md](../README.md).
 
 | Document | Summary |
 |---|---|
+| [architecture/system-design.md](architecture/system-design.md) | Visual system design reference: 6 publish-grade SVG/PNG architecture diagrams + interactive Mermaid v11 protocol flows. |
 | [architecture/architecture.md](architecture/architecture.md) | Modular monolith layout, Flyway migrations, sync cursors, and sequence diagrams. |
 | [architecture/bots-slash-commands.md](architecture/bots-slash-commands.md) | Built-in bot usage, installation and slash commands, durable replies and extension constraints. |
 | [architecture/botfather-external-bots.md](architecture/botfather-external-bots.md) | Owner-managed external bots, one-time tokens, exact Bot API, polling/webhook delivery, locks and configuration. |
@@ -72,6 +73,7 @@ quick start remain in [README.md](../README.md).
 
 | Question | Location |
 |---|---|
+| System design diagrams (architecture, ER, E2EE, RAG, CI/CD)? | [architecture/system-design.md](architecture/system-design.md) |
 | REST route list and `/api/v1` contract? | [architecture/api-contract.md](architecture/api-contract.md) |
 | WebSocket/STOMP destinations? | [architecture/websocket-protocol.md](architecture/websocket-protocol.md) |
 | Social feed, notes & short videos? | [architecture/social-api.md](architecture/social-api.md) |

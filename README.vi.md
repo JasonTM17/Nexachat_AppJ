@@ -43,25 +43,39 @@ và nhà cung cấp AI tùy chọn (mặc định đều tắt).
 | :---: | :---: |
 | ![Đăng nhập Admin Console NexaChat tối](docs/media/screens/web-admin-login.png) | ![Đăng nhập Admin Console NexaChat sáng](docs/media/screens/web-admin-login-light.png) |
 
+### Web Social & Messenger (Đã đăng nhập) — Tối & Sáng
+
+| Bảng tin Social & Ghi chú 24h — Tối | Bảng tin Social & Ghi chú 24h — Sáng |
+| :---: | :---: |
+| ![Bảng tin Social đã đăng nhập tối](docs/media/screens/web-social-feed-dark.png) | ![Bảng tin Social đã đăng nhập sáng](docs/media/screens/web-social-feed-light.png) |
+
+| Trò chuyện nhóm Web Messenger — Tối | Trò chuyện nhóm Web Messenger — Sáng |
+| :---: | :---: |
+| ![Web Messenger nhóm tối](docs/media/screens/web-social-chat-dark.png) | ![Web Messenger nhóm sáng](docs/media/screens/web-social-chat-light.png) |
+
+| Cài đặt Quyền riêng tư & Thông báo — Tối | Cài đặt Quyền riêng tư & Thông báo — Sáng |
+| :---: | :---: |
+| ![Cài đặt quyền riêng tư và thông báo tối](docs/media/screens/web-social-settings-dark.png) | ![Cài đặt quyền riêng tư và thông báo sáng](docs/media/screens/web-social-settings-light.png) |
+
 ### Mobile Web — Tối & Sáng
 
-| Trang chủ (Tối) | Tải app `v1.2.127` (Tối) | Social (Tối) | Admin (Tối) |
+| Trang chủ (Tối) | Tải app `v1.2.127` (Tối) | Đăng nhập Social (Tối) | Bảng tin Social (Tối) | Admin (Tối) |
+| :---: | :---: | :---: | :---: | :---: |
+| ![Trang chủ mobile tối](docs/media/screens/web-mobile-landing-dark.png) | ![Trang tải mobile tối](docs/media/screens/web-mobile-download-dark.png) | ![Social mobile tối](docs/media/screens/web-mobile-social-dark.png) | ![Bảng tin Social mobile tối](docs/media/screens/web-mobile-social-feed-dark.png) | ![Admin mobile tối](docs/media/screens/web-mobile-admin-dark.png) |
+
+| Trang chủ (Sáng) | Tải app `v1.2.127` (Sáng) | Đăng nhập Social (Sáng) | Bảng tin Social (Sáng) | Admin (Sáng) |
+| :---: | :---: | :---: | :---: | :---: |
+| ![Trang chủ mobile sáng](docs/media/screens/web-mobile-landing-light.png) | ![Trang tải mobile sáng](docs/media/screens/web-mobile-download-light.png) | ![Social mobile sáng](docs/media/screens/web-mobile-social-light.png) | ![Bảng tin Social mobile sáng](docs/media/screens/web-mobile-social-feed-light.png) | ![Admin mobile sáng](docs/media/screens/web-mobile-admin-light.png) |
+
+### Ứng dụng Android (Material 3 · Tonal Plum) — Tối & Sáng
+
+| Hộp thư (tối) | Hộp thư (sáng) | Trò chuyện (tối) | Trò chuyện (sáng) |
 | :---: | :---: | :---: | :---: |
-| ![Trang chủ mobile tối](docs/media/screens/web-mobile-landing-dark.png) | ![Trang tải mobile tối](docs/media/screens/web-mobile-download-dark.png) | ![Social mobile tối](docs/media/screens/web-mobile-social-dark.png) | ![Admin mobile tối](docs/media/screens/web-mobile-admin-dark.png) |
+| ![Hộp thư ở chế độ tối](docs/media/screens/01-inbox-dark.png) | ![Hộp thư ở chế độ sáng](docs/media/screens/01-inbox-light.png) | ![Trò chuyện ở chế độ tối](docs/media/screens/02-chat-dark.png) | ![Trò chuyện ở chế độ sáng](docs/media/screens/02-chat-light.png) |
 
-| Trang chủ (Sáng) | Tải app `v1.2.127` (Sáng) | Social (Sáng) | Admin (Sáng) |
-| :---: | :---: | :---: | :---: |
-| ![Trang chủ mobile sáng](docs/media/screens/web-mobile-landing-light.png) | ![Trang tải mobile sáng](docs/media/screens/web-mobile-download-light.png) | ![Social mobile sáng](docs/media/screens/web-mobile-social-light.png) | ![Admin mobile sáng](docs/media/screens/web-mobile-admin-light.png) |
-
-### Ứng dụng Android (Material 3 · Tonal Plum)
-
-| Hộp thư (tối) | Trò chuyện (tối) | Danh bạ (tối) |
-| :---: | :---: | :---: |
-| ![Hộp thư ở chế độ tối](docs/media/screens/01-inbox-dark.png) | ![Trò chuyện ở chế độ tối](docs/media/screens/02-chat-dark.png) | ![Danh bạ ở chế độ tối](docs/media/screens/03-contacts-dark.png) |
-
-| Hồ sơ (sáng) | Cuộc gọi đi | Tóm tắt AI (tối) |
-| :---: | :---: | :---: |
-| ![Hồ sơ ở chế độ sáng](docs/media/screens/04-profile-light.png) | ![Màn hình gọi đi](docs/media/screens/05-call-dark.png) | ![Bảng tóm tắt ở chế độ tối](docs/media/screens/06-summary-dark.png) |
+| Bảng tin Social (sáng) | Hồ sơ & Màu chủ đề (sáng) | Danh bạ (tối) | Cuộc gọi đi (tối) | Tóm tắt AI (tối) |
+| :---: | :---: | :---: | :---: | :---: |
+| ![Bảng tin Social ở chế độ sáng](docs/media/screens/07-social-feed-light.png) | ![Hồ sơ ở chế độ sáng](docs/media/screens/04-profile-light.png) | ![Danh bạ ở chế độ tối](docs/media/screens/03-contacts-dark.png) | ![Màn hình gọi đi](docs/media/screens/05-call-dark.png) | ![Bảng tóm tắt ở chế độ tối](docs/media/screens/06-summary-dark.png) |
 
 ## Tính năng
 
@@ -170,10 +184,27 @@ flowchart LR
 Hai kênh truyền, một điểm kiểm soát: REST `/api/v1` cho request/response và
 STOMP `/ws` cho đẩy realtime đều đi qua cùng các service. Máy chủ commit trước
 khi phát sóng, nên một frame nhận được luôn mô tả một bản ghi đã commit. Chi
-tiết: [docs/architecture/architecture.md](docs/architecture/architecture.md)
+tiết: [docs/architecture/system-design.md](docs/architecture/system-design.md)
+· [architecture.md](docs/architecture/architecture.md)
 · [api-contract.md](docs/architecture/api-contract.md) ·
 [websocket-protocol.md](docs/architecture/websocket-protocol.md) ·
 [social-api.md](docs/architecture/social-api.md).
+
+### Sơ đồ Thiết kế Hệ thống & Kiến trúc
+
+Bộ tài liệu trực quan đầy đủ gồm SVG vector và lưu đồ Mermaid v11 tương tác: [docs/architecture/system-design.md](docs/architecture/system-design.md).
+
+| 1. Kiến trúc hệ thống tổng thể | 2. Luồng nhắn tin & đồng bộ Realtime |
+| :---: | :---: |
+| [![Kiến trúc hệ thống](docs/media/diagrams/01-system-architecture.png)](docs/architecture/system-design.md#1-end-to-end-system-architecture) | [![Luồng nhắn tin Realtime](docs/media/diagrams/02-realtime-messaging-flow.png)](docs/architecture/system-design.md#2-realtime-messaging-sync--notification-flow) |
+
+| 3. Bảo mật E2EE & Call E2EE v1 | 4. Pipeline AI Summary, RAG & Dịch |
+| :---: | :---: |
+| [![Kiến trúc E2EE và Call E2EE v1](docs/media/diagrams/03-e2ee-calls-architecture.png)](docs/architecture/system-design.md#3-e2ee-messaging--call-e2ee-v1-architecture) | [![Pipeline AI RAG](docs/media/diagrams/04-ai-rag-pipeline.png)](docs/architecture/system-design.md#4-ai-summary-rag-ask-this-chat--translation-pipeline) |
+
+| 5. CI/CD, GHCR & Hạ tầng Cloud | 6. Lược đồ CSDL PostgreSQL (ER) |
+| :---: | :---: |
+| [![CI/CD và Cloud Topology](docs/media/diagrams/05-cicd-cloud-topology.png)](docs/architecture/system-design.md#5-cicd-github-packages--cloud-production-topology) | [![Sơ đồ ER PostgreSQL](docs/media/diagrams/06-er-core-schema.png)](docs/architecture/system-design.md#6-core-postgresql-schema-er-diagram) |
 
 ## Công nghệ
 
