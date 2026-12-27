@@ -6518,7 +6518,7 @@ test('feed comment Load more and comment reporting keep focus and confirm in the
   assert.equal(doc.activeElement, reportButton, 'focus returns to the report trigger');
 });
 
-test('feed auto-loads the next page when Load more intersects and pauses after a failed auto-load', async () => {
+test('feed auto-loads the next page when Load more intersects and pauses after a failed auto-load', async (t) => {
   const me = { id: '11111111-1111-4111-8111-000000000001', displayName: 'An' };
   const mkPost = (id, body) => ({
     id,
@@ -6540,8 +6540,7 @@ test('feed auto-loads the next page when Load more intersects and pauses after a
       if (url === '/api/social/v1/session/login') {
         return jsonRes(200, { user: me, accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref' });
       }
-      if (url === '/api/social/v1/notes') return jsonRes(200, { serverNow: '2026-12-27T07:00:00Z', own: null, notes: [] });
-      if (url.startsWith('/api/social/v1/activity')) return jsonRes(200, { items: [], unreadCount: 0 });
+      if (url === '/api/social/v1/session/logout') return new Response(null, { status: 204 });
       if (url.startsWith('/api/social/v1/posts?')) {
         requests.push(url);
         if (url.includes('cursor=c2')) return jsonRes(200, { items: [p2], nextCursor: 'c3' });
@@ -6555,6 +6554,7 @@ test('feed auto-loads the next page when Load more intersects and pauses after a
       return null;
     },
   });
+  t.after(async () => { await confirmSignOut(h); });
   await signInHarness(h);
   await flush();
   const more = h.doc.getElementById('load-more-button');
